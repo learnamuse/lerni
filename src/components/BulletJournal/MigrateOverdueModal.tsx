@@ -10,10 +10,9 @@ import {
   Star,
   Trash2,
   CheckCheck,
-  Briefcase,
-  GraduationCap,
 } from 'lucide-react';
 import { BujoEntry, ENERGY_LEVELS, SpaceItem } from '../../types';
+import { getSpaceIconComponent, DEFAULT_SPACE_COLOR } from '../Spaces/spaceIcons';
 import {
   getTodayKey,
   shiftDate,
@@ -23,13 +22,12 @@ import {
 import { soundEngine } from '../../utils/audioSynth';
 import {
   useI18n,
-  getCategoryLabel,
   getEnergyLabel,
-  toPersianDigits,
   formatMinutes,
 } from '../../utils/i18n';
 import { getLocalizedTaskTitle } from '../UnstickModal';
 import { MaterialExpressiveDatePicker } from '../common/MaterialExpressiveDatePicker';
+import { FADE_TRANSITION } from '../../utils/motion';
 
 interface MigrateOverdueModalProps {
   isOpen: boolean;
@@ -50,8 +48,7 @@ export const MigrateOverdueModal: React.FC<MigrateOverdueModalProps> = ({
   onDeleteEntry,
   spaceItems = [],
 }) => {
-  const { t, language, isRtl } = useI18n();
-  const isPersian = language === 'fa';
+  const { t, language, isRtl, localizeDigits } = useI18n();
   const todayStr = getTodayKey();
   const tomorrowStr = shiftDate(todayStr, 1);
 
@@ -99,11 +96,12 @@ export const MigrateOverdueModal: React.FC<MigrateOverdueModalProps> = ({
     };
   }, [isOpen]);
 
-  // Escape key closes modal
+  // Escape key closes modal (unless a child date picker dialog is open)
   useEffect(() => {
     if (!isOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        if (document.querySelector('[data-datepicker-open="true"]')) return;
         soundEngine.playPop();
         onClose();
       }
@@ -164,25 +162,25 @@ export const MigrateOverdueModal: React.FC<MigrateOverdueModalProps> = ({
     onMigrateEntries(ids, batchTargetDate || todayStr);
   };
 
-  const formatNum = (n: number) => (isPersian ? toPersianDigits(n) : String(n));
+  const formatNum = (n: number) => localizeDigits(n);
 
   return createPortal(
     <AnimatePresence>
       {isOpen && (
         <motion.div
           id="migrate-overdue-fullscreen"
-          initial={{ opacity: 0, y: '100%' }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: '100%' }}
-          transition={{ type: 'spring', damping: 28, stiffness: 280 }}
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={FADE_TRANSITION}
           dir={isRtl ? 'rtl' : 'ltr'}
           role="dialog"
           aria-modal="true"
           aria-labelledby="migrate-overdue-title"
-          className="fixed inset-0 z-50 w-full h-full bg-[#F7FAF4] dark:bg-[#121B11] text-[#151E14] dark:text-[#E8F2E4] flex flex-col overflow-hidden text-start"
+          className="fixed inset-0 z-50 w-full h-full bg-canvas-soft dark:bg-canvas text-ink dark:text-ink flex flex-col overflow-hidden text-start"
         >
           {/* Sticky Full-Screen Top Bar */}
-          <div className="shrink-0 sticky top-0 z-20 bg-[#EDF6E8]/95 dark:bg-[#182316]/95 backdrop-blur-md px-4 sm:px-8 py-3.5 border-b border-[#DCEAD4] dark:border-[#263722] flex items-center justify-between gap-3">
+          <div className="shrink-0 sticky top-0 z-20 bg-surface-muted/95 dark:bg-surface/95 backdrop-blur-md px-4 sm:px-8 py-3.5 border-b border-line dark:border-line flex items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
               <button
                 type="button"
@@ -191,7 +189,7 @@ export const MigrateOverdueModal: React.FC<MigrateOverdueModalProps> = ({
                   onClose();
                 }}
                 aria-label={t('common.back', 'Back')}
-                className="min-h-[40px] p-2 -ms-2 rounded-xl text-[#485B44] dark:text-[#9EB598] hover:bg-[#DCEAD4] dark:hover:bg-[#2A3D26] transition-colors flex items-center gap-1.5 font-medium text-sm shrink-0 cursor-pointer"
+                className="min-h-[40px] p-2 -ms-2 rounded-xl text-ink-muted dark:text-ink-muted hover:bg-line dark:hover:bg-line-strong transition-colors flex items-center gap-1.5 font-medium text-sm shrink-0 cursor-pointer"
               >
                 <ArrowLeft className="w-5 h-5 rtl:rotate-180" />
                 <span className="hidden sm:inline">{t('common.back', 'Back')}</span>
@@ -204,11 +202,11 @@ export const MigrateOverdueModal: React.FC<MigrateOverdueModalProps> = ({
                 <div className="min-w-0">
                   <h2
                     id="migrate-overdue-title"
-                    className="font-display text-base sm:text-lg font-extrabold text-[#151E14] dark:text-[#E8F2E4] leading-tight truncate"
+                    className="font-display text-base sm:text-lg font-extrabold text-ink dark:text-ink leading-tight truncate"
                   >
                     {t('journal.migrateModalTitle')}
                   </h2>
-                  <p className="text-xs text-[#485B44] dark:text-[#9EB598] font-medium mt-0.5 tabular-nums truncate">
+                  <p className="text-xs text-ink-muted dark:text-ink-muted font-medium mt-0.5 tabular-nums truncate">
                     {t('journal.migrateModalSub').replace('{count}', formatNum(overdueTasks.length))}
                   </p>
                 </div>
@@ -217,18 +215,18 @@ export const MigrateOverdueModal: React.FC<MigrateOverdueModalProps> = ({
           </div>
 
           {/* Selection & Target Date Sub-Toolbar */}
-          <div className="shrink-0 bg-[#F6FBF3] dark:bg-[#1A2618] border-b border-[#DCEAD4] dark:border-[#263722] px-4 sm:px-8 py-3">
+          <div className="shrink-0 bg-canvas dark:bg-surface border-b border-line dark:border-line px-4 sm:px-8 py-3">
             <div className="max-w-3xl mx-auto w-full flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
               <button
                 type="button"
                 onClick={handleToggleSelectAll}
-                className="inline-flex items-center gap-2.5 text-xs font-bold text-[#151E14] dark:text-[#E8F2E4] min-h-[40px] px-2 -mx-2 rounded-xl hover:bg-[#EDF6E8] dark:hover:bg-[#243422] transition-colors self-start cursor-pointer"
+                className="inline-flex items-center gap-2.5 text-xs font-bold text-ink dark:text-ink min-h-[40px] px-2 -mx-2 rounded-xl hover:bg-surface-muted dark:hover:bg-surface-hover transition-colors self-start cursor-pointer"
               >
                 <span
                   className={`w-5 h-5 rounded-md border flex items-center justify-center transition-colors ${
                     allSelected
-                      ? 'bg-[#80D141] border-[#80D141] text-[#0F2600]'
-                      : 'bg-white dark:bg-[#182316] border-[#B6CCB0] dark:border-[#395035]'
+                      ? 'bg-accent border-accent text-accent-fg'
+                      : 'bg-white dark:bg-surface border-line-strong dark:border-line-strong'
                   }`}
                 >
                   {allSelected && <Check className="w-3.5 h-3.5 stroke-[3]" />}
@@ -240,7 +238,7 @@ export const MigrateOverdueModal: React.FC<MigrateOverdueModalProps> = ({
               </button>
 
               <div className="flex items-center gap-2 flex-wrap">
-                <div className="flex items-center gap-1 rounded-xl bg-white dark:bg-[#182316] p-1 border border-[#DCEAD4] dark:border-[#263722]">
+                <div className="flex items-center gap-1 rounded-xl bg-white dark:bg-surface-sunk p-1 border border-line dark:border-line-strong">
                   <button
                     type="button"
                     onClick={() => {
@@ -249,8 +247,8 @@ export const MigrateOverdueModal: React.FC<MigrateOverdueModalProps> = ({
                     }}
                     className={`min-h-[32px] px-3 py-1 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
                       batchTargetDate === todayStr
-                        ? 'bg-[#80D141] text-[#0F2600]'
-                        : 'text-[#485B44] dark:text-[#9EB598] hover:bg-[#EDF6E8] dark:hover:bg-[#202E1E]'
+                        ? 'bg-accent text-accent-fg shadow-2xs'
+                        : 'text-ink/80 dark:text-ink/85 hover:bg-surface-muted dark:hover:bg-surface-hover hover:text-ink dark:hover:text-ink'
                     }`}
                   >
                     {t('journal.jumpToday')}
@@ -263,8 +261,8 @@ export const MigrateOverdueModal: React.FC<MigrateOverdueModalProps> = ({
                     }}
                     className={`min-h-[32px] px-3 py-1 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
                       batchTargetDate === tomorrowStr
-                        ? 'bg-[#80D141] text-[#0F2600]'
-                        : 'text-[#485B44] dark:text-[#9EB598] hover:bg-[#EDF6E8] dark:hover:bg-[#202E1E]'
+                        ? 'bg-accent text-accent-fg shadow-2xs'
+                        : 'text-ink/80 dark:text-ink/85 hover:bg-surface-muted dark:hover:bg-surface-hover hover:text-ink dark:hover:text-ink'
                     }`}
                   >
                     {t('journal.tomorrow')}
@@ -287,10 +285,10 @@ export const MigrateOverdueModal: React.FC<MigrateOverdueModalProps> = ({
               {groupedByDate.map(([dateStr, groupTasks]) => (
                 <div key={dateStr} className="space-y-2.5">
                   {/* Date Divider */}
-                  <div className="flex items-center justify-between px-1 pb-1.5 border-b border-[#DCEAD4]/80 dark:border-[#263722]/80">
-                    <div className="flex items-center gap-2 text-xs font-bold text-[#485B44] dark:text-[#9EB598]">
+                  <div className="flex items-center justify-between px-1 pb-1.5 border-b border-line/80 dark:border-line/80">
+                    <div className="flex items-center gap-2 text-xs font-bold text-ink-muted dark:text-ink-muted">
                       <CalendarIcon className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
-                      <span className="text-[#151E14] dark:text-[#E8F2E4]">
+                      <span className="text-ink dark:text-ink">
                         {getRelativeDayLabel(dateStr, language)}
                       </span>
                       <span className="opacity-60" aria-hidden="true">·</span>
@@ -302,7 +300,7 @@ export const MigrateOverdueModal: React.FC<MigrateOverdueModalProps> = ({
                         })}
                       </span>
                     </div>
-                    <span className="text-[11px] font-bold text-[#485B44] dark:text-[#9EB598] tabular-nums">
+                    <span className="text-[11px] font-bold text-ink-muted dark:text-ink-muted tabular-nums">
                       {formatNum(groupTasks.length)}{' '}
                       {groupTasks.length === 1 ? t('journal.item') : t('journal.items')}
                     </span>
@@ -317,16 +315,17 @@ export const MigrateOverdueModal: React.FC<MigrateOverdueModalProps> = ({
                       const linkedSpaceItem = task.linkedItemId
                         ? spaceItemMap.get(task.linkedItemId)
                         : undefined;
-                      const LinkedIcon =
-                        linkedSpaceItem?.space === 'work' ? Briefcase : GraduationCap;
+                      const LinkedIcon = linkedSpaceItem
+                        ? getSpaceIconComponent(linkedSpaceItem.icon)
+                        : null;
 
                       return (
                         <div
                           key={task.id}
                           className={`p-3.5 sm:p-4 rounded-2xl border transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
                             isChecked
-                              ? 'bg-[#F3FAEE] dark:bg-[#1E2E1B] border-[#80D141]/60 dark:border-[#4D8628]'
-                              : 'bg-white dark:bg-[#1A2618] border-[#DCEAD4] dark:border-[#263722]'
+                              ? 'bg-canvas dark:bg-surface-sunk border-accent/60 dark:border-accent-border-soft'
+                              : 'bg-white dark:bg-surface border-line dark:border-line'
                           }`}
                         >
                           {/* Left: Checkbox + Content + Inline Meta */}
@@ -334,14 +333,14 @@ export const MigrateOverdueModal: React.FC<MigrateOverdueModalProps> = ({
                             <button
                               type="button"
                               onClick={() => handleToggleOne(task.id)}
-                              aria-label={getLocalizedTaskTitle(task.content, isPersian)}
+                              aria-label={getLocalizedTaskTitle(task.content, language)}
                               className="w-10 h-10 -m-1.5 rounded-xl flex items-center justify-center shrink-0 cursor-pointer"
                             >
                               <span
                                 className={`w-5 h-5 rounded-md border flex items-center justify-center transition-colors ${
                                   isChecked
-                                    ? 'bg-[#80D141] border-[#80D141] text-[#0F2600]'
-                                    : 'bg-white dark:bg-[#182316] border-[#B6CCB0] dark:border-[#395035]'
+                                    ? 'bg-accent border-accent text-accent-fg'
+                                    : 'bg-white dark:bg-surface border-line-strong dark:border-line-strong'
                                 }`}
                               >
                                 {isChecked && <Check className="w-3.5 h-3.5 stroke-[3]" />}
@@ -353,31 +352,21 @@ export const MigrateOverdueModal: React.FC<MigrateOverdueModalProps> = ({
                                 {task.isPriority && (
                                   <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-500 shrink-0" />
                                 )}
-                                <span className="text-sm font-bold text-[#151E14] dark:text-[#E8F2E4] break-words leading-snug">
-                                  {getLocalizedTaskTitle(task.content, isPersian)}
+                                <span className="text-sm font-bold text-ink dark:text-ink break-words leading-snug">
+                                  {getLocalizedTaskTitle(task.content, language)}
                                 </span>
                               </div>
 
-                              <div className="flex items-center gap-2 mt-1 text-[11px] text-[#485B44] dark:text-[#9EB598] font-medium flex-wrap">
+                              <div className="flex items-center gap-2 mt-1 text-[11px] text-ink-muted dark:text-ink-muted font-medium flex-wrap">
                                 <span>
                                   {energyMeta.icon} {getEnergyLabel(energyMeta.id, language)}
                                 </span>
-                                {task.category && (
-                                  <>
-                                    <span className="opacity-50" aria-hidden="true">·</span>
-                                    <span>{getCategoryLabel(task.category, language)}</span>
-                                  </>
-                                )}
                                 {(task.time || task.durationMinutes) && (
                                   <>
                                     <span className="opacity-50" aria-hidden="true">·</span>
                                     <span className="inline-flex items-center gap-1 tabular-nums">
                                       <Clock className="w-3 h-3" />
-                                      {task.time
-                                        ? isPersian
-                                          ? toPersianDigits(task.time)
-                                          : task.time
-                                        : ''}
+                                      {task.time ? localizeDigits(task.time) : ''}
                                       {task.time && task.durationMinutes ? ' • ' : ''}
                                       {task.durationMinutes
                                         ? formatMinutes(task.durationMinutes, language)
@@ -385,16 +374,15 @@ export const MigrateOverdueModal: React.FC<MigrateOverdueModalProps> = ({
                                     </span>
                                   </>
                                 )}
-                                {linkedSpaceItem && (
+                                {linkedSpaceItem && LinkedIcon && (
                                   <>
                                     <span className="opacity-50" aria-hidden="true">·</span>
-                                    <span className="inline-flex items-center gap-1 font-semibold text-[#151E14] dark:text-[#E8F2E4]">
+                                    <span className="inline-flex items-center gap-1 font-semibold text-ink dark:text-ink">
                                       <span
                                         className="w-2 h-2 rounded-full shrink-0"
                                         style={{
                                           backgroundColor:
-                                            linkedSpaceItem.color ||
-                                            (linkedSpaceItem.space === 'work' ? '#80D141' : '#3B82F6'),
+                                            linkedSpaceItem.color || DEFAULT_SPACE_COLOR,
                                         }}
                                         aria-hidden="true"
                                       />
@@ -412,7 +400,7 @@ export const MigrateOverdueModal: React.FC<MigrateOverdueModalProps> = ({
                             <button
                               type="button"
                               onClick={() => onMigrateEntries([task.id], todayStr)}
-                              className="min-h-[40px] px-3 py-1.5 rounded-xl bg-[#E8F8D8] dark:bg-[#1E3800] hover:bg-[#D5F7B8] text-[#1C3700] dark:text-[#A2EB68] text-xs font-bold flex items-center gap-1 transition-colors whitespace-nowrap cursor-pointer"
+                              className="min-h-[40px] px-3 py-1.5 rounded-xl bg-accent-tint dark:bg-accent-tint hover:bg-accent-tint-done dark:hover:bg-accent-tint-hover text-accent-text-strong dark:text-accent-soft-bright border border-accent/35 dark:border-accent/40 text-xs font-bold flex items-center gap-1 transition-colors whitespace-nowrap cursor-pointer"
                               title={t('journal.moveToToday')}
                             >
                               <ArrowRight className="w-3.5 h-3.5 rtl:rotate-180" />
@@ -422,17 +410,35 @@ export const MigrateOverdueModal: React.FC<MigrateOverdueModalProps> = ({
                             <button
                               type="button"
                               onClick={() => onMigrateEntries([task.id], tomorrowStr)}
-                              className="min-h-[40px] px-3 py-1.5 rounded-xl bg-[#EDF6E8] dark:bg-[#202E1E] hover:bg-[#DCEAD4] text-[#3B4E37] dark:text-[#B6CCB0] text-xs font-bold flex items-center gap-1 transition-colors whitespace-nowrap cursor-pointer"
+                              className="min-h-[40px] px-3 py-1.5 rounded-xl bg-surface-muted dark:bg-surface-hover hover:bg-accent-tint dark:hover:bg-accent-tint text-ink dark:text-ink hover:text-accent-text-strong dark:hover:text-accent-soft-bright border border-line-strong dark:border-line-strong text-xs font-bold flex items-center gap-1 transition-colors whitespace-nowrap shadow-2xs cursor-pointer"
                               title={t('journal.moveToTomorrow')}
                             >
                               <ArrowRight className="w-3.5 h-3.5 rtl:rotate-180" />
                               <span>{t('journal.tomorrow')}</span>
                             </button>
 
+                            <MaterialExpressiveDatePicker
+                              value={tomorrowStr}
+                              onChange={(chosenDate) => onMigrateEntries([task.id], chosenDate)}
+                              label={t('journal.moveToSpecificDate')}
+                              renderTrigger={({ onClick }) => (
+                                <button
+                                  type="button"
+                                  onClick={onClick}
+                                  className="min-h-[40px] px-3 py-1.5 rounded-xl bg-white dark:bg-surface hover:bg-surface-muted dark:hover:bg-surface-hover text-ink dark:text-ink border border-line-strong dark:border-line-strong hover:border-accent dark:hover:border-accent text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap shadow-2xs cursor-pointer"
+                                  title={t('journal.moveToSpecificDate')}
+                                  aria-label={t('journal.moveToSpecificDate')}
+                                >
+                                  <CalendarIcon className="w-3.5 h-3.5 text-accent-text dark:text-accent shrink-0" />
+                                  <span>{t('journal.pickDate')}</span>
+                                </button>
+                              )}
+                            />
+
                             <button
                               type="button"
                               onClick={() => onCompleteEntry(task)}
-                              className="w-10 h-10 rounded-xl bg-[#EDF6E8] dark:bg-[#202E1E] hover:bg-[#80D141] text-[#3B7E10] dark:text-[#80D141] hover:text-[#0F2600] flex items-center justify-center transition-colors cursor-pointer"
+                              className="w-10 h-10 rounded-xl bg-surface-muted dark:bg-surface-muted hover:bg-accent text-accent-text dark:text-accent hover:text-accent-fg flex items-center justify-center transition-colors cursor-pointer"
                               title={t('journal.markDoneAlready')}
                               aria-label={t('journal.markDoneAlready')}
                             >
@@ -459,16 +465,16 @@ export const MigrateOverdueModal: React.FC<MigrateOverdueModalProps> = ({
           </div>
 
           {/* Sticky Bottom Batch Action Bar */}
-          <div className="shrink-0 border-t border-[#DCEAD4] dark:border-[#263722] bg-[#EDF6E8]/95 dark:bg-[#182316]/95 backdrop-blur-md px-4 sm:px-8 py-3.5 pb-[max(env(safe-area-inset-bottom),0.875rem)]">
+          <div className="shrink-0 border-t border-line dark:border-line bg-surface-muted/95 dark:bg-surface/95 backdrop-blur-md px-4 sm:px-8 py-3.5 pb-[max(env(safe-area-inset-bottom),0.875rem)]">
             <div className="max-w-3xl mx-auto w-full flex items-center justify-between gap-3">
-              <div className="text-xs font-medium text-[#485B44] dark:text-[#9EB598] truncate">
-                <span className="font-bold text-[#151E14] dark:text-[#E8F2E4] tabular-nums">
+              <div className="text-xs font-medium text-ink-muted dark:text-ink-muted truncate">
+                <span className="font-bold text-ink dark:text-ink tabular-nums">
                   {formatNum(selectedIds.size)}/{formatNum(overdueTasks.length)}
                 </span>
                 <span className="mx-1.5" aria-hidden="true">·</span>
                 <span>
                   {t('journal.migrateTo')}{' '}
-                  <strong className="text-[#151E14] dark:text-[#E8F2E4]">
+                  <strong className="text-ink dark:text-ink">
                     {batchTargetDate === todayStr
                       ? t('journal.jumpToday')
                       : batchTargetDate === tomorrowStr
@@ -486,7 +492,7 @@ export const MigrateOverdueModal: React.FC<MigrateOverdueModalProps> = ({
                 type="button"
                 onClick={handleBatchMigrate}
                 disabled={selectedIds.size === 0}
-                className="min-h-[44px] px-5 sm:px-6 py-2.5 rounded-full bg-[#80D141] hover:bg-[#72BF36] disabled:opacity-40 text-[#0F2600] text-sm font-extrabold shadow-xs flex items-center gap-2 transition-all whitespace-nowrap shrink-0 cursor-pointer"
+                className="min-h-[44px] px-5 sm:px-6 py-2.5 rounded-full bg-accent hover:bg-accent-hover disabled:opacity-40 text-accent-fg text-sm font-extrabold shadow-xs flex items-center gap-2 transition-all whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <ArrowRight className="w-4 h-4 rtl:rotate-180" />
                 <span className="tabular-nums">

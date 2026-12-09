@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { soundEngine } from '../../utils/audioSynth';
+import { FAST_FADE } from '../../utils/motion';
 
 export type LerniPose = 'waving' | 'zen' | 'thinking' | 'cheering' | 'listening' | 'speaking';
 
@@ -33,7 +34,6 @@ export const LerniMascot: React.FC<LerniMascotProps> = ({
   onClick,
   interactive = true,
 }) => {
-  const [isWiggling, setIsWiggling] = useState(false);
   const [bubbleText, setBubbleText] = useState<string | null>(speechText || null);
   const [showActiveBubble, setShowActiveBubble] = useState(showSpeechBubble);
 
@@ -47,12 +47,10 @@ export const LerniMascot: React.FC<LerniMascotProps> = ({
   };
 
   const handleMascotClick = () => {
-    setIsWiggling(true);
     soundEngine.playPop();
     const randomQuote = LERNI_QUOTES[Math.floor(Math.random() * LERNI_QUOTES.length)];
     setBubbleText(randomQuote);
     setShowActiveBubble(true);
-    setTimeout(() => setIsWiggling(false), 600);
 
     if (onClick) onClick();
   };
@@ -64,25 +62,23 @@ export const LerniMascot: React.FC<LerniMascotProps> = ({
       <AnimatePresence>
         {(showActiveBubble || showSpeechBubble) && (bubbleText || speechText) && (
           <motion.div
-            initial={{ opacity: 0, y: 10, scale: 0.9 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 5, scale: 0.9 }}
-            className="absolute -top-14 z-30 max-w-xs px-3.5 py-1.5 rounded-2xl bg-white dark:bg-[#2F2937] text-[#1D1B20] dark:text-[#F3EDF7] border border-[#80D141]/40 dark:border-[#80D141]/50 shadow-md text-xs font-semibold whitespace-normal text-center pointer-events-auto"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={FAST_FADE}
+            className="absolute -top-14 z-30 max-w-xs px-3.5 py-1.5 rounded-2xl bg-white dark:bg-surface-muted text-ink dark:text-ink border border-accent/40 dark:border-accent/50 shadow-md text-xs font-semibold whitespace-normal text-center pointer-events-auto"
           >
             <span>{bubbleText || speechText}</span>
             {/* Bubble Tail */}
-            <div className="absolute -bottom-1.5 left-1/2 -translate-x-1/2 w-3 h-3 bg-white dark:bg-[#2F2937] border-r border-b border-[#80D141]/40 dark:border-[#80D141]/50 rotate-45" />
+            <div className="absolute -bottom-1.5 left-1/2 -translate-x-1/2 w-3 h-3 bg-white dark:bg-surface-muted border-r border-b border-accent/40 dark:border-accent/50 rotate-45" />
           </motion.div>
         )}
       </AnimatePresence>
 
       {/* Mascot Graphic */}
-      <motion.div
-        animate={isWiggling ? { rotate: [0, -12, 12, -8, 8, 0], scale: [1, 1.08, 1] } : {}}
-        whileHover={interactive ? { scale: 1.06, rotate: 2 } : {}}
-        whileTap={interactive ? { scale: 0.94 } : {}}
+      <div
         onClick={interactive ? handleMascotClick : undefined}
-        className={`${sizeClasses[size]} relative cursor-pointer flex items-center justify-center`}
+        className={`${sizeClasses[size]} relative ${interactive ? 'cursor-pointer' : ''} flex items-center justify-center`}
         title="Lerni the Green Bear - Click for encouragement!"
       >
         <svg
@@ -93,7 +89,7 @@ export const LerniMascot: React.FC<LerniMascotProps> = ({
         >
           {/* Subtle Outer Glow / Aura */}
           {pose === 'zen' && (
-            <circle cx="60" cy="60" r="54" fill="#80D141" fillOpacity="0.18" className="animate-pulse" />
+            <circle cx="60" cy="60" r="54" fill="#80D141" fillOpacity="0.18" />
           )}
 
           {/* Left Ear */}
@@ -179,7 +175,7 @@ export const LerniMascot: React.FC<LerniMascotProps> = ({
               {/* Left resting paw */}
               <ellipse cx="28" cy="85" rx="7" ry="10" fill="#75C635" transform="rotate(15 28 85)" />
               {/* Right waving paw */}
-              <g className="animate-bounce origin-bottom">
+              <g>
                 <ellipse cx="94" cy="45" rx="8" ry="11" fill="#75C635" transform="rotate(35 94 45)" />
                 <circle cx="94" cy="43" r="4" fill="#E8F8D8" />
               </g>
@@ -235,7 +231,7 @@ export const LerniMascot: React.FC<LerniMascotProps> = ({
           )}
 
         </svg>
-      </motion.div>
+      </div>
     </div>
   );
 };

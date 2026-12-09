@@ -1,25 +1,30 @@
 // Theme Color Management for Lerni (Material Expressive)
 // Default accent: #80D141 (Lerni Apple/Leaf Green)
 
-export interface ColorPreset {
+export const DEFAULT_ACCENT_COLOR = '#80D141';
+
+export interface AccentColorPreset {
   id: string;
-  name: string;
   hex: string;
-  description: string;
+  labelKey: string;
+  labelEn: string;
 }
 
-export const COLOR_PRESETS: ColorPreset[] = [
-  { id: 'lerni_green', name: 'Lerni Green (Default)', hex: '#80D141', description: 'Fresh, stimulating, neuro-affirming green' },
-  { id: 'mint_leaf', name: 'Cool Mint', hex: '#10B981', description: 'Calming and refreshing clarity' },
-  { id: 'electric_cyan', name: 'Cyan Breeze', hex: '#06B6D4', description: 'Cool focus and open mindset' },
-  { id: 'ocean_blue', name: 'Ocean Depth', hex: '#0284C7', description: 'Steady, deep grounding wave' },
-  { id: 'gentle_lavender', name: 'Soft Lavender', hex: '#8B5CF6', description: 'Peaceful balance & low sensory strain' },
-  { id: 'sunset_coral', name: 'Sunset Coral', hex: '#F43F5E', description: 'Warm dopamine spark' },
-  { id: 'sunny_amber', name: 'Sunny Honey', hex: '#F59E0B', description: 'Optimistic morning light' },
-  { id: 'berry_violet', name: 'Berry Bloom', hex: '#D946EF', description: 'Playful and creative' },
+export const ACCENT_COLOR_PRESETS: AccentColorPreset[] = [
+  { id: 'leaf', hex: '#80D141', labelKey: 'settings.accentLeaf', labelEn: 'Leaf Green' },
+  { id: 'emerald', hex: '#10B981', labelKey: 'settings.accentEmerald', labelEn: 'Emerald Mint' },
+  { id: 'teal', hex: '#14B8A6', labelKey: 'settings.accentTeal', labelEn: 'Calm Teal' },
+  { id: 'ocean', hex: '#3B82F6', labelKey: 'settings.accentOcean', labelEn: 'Ocean Blue' },
+  { id: 'indigo', hex: '#6366F1', labelKey: 'settings.accentIndigo', labelEn: 'Indigo Focus' },
+  { id: 'violet', hex: '#8B5CF6', labelKey: 'settings.accentViolet', labelEn: 'Soft Violet' },
+  { id: 'rose', hex: '#EC4899', labelKey: 'settings.accentRose', labelEn: 'Berry Rose' },
+  { id: 'coral', hex: '#F97316', labelKey: 'settings.accentCoral', labelEn: 'Warm Coral' },
+  { id: 'amber', hex: '#F59E0B', labelKey: 'settings.accentAmber', labelEn: 'Golden Amber' },
 ];
 
-export const DEFAULT_ACCENT_COLOR = '#80D141';
+function clamp(val: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, val));
+}
 
 // Helper to convert hex to RGB
 function hexToRgb(hex: string): { r: number; g: number; b: number } {
@@ -34,6 +39,27 @@ function hexToRgb(hex: string): { r: number; g: number; b: number } {
     g: (num >> 8) & 255,
     b: num & 255,
   };
+}
+
+function getRelativeLuminance(hex: string): number {
+  const { r, g, b } = hexToRgb(hex);
+  const toLinear = (c: number) => {
+    const s = c / 255;
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  };
+  return 0.2126 * toLinear(r) + 0.7152 * toLinear(g) + 0.0722 * toLinear(b);
+}
+
+function getContrastRatio(hex1: string, hex2: string): number {
+  const l1 = getRelativeLuminance(hex1);
+  const l2 = getRelativeLuminance(hex2);
+  return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+}
+
+function getBestOnColor(bgHex: string, darkInkHex: string): string {
+  const whiteContrast = getContrastRatio(bgHex, '#FFFFFF');
+  const darkContrast = getContrastRatio(bgHex, darkInkHex);
+  return darkContrast >= whiteContrast ? darkInkHex : '#FFFFFF';
 }
 
 // Convert RGB to HSL
@@ -81,54 +107,249 @@ function hslToHex(h: number, s: number, l: number): string {
   return `#${toHex(f(0))}${toHex(f(8))}${toHex(f(4))}`;
 }
 
+export function sanitizeHexColor(hex: unknown, fallback: string = DEFAULT_ACCENT_COLOR): string {
+  if (typeof hex !== 'string') return fallback;
+  const trimmed = hex.trim();
+  if (/^#([0-9a-fA-F]{3})$/.test(trimmed)) {
+    const expanded = trimmed
+      .slice(1)
+      .split('')
+      .map((c) => c + c)
+      .join('');
+    return `#${expanded.toUpperCase()}`;
+  }
+  if (/^#([0-9a-fA-F]{6})$/.test(trimmed)) {
+    return trimmed.toUpperCase();
+  }
+  return fallback;
+}
+
+export function getAccentContrastText(hex: unknown): string {
+  const safeHex = sanitizeHexColor(hex, DEFAULT_ACCENT_COLOR);
+  if (safeHex === '#80D141') return '#0F2600';
+  const { r, g, b } = hexToRgb(safeHex);
+  const { h, s } = rgbToHsl(r, g, b);
+  const darkInk = hslToHex(h, clamp(s, 30, 90), 8);
+  return getBestOnColor(safeHex, darkInk);
+}
+
 export function getDerivedThemeTokens(baseHex: string, isDark: boolean = false) {
-  const { r, g, b } = hexToRgb(baseHex);
+  const safeHex = sanitizeHexColor(baseHex, DEFAULT_ACCENT_COLOR);
+  const { r, g, b } = hexToRgb(safeHex);
   const { h, s, l } = rgbToHsl(r, g, b);
 
-  // Compute text contrast on primary
-  // Relative luminance formula
-  const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-  const onPrimary = lum > 0.55 ? '#112200' : '#FFFFFF';
+  // Preserve exact pixel-identical palette for the default Leaf Green accent
+  if (safeHex === DEFAULT_ACCENT_COLOR) {
+    if (!isDark) {
+      return {
+        primary: '#80D141',
+        onPrimary: '#0F2600',
+        primaryHover: '#72BF36',
+        primaryEdge: '#6EBD32',
+        primaryDeep: '#469B14',
+        accentText: '#3B7E10',
+        accentTextStrong: '#1C3700',
+        accentBright: '#80D141',
+        accentSoftBright: '#9DD97A',
+        primaryContainer: '#E8F8D8',
+        primaryContainerHover: '#DDF4CD',
+        primaryContainerDone: '#CCEBB6',
+        onPrimaryContainer: '#1C3700',
+        primaryContainerDoneFg: '#14300B',
+        accentCardDone: '#E1F6D0',
+        accentBorderSoft: '#72C833',
+        accentInkBadge: '#276007',
+        canvas: '#F4F7F1',
+        canvasSoft: '#F7FAF4',
+        surface: '#F8FAF5',
+        surfaceSunk: '#F3F8EF',
+        surfaceMuted: '#EDF6E8',
+        surfaceHover: '#E2F2D9',
+        line: '#DCEAD4',
+        lineStrong: '#C8DEC2',
+        ink: '#151E14',
+        inkMuted: '#485B44',
+        inkSoft: '#5A7055',
+        primaryBorder: '#B9E29A',
+        primaryBadge: '#E8F8D8',
+        glow: 'rgba(128, 209, 65, 0.25)',
+        rgb: '128, 209, 65',
+      };
+    }
+
+    return {
+      primary: '#80D141',
+      onPrimary: '#0F2600',
+      primaryHover: '#72BF36',
+      primaryEdge: '#6EBD32',
+      primaryDeep: '#469B14',
+      accentText: '#80D141',
+      accentTextStrong: '#80D141',
+      accentBright: '#80D141',
+      accentSoftBright: '#9DD97A',
+      primaryContainer: '#1E3800',
+      primaryContainerHover: '#283A23',
+      primaryContainerDone: '#254A20',
+      onPrimaryContainer: '#80D141',
+      primaryContainerDoneFg: '#CFF3B8',
+      accentCardDone: '#1B3618',
+      accentBorderSoft: '#529E25',
+      accentInkBadge: '#9EC992',
+      canvas: '#121B11',
+      canvasSoft: '#141C13',
+      surface: '#182316',
+      surfaceSunk: '#1C281A',
+      surfaceMuted: '#202E1E',
+      surfaceHover: '#22301F',
+      line: '#263722',
+      lineStrong: '#2A3E26',
+      ink: '#E8F2E4',
+      inkMuted: '#9EB598',
+      inkSoft: '#8EA887',
+      primaryBorder: '#3B5E26',
+      primaryBadge: '#20381B',
+      glow: 'rgba(128, 209, 65, 0.35)',
+      rgb: '128, 209, 65',
+    };
+  }
+
+  const darkInk = hslToHex(h, clamp(s, 0, 90), 8);
+  const satScale = s < 8 ? 0 : Math.min(1, s / 70);
 
   if (!isDark) {
-    // Light Mode tokens
-    const primary = baseHex;
-    const primaryHover = hslToHex(h, Math.min(100, s + 5), Math.max(20, l - 8));
-    const primaryContainer = hslToHex(h, Math.max(35, s - 15), 92); // very soft pastel
-    const onPrimaryContainer = hslToHex(h, Math.min(100, s + 10), 18); // very high contrast text
-    const primaryBorder = hslToHex(h, Math.max(30, s - 10), 78);
-    const primaryBadge = hslToHex(h, Math.max(40, s - 10), 85);
+    const accentL = l > 78 ? 72 : l;
+    const primary = accentL !== l ? hslToHex(h, s, accentL) : safeHex;
+    const pRgb = hexToRgb(primary);
+    const onPrimary = getBestOnColor(primary, darkInk);
+    const primaryHover = hslToHex(h, clamp(s + 4, 0, 100), clamp(accentL - 7, 20, 72));
+    const primaryEdge = hslToHex(h, clamp(s + 4, 0, 100), clamp(accentL - 9, 18, 70));
+    const primaryDeep = hslToHex(h, clamp(s + 8, 0, 100), clamp(accentL - 18, 16, 60));
+    const accentText = hslToHex(h, Math.round(clamp(s, 35, 95) * satScale), clamp(accentL - 22, 22, 34));
+    const accentTextStrong = hslToHex(h, Math.round(clamp(s, 35, 95) * satScale), 16);
+    const accentSoftBright = hslToHex(h, Math.round(clamp(s, 35, 90) * satScale), 68);
+    const primaryContainer = hslToHex(h, Math.round(clamp(s, 35, 85) * satScale), 93);
+    const primaryContainerHover = hslToHex(h, Math.round(clamp(s, 35, 85) * satScale), 88);
+    const primaryContainerDone = hslToHex(h, Math.round(clamp(s, 30, 75) * satScale), 82);
+    const onPrimaryContainer = hslToHex(h, Math.round(clamp(s, 35, 95) * satScale), 16);
+    const primaryContainerDoneFg = hslToHex(h, Math.round(clamp(s, 35, 95) * satScale), 14);
+    const primaryBorder = hslToHex(h, Math.round(clamp(s, 28, 75) * satScale), 78);
+
+    const accentCardDone = hslToHex(h, Math.round(58 * satScale), 89);
+    const accentBorderSoft = hslToHex(h, Math.round(clamp(s, 40, 82) * satScale), 49);
+    const accentInkBadge = hslToHex(h, Math.round(clamp(s, 45, 85) * satScale), 22);
+
+    const canvas = hslToHex(h, Math.round(24 * satScale), 96);
+    const canvasSoft = hslToHex(h, Math.round(28 * satScale), 97);
+    const surface = hslToHex(h, Math.round(26 * satScale), 97);
+    const surfaceSunk = hslToHex(h, Math.round(30 * satScale), 95);
+    const surfaceMuted = hslToHex(h, Math.round(34 * satScale), 94);
+    const surfaceHover = hslToHex(h, Math.round(38 * satScale), 90);
+    const line = hslToHex(h, Math.round(28 * satScale), 87);
+    const lineStrong = hslToHex(h, Math.round(24 * satScale), 82);
+    const ink = hslToHex(h, Math.round(18 * satScale), 10);
+    const inkMuted = hslToHex(h, Math.round(14 * satScale), 31);
+    const inkSoft = hslToHex(h, Math.round(14 * satScale), 39);
 
     return {
       primary,
       onPrimary,
       primaryHover,
+      primaryEdge,
+      primaryDeep,
+      accentText,
+      accentTextStrong,
+      accentBright: primary,
+      accentSoftBright,
       primaryContainer,
+      primaryContainerHover,
+      primaryContainerDone,
       onPrimaryContainer,
+      primaryContainerDoneFg,
+      accentCardDone,
+      accentBorderSoft,
+      accentInkBadge,
+      canvas,
+      canvasSoft,
+      surface,
+      surfaceSunk,
+      surfaceMuted,
+      surfaceHover,
+      line,
+      lineStrong,
+      ink,
+      inkMuted,
+      inkSoft,
       primaryBorder,
-      primaryBadge,
-      glow: `rgba(${r}, ${g}, ${b}, 0.25)`,
-      rgb: `${r}, ${g}, ${b}`,
+      primaryBadge: primaryContainer,
+      glow: `rgba(${pRgb.r}, ${pRgb.g}, ${pRgb.b}, 0.25)`,
+      rgb: `${pRgb.r}, ${pRgb.g}, ${pRgb.b}`,
     };
   } else {
-    // Dark Mode tokens
-    const primary = hslToHex(h, Math.min(100, s + 10), Math.min(75, Math.max(55, l)));
-    const primaryHover = hslToHex(h, s, Math.min(85, l + 8));
-    const primaryContainer = hslToHex(h, Math.max(25, s - 30), 20); // dark tint
-    const onPrimaryContainer = hslToHex(h, Math.min(100, s + 20), 88); // bright soft text
-    const primaryBorder = hslToHex(h, Math.max(30, s - 20), 32);
-    const primaryBadge = hslToHex(h, Math.max(30, s - 20), 26);
+    const darkL = l < 54 ? clamp(l + 10, 56, 72) : clamp(l, 54, 76);
+    const darkS = s < 8 ? s : clamp(s, 35, 96);
+    const primary = hslToHex(h, darkS, darkL);
+    const pRgb = hexToRgb(primary);
+    const onPrimary = getBestOnColor(primary, darkInk);
+    const primaryHover = hslToHex(h, darkS, clamp(darkL - 7, 36, 70));
+    const primaryEdge = hslToHex(h, darkS, clamp(darkL - 9, 32, 68));
+    const primaryDeep = hslToHex(h, clamp(darkS + 4, 0, 100), clamp(darkL - 18, 24, 58));
+    const accentText = hslToHex(h, Math.round(clamp(darkS, 45, 95) * satScale), clamp(darkL + 6, 64, 80));
+    const accentSoftBright = hslToHex(h, Math.round(clamp(darkS, 40, 90) * satScale), clamp(darkL + 10, 70, 84));
+    const primaryContainer = hslToHex(h, Math.round(clamp(s, 28, 72) * satScale), 16);
+    const primaryContainerHover = hslToHex(h, Math.round(clamp(s, 28, 72) * satScale), 21);
+    const primaryContainerDone = hslToHex(h, Math.round(clamp(s, 26, 65) * satScale), 21);
+    const primaryContainerDoneFg = hslToHex(h, Math.round(clamp(darkS, 40, 90) * satScale), 82);
+    const primaryBorder = hslToHex(h, Math.round(clamp(s, 28, 70) * satScale), 32);
+
+    const accentCardDone = hslToHex(h, Math.round(38 * satScale), 15);
+    const accentBorderSoft = hslToHex(h, Math.round(clamp(darkS, 38, 75) * satScale), 38);
+    const accentInkBadge = hslToHex(h, Math.round(36 * satScale), 72);
+
+    const canvas = hslToHex(h, Math.round(21 * satScale), 8);
+    const canvasSoft = hslToHex(h, Math.round(19 * satScale), 9);
+    const surface = hslToHex(h, Math.round(22 * satScale), 11);
+    const surfaceSunk = hslToHex(h, Math.round(21 * satScale), 13);
+    const surfaceMuted = hslToHex(h, Math.round(21 * satScale), 15);
+    const surfaceHover = hslToHex(h, Math.round(22 * satScale), 17);
+    const line = hslToHex(h, Math.round(22 * satScale), 18);
+    const lineStrong = hslToHex(h, Math.round(22 * satScale), 22);
+    const ink = hslToHex(h, Math.round(28 * satScale), 92);
+    const inkMuted = hslToHex(h, Math.round(16 * satScale), 66);
+    const inkSoft = hslToHex(h, Math.round(15 * satScale), 59);
 
     return {
       primary,
-      onPrimary: '#0B1B04',
+      onPrimary,
       primaryHover,
+      primaryEdge,
+      primaryDeep,
+      accentText,
+      accentTextStrong: accentText,
+      accentBright: primary,
+      accentSoftBright,
       primaryContainer,
-      onPrimaryContainer,
+      primaryContainerHover,
+      primaryContainerDone,
+      onPrimaryContainer: accentText,
+      primaryContainerDoneFg,
+      accentCardDone,
+      accentBorderSoft,
+      accentInkBadge,
+      canvas,
+      canvasSoft,
+      surface,
+      surfaceSunk,
+      surfaceMuted,
+      surfaceHover,
+      line,
+      lineStrong,
+      ink,
+      inkMuted,
+      inkSoft,
       primaryBorder,
-      primaryBadge,
-      glow: `rgba(${r}, ${g}, ${b}, 0.35)`,
-      rgb: `${r}, ${g}, ${b}`,
+      primaryBadge: primaryContainer,
+      glow: `rgba(${pRgb.r}, ${pRgb.g}, ${pRgb.b}, 0.35)`,
+      rgb: `${pRgb.r}, ${pRgb.g}, ${pRgb.b}`,
     };
   }
 }
@@ -137,6 +358,39 @@ export function applyThemeToDocument(hex: string, isDark: boolean = false) {
   const tokens = getDerivedThemeTokens(hex, isDark);
   const root = document.documentElement;
 
+  // Dynamic app accent variables (consumed by Tailwind @theme tokens & SVG/inline styles)
+  root.style.setProperty('--app-accent', tokens.primary);
+  root.style.setProperty('--app-accent-hover', tokens.primaryHover);
+  root.style.setProperty('--app-accent-edge', tokens.primaryEdge);
+  root.style.setProperty('--app-accent-deep', tokens.primaryDeep);
+  root.style.setProperty('--app-accent-fg', tokens.onPrimary);
+  root.style.setProperty('--app-accent-text', tokens.accentText);
+  root.style.setProperty('--app-accent-text-strong', tokens.accentTextStrong);
+  root.style.setProperty('--app-accent-bright', tokens.accentBright);
+  root.style.setProperty('--app-accent-soft-bright', tokens.accentSoftBright);
+  root.style.setProperty('--app-accent-tint', tokens.primaryContainer);
+  root.style.setProperty('--app-accent-tint-hover', tokens.primaryContainerHover);
+  root.style.setProperty('--app-accent-tint-done', tokens.primaryContainerDone);
+  root.style.setProperty('--app-accent-tint-fg', tokens.onPrimaryContainer);
+  root.style.setProperty('--app-accent-tint-done-fg', tokens.primaryContainerDoneFg);
+  root.style.setProperty('--app-accent-card-done', tokens.accentCardDone);
+  root.style.setProperty('--app-accent-border-soft', tokens.accentBorderSoft);
+  root.style.setProperty('--app-accent-ink-badge', tokens.accentInkBadge);
+
+  // Adaptive background, surface, border & ink tokens
+  root.style.setProperty('--app-canvas', tokens.canvas);
+  root.style.setProperty('--app-canvas-soft', tokens.canvasSoft);
+  root.style.setProperty('--app-surface', tokens.surface);
+  root.style.setProperty('--app-surface-sunk', tokens.surfaceSunk);
+  root.style.setProperty('--app-surface-muted', tokens.surfaceMuted);
+  root.style.setProperty('--app-surface-hover', tokens.surfaceHover);
+  root.style.setProperty('--app-line', tokens.line);
+  root.style.setProperty('--app-line-strong', tokens.lineStrong);
+  root.style.setProperty('--app-ink', tokens.ink);
+  root.style.setProperty('--app-ink-muted', tokens.inkMuted);
+  root.style.setProperty('--app-ink-soft', tokens.inkSoft);
+
+  // Legacy primary variables
   root.style.setProperty('--color-primary', tokens.primary);
   root.style.setProperty('--color-on-primary', tokens.onPrimary);
   root.style.setProperty('--color-primary-hover', tokens.primaryHover);
@@ -146,4 +400,10 @@ export function applyThemeToDocument(hex: string, isDark: boolean = false) {
   root.style.setProperty('--color-primary-badge', tokens.primaryBadge);
   root.style.setProperty('--color-primary-rgb', tokens.rgb);
   root.style.setProperty('--color-primary-glow', tokens.glow);
+
+  // Keep PWA browser theme-color synchronized with chosen accent
+  const metaTheme = document.querySelector('meta[name="theme-color"]');
+  if (metaTheme) {
+    metaTheme.setAttribute('content', tokens.primary);
+  }
 }

@@ -1,10 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { ArrowLeft, Sparkles, Play, CheckCircle2, Circle, RefreshCw, AlertCircle } from 'lucide-react';
-import { BujoEntry, MicroStep, EnergyLevel } from '../types';
+import { BujoEntry, Language, MicroStep } from '../types';
 import { soundEngine } from '../utils/audioSynth';
-import { useI18n, toPersianDigits } from '../utils/i18n';
-import confetti from 'canvas-confetti';
+import { DEFAULT_LOCALE, translate, useI18n } from '../utils/i18n';
+import { FADE_TRANSITION, FAST_FADE, triggerCelebration } from '../utils/motion';
+import { useUiPrefs } from '../utils/uiPrefs';
 
 interface UnstickModalProps {
   entry: BujoEntry | null;
@@ -12,61 +13,80 @@ interface UnstickModalProps {
   onClose: () => void;
   onUpdateEntry: (updated: BujoEntry) => void;
   onSendToFocusTimer: (taskTitle: string, minutes: number) => void;
-  currentEnergy: EnergyLevel;
   hasApiKey?: boolean;
   onOpenSettings?: () => void;
 }
 
-const DEFAULT_TASK_FA_MAP: Record<string, string> = {
-  'Send reply to schedule dental cleaning': 'ارسال پاسخ برای تعیین وقت دندانپزشکی',
-  '3:00 PM Focus sprint with body double': 'ساعت ۱۵:۰۰ اسپرینت تمرکز با همراه',
-  'Brown noise in Focus Tracker made writing feel 50% easier today!': 'نویز قهوه‌ای در بخش تایمر نوشتن را ۵۰٪ آسان‌تر کرد!',
-  'Put clean laundry from dryer into basket': 'جمع‌آوری لباس‌های تمیز از خشک‌کن در سبد',
+const STARTER_TASK_KEYS: Record<string, string> = {
+  'Send reply to schedule dental cleaning': 'starter.task.dentalReply',
+  '3:00 PM Focus sprint with body double': 'starter.task.focusSprint',
+  'Brown noise in Focus Tracker made writing feel 50% easier today!': 'starter.task.brownNoiseNote',
+  'Put clean laundry from dryer into basket': 'starter.task.cleanLaundry',
 };
 
-const DEFAULT_MICRO_STEP_TITLES_FA: Record<string, string> = {
-  'Open email app or tab': 'باز کردن برنامه یا تب ایمیل',
-  'Find dentist email and click Reply': 'یافتن ایمیل دندانپزشکی و زدن دکمه پاسخ',
-  'Hit Send and close the tab': 'ارسال ایمیل و بستن تب',
-  'Open the space or file for "Send reply to schedule dental cleaning"': 'باز کردن برنامه ایمیل برای پاسخ به نوبت دندانپزشکی',
-  'Do the first 2 minutes of "Send reply to schedule dental cleaning"': 'انجام ۲ دقیقه اول پاسخ به نوبت دندانپزشکی',
-  'Review what you touched and pause': 'بررسی کار انجام‌شده و یک مکث کوتاه',
-  'Open a blank page and type 1 ugly draft sentence': 'باز کردن یک صفحه خالی و نوشتن ۱ جمله چرک‌نویس',
-  'Write for 3 uninterrupted minutes': '۳ دقیقه نوشتن متوالی بدون وقفه و بدون ویرایش',
-  'Pick up just 3 items or clear 1 small surface': 'برداشتن فقط ۳ وسیله یا مرتب‌سازی یک سطح کوچک',
-  'Put on upbeat music and do a 3-minute quick sprint': 'پخش یک موسیقی پرانرژی و یک تکاپوی سریع ۳ دقیقه‌ای',
-  'Find the phone number, link, or paperwork': 'پیدا کردن شماره تماس، لینک یا مدارک لازم',
-  'Dial or open the portal': 'شماره‌گیری یا ورود به سامانه مورد نظر',
+const STARTER_STEP_KEYS: Record<string, string> = {
+  'Open email app or tab': 'starter.step.openEmail',
+  'Find dentist email and click Reply': 'starter.step.findDentistEmail',
+  'Hit Send and close the tab': 'starter.step.hitSend',
+  'Open the space or file for "Send reply to schedule dental cleaning"': 'starter.step.openDentalSpace',
+  'Do the first 2 minutes of "Send reply to schedule dental cleaning"': 'starter.step.first2MinDental',
+  'Review what you touched and pause': 'starter.step.reviewPause',
+  'Open a blank page and type 1 ugly draft sentence': 'starter.step.uglyDraft',
+  'Write for 3 uninterrupted minutes': 'starter.step.write3Min',
+  'Pick up just 3 items or clear 1 small surface': 'starter.step.pick3Items',
+  'Put on upbeat music and do a 3-minute quick sprint': 'starter.step.musicSprint',
+  'Find the phone number, link, or paperwork': 'starter.step.findContactInfo',
+  'Dial or open the portal': 'starter.step.dialPortal',
 };
 
-const DEFAULT_MICRO_STEP_TIPS_FA: Record<string, string> = {
-  'Just open it, do not read other emails.': 'فقط بازش کن، هیچ ایمیل دیگری را نخوان.',
-  'Use a 1-sentence template: "Tuesday at 10am works for me, thank you!"': 'از یک الگوی تک‌جمله‌ای استفاده کن: «سه‌شنبه ساعت ۱۰ برای من عالیه، متشکرم!»',
-  'Dopamine win unlocked.': 'پیروزی دوپامینی ثبت شد!',
-  'Just sit down and look at it. No obligation to write or do anything yet.': 'فقط بنشین و به آن نگاه کن. هنوز هیچ الزامی به نوشتن یا کاری نداری.',
-  'Doing 1% is infinitely better than 0%. Set a gentle pace.': 'انجام دادن ۱٪ بی‌نهایت بهتر از ۰٪ است. با ریتم ملایم پیش برو.',
-  'Acknowledge your effort. You overcame task initiation friction!': 'تلاش خود را تحسین کن. بر سد اولیه شروع کار غلبه کردی!',
-  'Lower your standards completely. Permitted to be messy.': 'استانداردها را کاملاً پایین بیاور. پیش‌نویس حق دارد نامرتب باشد.',
-  'Do not edit while typing. Let thoughts flow.': 'هنگام نوشتن ویرایش نکن. بگذار افکار آزادانه جاری شوند.',
-  'Focus solely on this tiny square foot of space.': 'فقط روی همین چند وجب تمرکز کن، نه کل فضا.',
-  'Stop whenever the 3 minutes end.': 'به محض پایان ۳ دقیقه می‌توانی متوقف شوی.',
-  "Just locate the info. Don't start the call yet.": 'فقط اطلاعات را آماده کن. هنوز نیازی به برقراری تماس نیست.',
-  'Take a deep breath and relax your shoulders.': 'یک نفس عمیق بکش و شانه‌هایت را رها کن.',
+const STARTER_TIP_KEYS: Record<string, string> = {
+  'Just open it, do not read other emails.': 'starter.tip.justOpenEmail',
+  'Use a 1-sentence template: "Tuesday at 10am works for me, thank you!"': 'starter.tip.oneSentenceTemplate',
+  'Dopamine win unlocked.': 'starter.tip.dopamineWin',
+  'Just sit down and look at it. No obligation to write or do anything yet.': 'starter.tip.justSitLook',
+  'Doing 1% is infinitely better than 0%. Set a gentle pace.': 'starter.tip.onePercent',
+  'Acknowledge your effort. You overcame task initiation friction!': 'starter.tip.ackEffort',
+  'Lower your standards completely. Permitted to be messy.': 'starter.tip.lowerStandards',
+  'Do not edit while typing. Let thoughts flow.': 'starter.tip.noEditTyping',
+  'Focus solely on this tiny square foot of space.': 'starter.tip.tinySquareFoot',
+  'Stop whenever the 3 minutes end.': 'starter.tip.stopAt3Min',
+  "Just locate the info. Don't start the call yet.": 'starter.tip.locateInfoOnly',
+  'Take a deep breath and relax your shoulders.': 'starter.tip.deepBreathShoulders',
 };
 
-export const getLocalizedTaskTitle = (content: string, isPersian: boolean): string => {
-  if (!isPersian) return content;
-  return DEFAULT_TASK_FA_MAP[content] || content;
+const resolveLang = (langOrIsPersian: Language | boolean): Language =>
+  typeof langOrIsPersian === 'boolean'
+    ? langOrIsPersian
+      ? 'fa'
+      : DEFAULT_LOCALE
+    : langOrIsPersian;
+
+export const getLocalizedTaskTitle = (
+  content: string,
+  langOrIsPersian: Language | boolean = DEFAULT_LOCALE
+): string => {
+  const key = STARTER_TASK_KEYS[content];
+  if (!key) return content;
+  return translate(resolveLang(langOrIsPersian), key, content);
 };
 
-export const getLocalizedStepTitle = (title: string, isPersian: boolean): string => {
-  if (!isPersian) return title;
-  return DEFAULT_MICRO_STEP_TITLES_FA[title] || title;
+export const getLocalizedStepTitle = (
+  title: string,
+  langOrIsPersian: Language | boolean = DEFAULT_LOCALE
+): string => {
+  const key = STARTER_STEP_KEYS[title];
+  if (!key) return title;
+  return translate(resolveLang(langOrIsPersian), key, title);
 };
 
-export const getLocalizedStepTip = (tip: string | undefined, isPersian: boolean): string | undefined => {
-  if (!tip || !isPersian) return tip;
-  return DEFAULT_MICRO_STEP_TIPS_FA[tip] || tip;
+export const getLocalizedStepTip = (
+  tip: string | undefined,
+  langOrIsPersian: Language | boolean = DEFAULT_LOCALE
+): string | undefined => {
+  if (!tip) return tip;
+  const key = STARTER_TIP_KEYS[tip];
+  if (!key) return tip;
+  return translate(resolveLang(langOrIsPersian), key, tip);
 };
 
 export const UnstickModal: React.FC<UnstickModalProps> = ({
@@ -75,12 +95,11 @@ export const UnstickModal: React.FC<UnstickModalProps> = ({
   onClose,
   onUpdateEntry,
   onSendToFocusTimer,
-  currentEnergy,
   hasApiKey = false,
   onOpenSettings,
 }) => {
-  const { t, language } = useI18n();
-  const isPersian = language === 'fa';
+  const { t, language, isRtl, localizeDigits } = useI18n();
+  const { hideExtraInfo } = useUiPrefs();
 
   const [affirmation, setAffirmation] = useState('');
   const [contextInput, setContextInput] = useState('');
@@ -120,69 +139,34 @@ export const UnstickModal: React.FC<UnstickModalProps> = ({
     soundEngine.playGentleChime();
 
     // Instant local heuristic task decomposition
-    const taskName = isPersian ? getLocalizedTaskTitle(entry.content.trim(), true) : entry.content.trim();
+    const taskName = getLocalizedTaskTitle(entry.content.trim(), language);
+    const quotedTask = `${t('unstick.quoteOpen', '"')}${taskName}${t('unstick.quoteClose', '"')}`;
     const isWriting = /write|email|essay|draft|message|text|نویس|ایمیل|پیام|مقاله|نامه/i.test(entry.content) || /write|email|essay|draft|message|text|نویس|ایمیل|پیام|مقاله|نامه/i.test(taskName);
     const isCleaning = /clean|tidy|wash|dishes|laundry|organize|تمیز|شست|مرتب|ظرف|لباس|اتاق/i.test(entry.content) || /clean|tidy|wash|dishes|laundry|organize|تمیز|شست|مرتب|ظرف|لباس|اتاق/i.test(taskName);
     const isCallOrAdmin = /call|schedule|book|pay|bill|form|tax|dental|cleaning|تماس|زنگ|پرداخت|قبض|فرم|ثبت|اداری|دندان/i.test(entry.content) || /call|schedule|book|pay|bill|form|tax|تماس|زنگ|پرداخت|قبض|فرم|ثبت|اداری/i.test(taskName);
 
-    let step1Title = isPersian 
-      ? `باز کردن فضا، برنامه یا پیام مربوط به «${taskName}»`
-      : `Open the space or file for "${taskName}"`;
-    let step1Tip = isPersian
-      ? 'فقط بنشین و به آن نگاه کن. هنوز هیچ الزامی به نوشتن یا انجام کاری نداری.'
-      : 'Just sit down and look at it. No obligation to write or do anything yet.';
-    let step2Title = isPersian
-      ? `انجام فقط ۲ دقیقه ابتدایی از «${taskName}»`
-      : `Do the first 2 minutes of "${taskName}"`;
-    let step2Tip = isPersian
-      ? 'انجام دادن ۱٪ بی‌نهایت بهتر از ۰٪ است. با ریتمی آرام پیش برو.'
-      : 'Doing 1% is infinitely better than 0%. Set a gentle pace.';
-    let step3Title = isPersian
-      ? `بررسی کار انجام‌شده و یک مکث کوتاه`
-      : `Review what you touched and pause`;
-    let step3Tip = isPersian
-      ? 'تلاش خودت را تحسین کن. بر مقاومت اولیه شروع کار غلبه کردی!'
-      : 'Acknowledge your effort. You overcame task initiation friction!';
+    let step1Title = t('unstick.heuristic.defaultStep1Title', `Open the space or file for ${quotedTask}`).replace('{quotedTask}', quotedTask);
+    let step1Tip = t('unstick.heuristic.defaultStep1Tip', 'Just sit down and look at it. No obligation to write or do anything yet.');
+    let step2Title = t('unstick.heuristic.defaultStep2Title', `Do the first 2 minutes of ${quotedTask}`).replace('{quotedTask}', quotedTask);
+    let step2Tip = t('unstick.heuristic.defaultStep2Tip', 'Doing 1% is infinitely better than 0%. Set a gentle pace.');
+    const step3Title = t('unstick.heuristic.defaultStep3Title', 'Review what you touched and pause');
+    const step3Tip = t('unstick.heuristic.defaultStep3Tip', 'Acknowledge your effort. You overcame task initiation friction!');
 
     if (isWriting) {
-      step1Title = isPersian
-        ? `باز کردن یک صفحه خالی و نوشتن ۱ جمله چرک‌نویس`
-        : `Open a blank page and type 1 ugly draft sentence`;
-      step1Tip = isPersian
-        ? 'استانداردها را کاملاً پایین بیاور. این پیش‌نویس حق دارد نامرتب باشد.'
-        : 'Lower your standards completely. Permitted to be messy.';
-      step2Title = isPersian
-        ? `۳ دقیقه نوشتن متوالی بدون وقفه و بدون ویرایش`
-        : `Write for 3 uninterrupted minutes`;
-      step2Tip = isPersian
-        ? 'هنگام نوشتن ویرایش نکن. بگذار افکار آزادانه جاری شوند.'
-        : 'Do not edit while typing. Let thoughts flow.';
+      step1Title = t('unstick.heuristic.writingStep1Title', 'Open a blank page and type 1 ugly draft sentence');
+      step1Tip = t('unstick.heuristic.writingStep1Tip', 'Lower your standards completely. Permitted to be messy.');
+      step2Title = t('unstick.heuristic.writingStep2Title', 'Write for 3 uninterrupted minutes');
+      step2Tip = t('unstick.heuristic.writingStep2Tip', 'Do not edit while typing. Let thoughts flow.');
     } else if (isCleaning) {
-      step1Title = isPersian
-        ? `برداشتن فقط ۳ وسیله یا خلوت کردن ۱ گوشه کوچک`
-        : `Pick up just 3 items or clear 1 small surface`;
-      step1Tip = isPersian
-        ? 'فقط روی همین چند وجب تمرکز کن، نه کل فضا.'
-        : 'Focus solely on this tiny square foot of space.';
-      step2Title = isPersian
-        ? `پخش یک موسیقی پرانرژی و یک تکاپوی سریع ۳ دقیقه‌ای`
-        : `Put on upbeat music and do a 3-minute quick sprint`;
-      step2Tip = isPersian
-        ? 'به محض پایان ۳ دقیقه می‌توانی متوقف شوی.'
-        : 'Stop whenever the 3 minutes end.';
+      step1Title = t('unstick.heuristic.cleaningStep1Title', 'Pick up just 3 items or clear 1 small surface');
+      step1Tip = t('unstick.heuristic.cleaningStep1Tip', 'Focus solely on this tiny square foot of space.');
+      step2Title = t('unstick.heuristic.cleaningStep2Title', 'Put on upbeat music and do a 3-minute quick sprint');
+      step2Tip = t('unstick.heuristic.cleaningStep2Tip', 'Stop whenever the 3 minutes end.');
     } else if (isCallOrAdmin) {
-      step1Title = isPersian
-        ? `پیدا کردن شماره تماس، پیام یا مدارک مربوط به «${taskName}»`
-        : `Find the phone number, link, or paperwork`;
-      step1Tip = isPersian
-        ? 'فقط اطلاعات را آماده کن. هنوز نیازی به برقراری تماس یا اقدام نیست.'
-        : 'Just locate the info. Don\'t start the call yet.';
-      step2Title = isPersian
-        ? `انجام اولین اقدام ۱ دقیقه‌ای برای «${taskName}»`
-        : `Dial or open the portal`;
-      step2Tip = isPersian
-        ? 'یک نفس عمیق بکش و شانه‌هایت را رها کن.'
-        : 'Take a deep breath and relax your shoulders.';
+      step1Title = t('unstick.heuristic.adminStep1Title', `Find the phone number, link, or paperwork for ${quotedTask}`).replace('{quotedTask}', quotedTask);
+      step1Tip = t('unstick.heuristic.adminStep1Tip', "Just locate the info. Don't start the call yet.");
+      step2Title = t('unstick.heuristic.adminStep2Title', `Dial or open the portal for ${quotedTask}`).replace('{quotedTask}', quotedTask);
+      step2Tip = t('unstick.heuristic.adminStep2Tip', 'Take a deep breath and relax your shoulders.');
     }
 
     const localMicroSteps: MicroStep[] = [
@@ -226,13 +210,11 @@ export const UnstickModal: React.FC<UnstickModalProps> = ({
       const isNowCompleted = !s.completed;
       if (isNowCompleted) {
         soundEngine.playGentleChime();
-        try {
-          confetti({
-            particleCount: 20,
-            spread: 40,
-            origin: { y: 0.7 },
-          });
-        } catch (e) {}
+        triggerCelebration({
+          particleCount: 20,
+          spread: 40,
+          origin: { y: 0.7 },
+        });
       } else {
         soundEngine.playPop();
       }
@@ -253,36 +235,38 @@ export const UnstickModal: React.FC<UnstickModalProps> = ({
 
   return (
     <motion.div
-      initial={{ opacity: 0, scale: 0.98 }}
-      animate={{ opacity: 1, scale: 1 }}
-      exit={{ opacity: 0, scale: 0.98 }}
-      transition={{ duration: 0.2 }}
-      dir={isPersian ? 'rtl' : 'ltr'}
-      className="fixed inset-0 z-50 bg-[#F8FAF5] dark:bg-[#141C13] flex flex-col overflow-hidden text-start"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      transition={FADE_TRANSITION}
+      dir={isRtl ? 'rtl' : 'ltr'}
+      className="fixed inset-0 z-50 bg-surface dark:bg-canvas-soft flex flex-col overflow-hidden text-start"
     >
       {/* Top Header Bar */}
-      <div className="w-full bg-[#EDF6E8] dark:bg-[#182316] border-b border-[#D8E8D0] dark:border-[#263722] px-4 sm:px-8 py-3.5 flex items-center justify-between shrink-0 shadow-xs">
+      <div className="w-full bg-surface-muted dark:bg-surface border-b border-line dark:border-line px-4 sm:px-8 py-3.5 flex items-center justify-between shrink-0 shadow-xs">
         <div className="flex items-center gap-3">
           <button
             type="button"
             onClick={onClose}
             aria-label={t('common.back', 'Back')}
-            className="p-2 -ms-2 rounded-xl text-[#485B44] dark:text-[#9EB598] hover:bg-[#DCEAD4] dark:hover:bg-[#2A3D26] transition-colors flex items-center gap-1.5 font-medium text-sm cursor-pointer"
+            className="p-2 -ms-2 rounded-xl text-ink-muted dark:text-ink-muted hover:bg-line dark:hover:bg-line-strong transition-colors flex items-center gap-1.5 font-medium text-sm cursor-pointer"
           >
             <ArrowLeft className="w-5 h-5 rtl:rotate-180" />
             <span className="hidden sm:inline">{t('common.back', 'Back')}</span>
           </button>
           <div className="flex items-center gap-2.5">
-            <div className="w-10 h-10 rounded-2xl bg-[#80D141] text-[#0F2600] flex items-center justify-center shadow-xs shrink-0">
+            <div className="w-10 h-10 rounded-2xl bg-accent text-accent-fg flex items-center justify-center shadow-xs shrink-0">
               <Sparkles className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="font-display text-base sm:text-lg font-bold text-[#151E14] dark:text-[#E8F2E4]">
+              <h2 className="font-display text-base sm:text-lg font-bold text-ink dark:text-ink">
                 {t('unstick.title')}
               </h2>
-              <p className="text-xs text-[#485B44] dark:text-[#9EB598] font-medium">
-                {t('unstick.subtitle')}
-              </p>
+              {!hideExtraInfo && (
+                <p className="text-xs text-ink-muted dark:text-ink-muted font-medium">
+                  {t('unstick.subtitle')}
+                </p>
+              )}
             </div>
           </div>
         </div>
@@ -292,21 +276,21 @@ export const UnstickModal: React.FC<UnstickModalProps> = ({
       <div className="flex-1 overflow-y-auto px-4 sm:px-8 py-6 sm:py-8">
         <div className="max-w-2xl mx-auto w-full space-y-5">
           {/* Task Spotlight Banner */}
-          <div className="p-4 rounded-2xl bg-[#EDF6E8] dark:bg-[#1C281A] border border-[#DCEAD4] dark:border-[#263722]">
-            <div className="text-[11px] font-bold uppercase tracking-wider text-[#3B7E10] dark:text-[#80D141] mb-1">
+          <div className="p-4 rounded-2xl bg-surface-muted dark:bg-surface-sunk border border-line dark:border-line">
+            <div className="text-[11px] font-bold uppercase tracking-wider text-accent-text dark:text-accent mb-1">
               {t('unstick.stickyTask')}
             </div>
-            <div className="text-base font-bold text-[#151E14] dark:text-[#E8F2E4]">
-              {getLocalizedTaskTitle(entry.content, isPersian)}
+            <div className="text-base font-bold text-ink dark:text-ink">
+              {getLocalizedTaskTitle(entry.content, language)}
             </div>
           </div>
 
           {/* Affirmation Note if present */}
           {affirmation && (
-            <div className="p-3.5 rounded-2xl bg-[#E8F8D8]/60 dark:bg-[#1E3800] border border-[#80D141]/50 dark:border-[#3B7E10] flex items-center gap-2.5 text-xs text-[#1C3700] dark:text-[#80D141]">
+            <div className="p-3.5 rounded-2xl bg-accent-tint/60 dark:bg-accent-tint border border-accent/50 dark:border-accent-text flex items-center gap-2.5 text-xs text-accent-text-strong dark:text-accent">
               <span className="text-lg">💖</span>
               <p className="font-semibold italic leading-relaxed">
-                {isPersian ? `«${affirmation}»` : `"${affirmation}"`}
+                {`${t('unstick.quoteOpen', '"')}${affirmation}${t('unstick.quoteClose', '"')}`}
               </p>
             </div>
           )}
@@ -315,9 +299,10 @@ export const UnstickModal: React.FC<UnstickModalProps> = ({
           <AnimatePresence>
             {missingKeyError && (
               <motion.div
-                initial={{ opacity: 0, y: -6 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -6 }}
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={FAST_FADE}
                 className="p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-800/60 text-xs text-amber-900 dark:text-amber-200 flex items-start gap-2.5 shadow-xs"
               >
                 <AlertCircle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
@@ -330,7 +315,7 @@ export const UnstickModal: React.FC<UnstickModalProps> = ({
                         onClose();
                         onOpenSettings();
                       }}
-                      className="mx-2 font-bold underline text-[#3B7E10] dark:text-[#80D141] hover:opacity-80 transition-opacity cursor-pointer"
+                      className="mx-2 font-bold underline text-accent-text dark:text-accent hover:opacity-80 transition-opacity cursor-pointer"
                     >
                       {t('planner.openSettingsLink', 'Go to Settings')}
                     </button>
@@ -343,12 +328,14 @@ export const UnstickModal: React.FC<UnstickModalProps> = ({
           {/* If no microsteps generated yet, show Generate Button */}
           {microSteps.length === 0 ? (
           <div className="space-y-4 text-center py-4">
-            <p className="text-xs text-[#485B44] dark:text-[#9EB598] max-w-md mx-auto font-medium">
-              {t('unstick.desc')}
-            </p>
+            {!hideExtraInfo && (
+              <p className="text-xs text-ink-muted dark:text-ink-muted max-w-md mx-auto font-medium">
+                {t('unstick.desc')}
+              </p>
+            )}
 
             <div className="text-start">
-              <label className="block text-xs font-bold text-[#151E14] dark:text-[#E8F2E4] mb-1">
+              <label className="block text-xs font-bold text-ink dark:text-ink mb-1">
                 {t('unstick.optionalNote')}
               </label>
               <input
@@ -356,34 +343,33 @@ export const UnstickModal: React.FC<UnstickModalProps> = ({
                 value={contextInput}
                 onChange={(e) => setContextInput(e.target.value)}
                 placeholder={t('unstick.notePlaceholder')}
-                className="w-full px-4 py-2.5 rounded-full bg-[#EDF6E8] dark:bg-[#1C281A] border border-[#DCEAD4] dark:border-[#263722] text-xs text-[#151E14] dark:text-[#E8F2E4] focus:outline-none focus:ring-2 focus:ring-[#80D141] font-medium"
+                className="w-full px-4 py-2.5 rounded-full bg-surface-muted dark:bg-surface-sunk border border-line dark:border-line text-xs text-ink dark:text-ink focus:outline-none focus:ring-2 focus:ring-accent font-medium"
               />
             </div>
 
-            <motion.button
-              whileHover={{ scale: 1.02 }}
-              whileTap={{ scale: 0.98 }}
+            <button
+              type="button"
               onClick={handleGenerateMicroSteps}
-              className="w-full py-3.5 rounded-full bg-[#80D141] hover:bg-[#72BF36] text-[#0F2600] font-bold text-sm shadow-md flex items-center justify-center gap-2 active:scale-95"
+              className="w-full py-3.5 rounded-full bg-accent hover:bg-accent-hover text-accent-fg font-bold text-sm shadow-md flex items-center justify-center gap-2 transition-colors duration-150 ease-out cursor-pointer"
             >
               <Sparkles className="w-4 h-4" />
               <span>{t('unstick.sliceBtn')}</span>
-            </motion.button>
+            </button>
           </div>
         ) : (
           /* Micro-Steps List */
           <div className="space-y-3">
             <div className="flex items-center justify-between text-xs">
-              <span className="font-bold text-[#151E14] dark:text-[#E8F2E4]">
+              <span className="font-bold text-ink dark:text-ink">
                 {t('unstick.microActions')} (
                 {t('unstick.doneCount')
-                  .replace('{done}', isPersian ? toPersianDigits(completedCount) : String(completedCount))
-                  .replace('{total}', isPersian ? toPersianDigits(microSteps.length) : String(microSteps.length))}
+                  .replace('{done}', localizeDigits(completedCount))
+                  .replace('{total}', localizeDigits(microSteps.length))}
                 )
               </span>
               <button
                 onClick={handleGenerateMicroSteps}
-                className="text-[#3B7E10] dark:text-[#80D141] font-bold hover:underline flex items-center gap-1"
+                className="text-accent-text dark:text-accent font-bold hover:underline flex items-center gap-1"
               >
                 <RefreshCw className="w-3 h-3" />
                 <span>{t('unstick.regenerate')}</span>
@@ -396,8 +382,8 @@ export const UnstickModal: React.FC<UnstickModalProps> = ({
                   key={step.id}
                   className={`p-3.5 rounded-2xl border transition-all ${
                     step.completed
-                      ? 'bg-[#E1F6D0] dark:bg-[#1B3618] border-[#72C833] dark:border-[#529E25] shadow-xs'
-                      : 'bg-white dark:bg-[#1C281A] border-[#DCEAD4] dark:border-[#263722]'
+                      ? 'bg-accent-card-done dark:bg-accent-card-done border-accent-border-soft dark:border-accent-border-soft shadow-xs'
+                      : 'bg-white dark:bg-surface-sunk border-line dark:border-line'
                   }`}
                 >
                   <div className="flex items-start justify-between gap-3">
@@ -405,9 +391,9 @@ export const UnstickModal: React.FC<UnstickModalProps> = ({
                       onClick={() => handleToggleStep(step.id)}
                       className="flex items-start gap-2.5 text-start flex-1 min-w-0"
                     >
-                      <div className="mt-0.5 text-[#3B7E10] dark:text-[#80D141]">
+                      <div className="mt-0.5 text-accent-text dark:text-accent">
                         {step.completed ? (
-                          <CheckCircle2 className="w-5 h-5 fill-[#80D141] text-[#0F2600]" />
+                          <CheckCircle2 className="w-5 h-5 fill-accent text-accent-fg" />
                         ) : (
                           <Circle className="w-5 h-5 text-[#79747E] dark:text-[#CAC4D0]" />
                         )}
@@ -415,45 +401,43 @@ export const UnstickModal: React.FC<UnstickModalProps> = ({
 
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-2 flex-wrap">
-                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#E8F8D8] dark:bg-[#1E3800] text-[#1C3700] dark:text-[#80D141]">
-                            {t('unstick.step')} {isPersian ? toPersianDigits(idx + 1) : idx + 1}
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-accent-tint dark:bg-accent-tint text-accent-text-strong dark:text-accent">
+                            {t('unstick.step')} {localizeDigits(idx + 1)}
                           </span>
-                          <span className="text-[10px] font-bold text-[#485B44] dark:text-[#9EB598]">
-                            ~{isPersian ? toPersianDigits(step.durationMinutes) : step.durationMinutes} {t('unstick.min')}
+                          <span className="text-[10px] font-bold text-ink-muted dark:text-ink-muted">
+                            ~{localizeDigits(step.durationMinutes)} {t('unstick.min')}
                           </span>
                         </div>
                         <div
                           className={`text-xs sm:text-sm font-bold mt-1 transition-all ${
                             step.completed
-                              ? 'text-[#18360D] dark:text-[#E2FBD0]'
-                              : 'text-[#151E14] dark:text-[#E8F2E4]'
+                              ? 'text-accent-text-strong dark:text-accent-tint-done-fg'
+                              : 'text-ink dark:text-ink'
                           }`}
                         >
-                          {getLocalizedStepTitle(step.title, isPersian)}
+                          {getLocalizedStepTitle(step.title, language)}
                         </div>
                         {step.tip && (
-                          <div className="text-[11px] text-[#485B44] dark:text-[#9EB598] mt-1 font-medium italic">
-                            💡 {t('unstick.tip')}: {getLocalizedStepTip(step.tip, isPersian)}
+                          <div className="text-[11px] text-ink-muted dark:text-ink-muted mt-1 font-medium italic">
+                            💡 {t('unstick.tip')}: {getLocalizedStepTip(step.tip, language)}
                           </div>
                         )}
                       </div>
                     </button>
 
-                    {/* Launch into Focus Timer */}
                     {!step.completed && (
-                      <motion.button
-                        whileHover={{ scale: 1.05 }}
-                        whileTap={{ scale: 0.95 }}
+                      <button
+                        type="button"
                         onClick={() => {
-                          onSendToFocusTimer(getLocalizedStepTitle(step.title, isPersian), step.durationMinutes || 3);
+                          onSendToFocusTimer(getLocalizedStepTitle(step.title, language), step.durationMinutes || 3);
                           onClose();
                         }}
-                        className="px-3 py-1.5 rounded-full bg-[#E8F8D8] dark:bg-[#1E3800] hover:bg-[#D4F0B8] text-[#1C3700] dark:text-[#80D141] text-xs font-bold flex items-center gap-1 shrink-0"
+                        className="px-3 py-1.5 rounded-full bg-accent-tint dark:bg-accent-tint hover:bg-accent-tint-done text-accent-text-strong dark:text-accent text-xs font-bold flex items-center gap-1 shrink-0 transition-colors duration-150 ease-out cursor-pointer"
                         title={t('unstick.startTimerTip')}
                       >
                         <Play className="w-3 h-3 fill-current" />
                         <span className="hidden sm:inline">{t('unstick.timer')}</span>
-                      </motion.button>
+                      </button>
                     )}
                   </div>
                 </div>

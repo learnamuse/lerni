@@ -1,17 +1,14 @@
 import React, { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
   Calendar as CalendarIcon, 
   ChevronLeft, 
   ChevronRight, 
   X, 
-  Check, 
-  Sparkles,
-  CalendarDays
+  Check
 } from 'lucide-react';
 import { 
-  formatDateKey, 
-  parseDateKey, 
   getTodayKey, 
   shiftDate, 
   formatDateDisplay, 
@@ -20,12 +17,13 @@ import {
   getMonthCalendarMatrix,
   getJalaliMonthCalendarMatrix,
   gregorianToJalali,
-  toPersianDigits,
+  getGregorianWeekdayLabels,
   JALALI_WEEKDAYS_SHORT,
   JALALI_WEEKDAYS_LONG
 } from '../../utils/dateUtils';
 import { soundEngine } from '../../utils/audioSynth';
 import { useI18n } from '../../utils/i18n';
+import { FADE_TRANSITION } from '../../utils/motion';
 
 interface MaterialExpressiveDatePickerProps {
   value: string; // YYYY-MM-DD
@@ -36,6 +34,7 @@ interface MaterialExpressiveDatePickerProps {
   buttonClassName?: string;
   id?: string;
   placeholder?: string;
+  renderTrigger?: (props: { onClick: () => void; id?: string }) => React.ReactNode;
 }
 
 export const MaterialExpressiveDatePicker: React.FC<MaterialExpressiveDatePickerProps> = ({
@@ -46,10 +45,11 @@ export const MaterialExpressiveDatePicker: React.FC<MaterialExpressiveDatePicker
   className = '',
   buttonClassName = '',
   id,
-  placeholder = 'Select date'
+  placeholder = 'Select date',
+  renderTrigger
 }) => {
-  const { language } = useI18n();
-  const isPersian = language === 'fa';
+  const { t, language, isRtl, localeMeta, localizeDigits } = useI18n();
+  const isJalali = localeMeta.calendar === 'jalali';
   const [isOpen, setIsOpen] = useState(false);
   const todayStr = getTodayKey();
   const selectedDateStr = value || todayStr;
@@ -57,9 +57,9 @@ export const MaterialExpressiveDatePicker: React.FC<MaterialExpressiveDatePicker
   // Selected date temporary state while modal is open
   const [tempDate, setTempDate] = useState<string>(selectedDateStr);
   
-  const getInitialView = (dateStr: string, fa: boolean) => {
+  const getInitialView = (dateStr: string, jalali: boolean) => {
     const [gy, gm, gd] = (dateStr || todayStr).split('-').map((n) => parseInt(n, 10));
-    if (fa) {
+    if (jalali) {
       const { jy, jm } = gregorianToJalali(gy, gm, gd);
       return { year: jy, month: jm }; // 1..12
     }
@@ -68,24 +68,38 @@ export const MaterialExpressiveDatePicker: React.FC<MaterialExpressiveDatePicker
   };
 
   // Navigation state for calendar month/year
-  const [viewYear, setViewYear] = useState<number>(() => getInitialView(selectedDateStr, isPersian).year);
-  const [viewMonth, setViewMonth] = useState<number>(() => getInitialView(selectedDateStr, isPersian).month);
+  const [viewYear, setViewYear] = useState<number>(() => getInitialView(selectedDateStr, isJalali).year);
+  const [viewMonth, setViewMonth] = useState<number>(() => getInitialView(selectedDateStr, isJalali).month);
   const [isYearPickerOpen, setIsYearPickerOpen] = useState<boolean>(false);
 
   useEffect(() => {
     if (value) {
       setTempDate(value);
-      const target = getInitialView(value, isPersian);
+      const target = getInitialView(value, isJalali);
       setViewYear(target.year);
       setViewMonth(target.month);
     }
-  }, [value, isOpen, isPersian]);
+  }, [value, isOpen, isJalali]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+        soundEngine.playPop();
+        setIsOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => window.removeEventListener('keydown', handleKeyDown, true);
+  }, [isOpen]);
 
   const handleOpen = () => {
     soundEngine.playPop();
     const cur = value || todayStr;
     setTempDate(cur);
-    const target = getInitialView(cur, isPersian);
+    const target = getInitialView(cur, isJalali);
     setViewYear(target.year);
     setViewMonth(target.month);
     setIsYearPickerOpen(false);
@@ -110,7 +124,7 @@ export const MaterialExpressiveDatePicker: React.FC<MaterialExpressiveDatePicker
 
   const handlePrevMonth = () => {
     soundEngine.playPop();
-    if (isPersian) {
+    if (isJalali) {
       if (viewMonth === 1) {
         setViewMonth(12);
         setViewYear((prev) => prev - 1);
@@ -129,7 +143,7 @@ export const MaterialExpressiveDatePicker: React.FC<MaterialExpressiveDatePicker
 
   const handleNextMonth = () => {
     soundEngine.playPop();
-    if (isPersian) {
+    if (isJalali) {
       if (viewMonth === 12) {
         setViewMonth(1);
         setViewYear((prev) => prev + 1);
@@ -146,7 +160,7 @@ export const MaterialExpressiveDatePicker: React.FC<MaterialExpressiveDatePicker
     }
   };
 
-  const calendarDays = isPersian
+  const calendarDays = isJalali
     ? getJalaliMonthCalendarMatrix(viewYear, viewMonth)
     : getMonthCalendarMatrix(viewYear, viewMonth);
 
@@ -158,57 +172,69 @@ export const MaterialExpressiveDatePicker: React.FC<MaterialExpressiveDatePicker
   const nextTwoDaysStr = shiftDate(todayStr, 2);
   const nextWeekStr = shiftDate(todayStr, 7);
 
-  const monthTitle = isPersian
-    ? `${getJalaliMonthName(viewMonth)} ${toPersianDigits(viewYear)}`
-    : getMonthName(viewYear, viewMonth, 'en');
+  const monthTitle = isJalali
+    ? `${getJalaliMonthName(viewMonth)} ${localizeDigits(viewYear)}`
+    : getMonthName(viewYear, viewMonth, language);
 
-  const weekdays = isPersian ? JALALI_WEEKDAYS_SHORT : ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
-  const weekdaysTitles = isPersian ? JALALI_WEEKDAYS_LONG : ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  const weekdays = isJalali ? JALALI_WEEKDAYS_SHORT : getGregorianWeekdayLabels(language, 'narrow');
+  const weekdaysTitles = isJalali ? JALALI_WEEKDAYS_LONG : getGregorianWeekdayLabels(language, 'long');
 
   return (
     <div className={`relative inline-block ${className}`}>
-      {/* Trigger Button (Material 3 Expressive Outlined / Tonal Chip) */}
-      <button
-        id={id}
-        type="button"
-        onClick={handleOpen}
-        className={`flex items-center gap-2 px-3 py-2 rounded-2xl bg-[#EDF6E8] dark:bg-[#1E291C] border border-[#DCEAD4] dark:border-[#263722] hover:border-[#80D141] dark:hover:border-[#80D141] text-xs font-bold text-[#151E14] dark:text-[#E8F2E4] transition-all cursor-pointer shadow-2xs group ${buttonClassName}`}
-      >
-        <CalendarIcon className="w-3.5 h-3.5 text-[#3B7E10] dark:text-[#80D141] transition-transform group-hover:scale-110" />
-        <span>
-          {value
-            ? formatDateDisplay(value, { showDayOfWeek: true, includeYear: true, lang: language })
-            : placeholder}
-        </span>
-        {value === todayStr && (
-          <span className="px-1.5 py-0.5 rounded-md bg-[#80D141]/20 text-[#255000] dark:text-[#A2EB68] text-[10px] font-bold">
-            {isPersian ? 'امروز' : 'Today'}
+      {/* Trigger Button (Material 3 Expressive Outlined / Tonal Chip or Custom Trigger) */}
+      {renderTrigger ? (
+        renderTrigger({ onClick: handleOpen, id })
+      ) : (
+        <button
+          id={id}
+          type="button"
+          onClick={handleOpen}
+          className={`flex items-center gap-2 px-3 py-2 rounded-2xl bg-surface-muted dark:bg-surface-sunk border border-line dark:border-line hover:border-accent dark:hover:border-accent text-xs font-bold text-ink dark:text-ink transition-colors duration-150 ease-out cursor-pointer shadow-2xs group ${buttonClassName}`}
+        >
+          <CalendarIcon className="w-3.5 h-3.5 text-accent-text dark:text-accent" />
+          <span>
+            {value
+              ? formatDateDisplay(value, { showDayOfWeek: true, includeYear: true, lang: language })
+              : placeholder}
           </span>
-        )}
-      </button>
+          {value === todayStr && (
+            <span className="px-1.5 py-0.5 rounded-md bg-accent/20 text-accent-text-strong dark:text-accent-soft-bright text-[10px] font-bold">
+              {t('date.today', 'Today')}
+            </span>
+          )}
+        </button>
+      )}
 
-      {/* Material 3 Expressive Date Picker Dialog */}
-      <AnimatePresence>
-        {isOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/40 backdrop-blur-xs">
-            <motion.div
-              initial={{ opacity: 0, scale: 0.92, y: 16 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.92, y: 16 }}
-              transition={{ type: 'spring', damping: 26, stiffness: 320 }}
-              className="w-full max-w-sm sm:max-w-md rounded-[28px] bg-white dark:bg-[#182316] border border-[#DCEAD4] dark:border-[#263722] shadow-2xl overflow-hidden flex flex-col"
-            >
+      {/* Material 3 Expressive Date Picker Dialog (portaled above other modals) */}
+      {typeof document !== 'undefined' &&
+        createPortal(
+          <AnimatePresence>
+            {isOpen && (
+              <div
+                dir={isRtl ? 'rtl' : 'ltr'}
+                data-datepicker-open="true"
+                onClick={handleClose}
+                className="fixed inset-0 z-[70] flex items-center justify-center p-3 sm:p-4 bg-black/45 backdrop-blur-xs"
+              >
+                <motion.div
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  transition={FADE_TRANSITION}
+                  onClick={(e) => e.stopPropagation()}
+                  className="w-full max-w-sm sm:max-w-md rounded-[28px] bg-white dark:bg-surface border border-line dark:border-line shadow-2xl overflow-hidden flex flex-col text-start"
+                >
               {/* MD3 Expressive Header */}
-              <div className="px-6 pt-5 pb-4 bg-[#EDF6E8] dark:bg-[#1C281A] border-b border-[#DCEAD4] dark:border-[#263722]">
+              <div className="px-6 pt-5 pb-4 bg-surface-muted dark:bg-surface-sunk border-b border-line dark:border-line">
                 <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-extrabold uppercase tracking-widest text-[#485B44] dark:text-[#9EB598]">
-                    {label || (isPersian ? 'انتخاب تاریخ' : 'Select Date')}
+                  <span className="text-[11px] font-extrabold uppercase tracking-widest text-ink-muted dark:text-ink-muted">
+                    {label || t('date.selectDateTitle', 'Select Date')}
                   </span>
                   <button
                     type="button"
                     onClick={handleClose}
-                    aria-label={isPersian ? 'بستن' : 'Close'}
-                    className="p-1 rounded-full text-[#485B44] dark:text-[#9EB598] hover:bg-[#DCEAD4] dark:hover:bg-[#263722] transition-colors cursor-pointer"
+                    aria-label={t('common.close', 'Close')}
+                    className="p-1 rounded-full text-ink-muted dark:text-ink-muted hover:bg-line dark:hover:bg-line transition-colors cursor-pointer"
                   >
                     <X className="w-4 h-4" />
                   </button>
@@ -216,7 +242,7 @@ export const MaterialExpressiveDatePicker: React.FC<MaterialExpressiveDatePicker
                 
                 {/* Prominent Large Date Headline */}
                 <div className="mt-1">
-                  <h3 className="font-display text-xl sm:text-2xl font-extrabold text-[#151E14] dark:text-[#E8F2E4] tracking-tight">
+                  <h3 className="font-display text-xl sm:text-2xl font-extrabold text-ink dark:text-ink tracking-tight">
                     {formatDateDisplay(tempDate, {
                       showDayOfWeek: true,
                       includeYear: true,
@@ -229,10 +255,10 @@ export const MaterialExpressiveDatePicker: React.FC<MaterialExpressiveDatePicker
                 {showQuickPresets && (
                   <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-3">
                     {[
-                      { label: isPersian ? 'امروز' : 'Today', date: todayStr },
-                      { label: isPersian ? 'فردا' : 'Tomorrow', date: tomorrowStr },
-                      { label: isPersian ? '۲ روز بعد' : '+2 Days', date: nextTwoDaysStr },
-                      { label: isPersian ? '۱ هفته بعد' : '+1 Week', date: nextWeekStr },
+                      { label: t('date.today', 'Today'), date: todayStr },
+                      { label: t('date.tomorrow', 'Tomorrow'), date: tomorrowStr },
+                      { label: t('date.inTwoDays', '+2 Days'), date: nextTwoDaysStr },
+                      { label: t('date.inOneWeek', '+1 Week'), date: nextWeekStr },
                     ].map((preset) => {
                       const isSelected = tempDate === preset.date;
                       return (
@@ -241,14 +267,14 @@ export const MaterialExpressiveDatePicker: React.FC<MaterialExpressiveDatePicker
                           type="button"
                           onClick={() => {
                             handleSelectDay(preset.date);
-                            const target = getInitialView(preset.date, isPersian);
+                            const target = getInitialView(preset.date, isJalali);
                             setViewYear(target.year);
                             setViewMonth(target.month);
                           }}
-                          className={`px-2.5 py-1 rounded-full text-[11px] font-bold whitespace-nowrap transition-all ${
+                          className={`px-2.5 py-1 rounded-full text-[11px] font-bold whitespace-nowrap transition-colors duration-150 ease-out cursor-pointer ${
                             isSelected
-                              ? 'bg-[#80D141] text-[#0F2600] shadow-xs scale-105'
-                              : 'bg-white dark:bg-[#202E1E] text-[#485B44] dark:text-[#9EB598] border border-[#DCEAD4] dark:border-[#263722] hover:bg-[#EDF6E8]'
+                              ? 'bg-accent text-accent-fg shadow-xs'
+                              : 'bg-white dark:bg-surface-muted text-ink-muted dark:text-ink-muted border border-line dark:border-line hover:bg-surface-muted dark:hover:bg-surface-hover hover:text-ink dark:hover:text-ink'
                           }`}
                         >
                           {preset.label}
@@ -269,10 +295,10 @@ export const MaterialExpressiveDatePicker: React.FC<MaterialExpressiveDatePicker
                       soundEngine.playPop();
                       setIsYearPickerOpen(!isYearPickerOpen);
                     }}
-                    className="px-3 py-1.5 rounded-xl text-xs sm:text-sm font-bold text-[#151E14] dark:text-[#E8F2E4] hover:bg-[#EDF6E8] dark:hover:bg-[#202E1E] transition-colors flex items-center gap-1.5"
+                    className="px-3 py-1.5 rounded-xl text-xs sm:text-sm font-bold text-ink dark:text-ink hover:bg-surface-muted dark:hover:bg-surface-muted transition-colors flex items-center gap-1.5"
                   >
                     <span>{monthTitle}</span>
-                    <span className="text-[10px] text-[#3B7E10] dark:text-[#80D141]">
+                    <span className="text-[10px] text-accent-text dark:text-accent">
                       {isYearPickerOpen ? '▲' : '▼'}
                     </span>
                   </button>
@@ -281,18 +307,18 @@ export const MaterialExpressiveDatePicker: React.FC<MaterialExpressiveDatePicker
                     <button
                       type="button"
                       onClick={handlePrevMonth}
-                      className="p-1.5 rounded-full hover:bg-[#EDF6E8] dark:hover:bg-[#202E1E] text-[#485B44] dark:text-[#9EB598] transition-colors"
-                      title={isPersian ? 'ماه قبل' : 'Previous month'}
+                      className="p-1.5 rounded-full hover:bg-surface-muted dark:hover:bg-surface-hover text-ink dark:text-ink transition-colors cursor-pointer"
+                      title={t('calendar.prevMonth', 'Previous Month')}
                     >
-                      <ChevronLeft className={`w-4 h-4 ${isPersian ? 'rotate-180' : ''}`} />
+                      <ChevronLeft className="w-4 h-4 rtl:rotate-180" />
                     </button>
                     <button
                       type="button"
                       onClick={handleNextMonth}
-                      className="p-1.5 rounded-full hover:bg-[#EDF6E8] dark:hover:bg-[#202E1E] text-[#485B44] dark:text-[#9EB598] transition-colors"
-                      title={isPersian ? 'ماه بعد' : 'Next month'}
+                      className="p-1.5 rounded-full hover:bg-surface-muted dark:hover:bg-surface-hover text-ink dark:text-ink transition-colors cursor-pointer"
+                      title={t('calendar.nextMonth', 'Next Month')}
                     >
-                      <ChevronRight className={`w-4 h-4 ${isPersian ? 'rotate-180' : ''}`} />
+                      <ChevronRight className="w-4 h-4 rtl:rotate-180" />
                     </button>
                   </div>
                 </div>
@@ -309,13 +335,13 @@ export const MaterialExpressiveDatePicker: React.FC<MaterialExpressiveDatePicker
                           setIsYearPickerOpen(false);
                           soundEngine.playPop();
                         }}
-                        className={`py-2 rounded-xl text-xs font-bold transition-all ${
+                        className={`py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
                           yr === viewYear
-                            ? 'bg-[#80D141] text-[#0F2600] shadow-xs font-extrabold'
-                            : 'bg-white dark:bg-[#202E1E] text-[#485B44] dark:text-[#9EB598] hover:bg-[#EDF6E8]'
+                            ? 'bg-accent text-accent-fg shadow-xs font-extrabold'
+                            : 'bg-white dark:bg-surface-muted text-ink-muted dark:text-ink-muted hover:bg-surface-muted dark:hover:bg-surface-hover hover:text-ink dark:hover:text-ink'
                         }`}
                       >
-                        {isPersian ? toPersianDigits(yr) : yr}
+                        {localizeDigits(yr)}
                       </button>
                     ))}
                   </div>
@@ -327,7 +353,7 @@ export const MaterialExpressiveDatePicker: React.FC<MaterialExpressiveDatePicker
                         <div
                           key={idx}
                           title={weekdaysTitles[idx]}
-                          className="text-[11px] font-bold text-[#485B44] dark:text-[#9EB598] py-1"
+                          className="text-[11px] font-bold text-ink-muted dark:text-ink-muted py-1"
                         >
                           {day}
                         </div>
@@ -344,17 +370,17 @@ export const MaterialExpressiveDatePicker: React.FC<MaterialExpressiveDatePicker
                             key={index}
                             type="button"
                             onClick={() => handleSelectDay(d.dateStr)}
-                            className={`h-9 w-full rounded-2xl flex flex-col items-center justify-center text-xs font-bold transition-all relative ${
+                            className={`h-9 w-full rounded-2xl flex flex-col items-center justify-center text-xs font-bold transition-colors duration-150 ease-out relative ${
                               isSelected
-                                ? 'bg-[#80D141] text-[#0F2600] font-extrabold shadow-md scale-105 z-10'
+                                ? 'bg-accent text-accent-fg font-extrabold shadow-md z-10'
                                 : d.isCurrentMonth
-                                ? 'text-[#151E14] dark:text-[#E8F2E4] hover:bg-[#EDF6E8] dark:hover:bg-[#202E1E]'
-                                : 'text-[#8CA086] dark:text-[#556950] opacity-40 hover:opacity-80'
+                                ? 'text-ink dark:text-ink hover:bg-surface-muted dark:hover:bg-surface-muted'
+                                : 'text-ink-soft dark:text-ink-muted opacity-40 hover:opacity-80'
                             }`}
                           >
-                            <span>{isPersian && d.persianDayNumber ? d.persianDayNumber : d.dayNumber}</span>
+                            <span>{localizeDigits(isJalali && d.persianDayNumber ? d.persianDayNumber : d.dayNumber)}</span>
                             {isToday && !isSelected && (
-                              <span className="w-1 h-1 rounded-full bg-[#80D141] absolute bottom-1" />
+                              <span className="w-1 h-1 rounded-full bg-accent absolute bottom-1" />
                             )}
                           </button>
                         );
@@ -365,27 +391,29 @@ export const MaterialExpressiveDatePicker: React.FC<MaterialExpressiveDatePicker
               </div>
 
               {/* MD3 Dialog Actions */}
-              <div className="flex items-center justify-end gap-2 px-5 py-3.5 bg-[#EDF6E8]/60 dark:bg-[#1C281A]/60 border-t border-[#DCEAD4] dark:border-[#263722]">
+              <div className="flex items-center justify-end gap-2 px-5 py-3.5 bg-surface-muted/60 dark:bg-surface-sunk/60 border-t border-line dark:border-line">
                 <button
                   type="button"
                   onClick={handleClose}
-                  className="px-4 py-2 rounded-full text-xs font-bold text-[#485B44] dark:text-[#9EB598] hover:bg-[#DCEAD4] dark:hover:bg-[#263722] transition-colors"
+                  className="px-4 py-2 rounded-full text-xs font-bold text-ink dark:text-ink bg-white dark:bg-surface-muted border border-line-strong dark:border-line-strong hover:bg-surface-hover dark:hover:bg-surface-hover transition-colors cursor-pointer"
                 >
-                  {isPersian ? 'انصراف' : 'Cancel'}
+                  {t('common.cancel', 'Cancel')}
                 </button>
                 <button
                   type="button"
                   onClick={handleConfirm}
-                  className="px-5 py-2 rounded-full bg-[#80D141] hover:bg-[#72BF36] text-[#0F2600] text-xs font-bold shadow-xs flex items-center gap-1.5 transition-all"
+                  className="px-5 py-2 rounded-full bg-accent hover:bg-accent-hover text-accent-fg text-xs font-bold shadow-xs flex items-center gap-1.5 transition-all"
                 >
                   <Check className="w-3.5 h-3.5 stroke-[2.5]" />
-                  <span>{isPersian ? 'تایید تاریخ' : 'Select Date'}</span>
+                  <span>{t('date.confirmDate', 'Select Date')}</span>
                 </button>
               </div>
             </motion.div>
-          </div>
+              </div>
+            )}
+          </AnimatePresence>,
+          document.body
         )}
-      </AnimatePresence>
     </div>
   );
 };

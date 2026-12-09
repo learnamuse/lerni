@@ -1,4 +1,5 @@
 import { Language } from '../types';
+import { DEFAULT_LOCALE, getLocaleMeta, localizeDigits, toPersianDigits, translate } from '../locales';
 
 export interface CalendarDay {
   dateStr: string; // YYYY-MM-DD (Gregorian key)
@@ -34,10 +35,18 @@ export const shiftDate = (dateStr: string, offsetDays: number): string => {
   return formatDateKey(d);
 };
 
-export const toPersianDigits = (str: string | number): string => {
-  if (str === null || str === undefined) return '';
-  const persianDigits = ['۰', '۱', '۲', '۳', '۴', '۵', '۶', '۷', '۸', '۹'];
-  return str.toString().replace(/[0-9]/g, (w) => persianDigits[+w]);
+export { toPersianDigits };
+
+export const getGregorianWeekdayLabels = (
+  lang: Language = DEFAULT_LOCALE,
+  style: 'narrow' | 'short' | 'long' = 'short'
+): string[] => {
+  const bcp47 = getLocaleMeta(lang).bcp47 || 'en-US';
+  // 2023-01-01 was a Sunday
+  return Array.from({ length: 7 }, (_, idx) => {
+    const d = new Date(2023, 0, 1 + idx);
+    return d.toLocaleDateString(bcp47, { weekday: style });
+  });
 };
 
 // ==========================================
@@ -173,31 +182,40 @@ export const getJalaliMonthName = (jm: number): string => {
   return JALALI_MONTH_NAMES[jm - 1] || '';
 };
 
-export const getRelativeDayLabel = (dateStr: string, lang: Language = 'en'): string => {
+export const getRelativeDayLabel = (dateStr: string, lang: Language = DEFAULT_LOCALE): string => {
   const todayStr = getTodayKey();
   const tomorrowStr = shiftDate(todayStr, 1);
   const yesterdayStr = shiftDate(todayStr, -1);
 
-  if (dateStr === todayStr) return lang === 'fa' ? 'امروز' : 'Today';
-  if (dateStr === tomorrowStr) return lang === 'fa' ? 'فردا' : 'Tomorrow';
-  if (dateStr === yesterdayStr) return lang === 'fa' ? 'دیروز' : 'Yesterday';
+  if (dateStr === todayStr) return translate(lang, 'date.today', 'Today');
+  if (dateStr === tomorrowStr) return translate(lang, 'date.tomorrow', 'Tomorrow');
+  if (dateStr === yesterdayStr) return translate(lang, 'date.yesterday', 'Yesterday');
 
-  if (lang === 'fa') {
-    return formatDateDisplay(dateStr, { showDayOfWeek: true, includeYear: false, lang: 'fa' });
+  const meta = getLocaleMeta(lang);
+  if (meta.calendar === 'jalali') {
+    return formatDateDisplay(dateStr, { showDayOfWeek: true, includeYear: false, lang });
   }
 
   const d = parseDateKey(dateStr);
-  return d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+  return localizeDigits(
+    d.toLocaleDateString(meta.bcp47, { weekday: 'short', month: 'short', day: 'numeric' }),
+    lang
+  );
 };
 
 export const formatDateDisplay = (
   dateStr: string,
-  options: { showDayOfWeek?: boolean; includeYear?: boolean; lang?: Language } = { showDayOfWeek: true, includeYear: true, lang: 'en' }
+  options: { showDayOfWeek?: boolean; includeYear?: boolean; lang?: Language } = {
+    showDayOfWeek: true,
+    includeYear: true,
+    lang: DEFAULT_LOCALE,
+  }
 ): string => {
   if (!dateStr) return '';
-  const lang = options.lang || 'en';
+  const lang = options.lang || DEFAULT_LOCALE;
+  const meta = getLocaleMeta(lang);
 
-  if (lang === 'fa') {
+  if (meta.calendar === 'jalali') {
     const [y, m, d] = dateStr.split('-').map((num) => parseInt(num, 10));
     if (!isNaN(y) && !isNaN(m) && !isNaN(d)) {
       const { jy, jm, jd } = gregorianToJalali(y, m, d);
@@ -207,31 +225,34 @@ export const formatDateDisplay = (
       const monthName = JALALI_MONTH_NAMES[jm - 1];
 
       if (options.showDayOfWeek) {
-        return `${weekdayName}، ${toPersianDigits(jd)} ${monthName}${options.includeYear ? ` ${toPersianDigits(jy)}` : ''}`;
+        return `${weekdayName}، ${localizeDigits(jd, lang)} ${monthName}${options.includeYear ? ` ${localizeDigits(jy, lang)}` : ''}`;
       }
-      return `${toPersianDigits(jd)} ${monthName}${options.includeYear ? ` ${toPersianDigits(jy)}` : ''}`;
+      return `${localizeDigits(jd, lang)} ${monthName}${options.includeYear ? ` ${localizeDigits(jy, lang)}` : ''}`;
     }
   }
 
   const d = parseDateKey(dateStr);
-  const weekday = options.showDayOfWeek ? d.toLocaleDateString(undefined, { weekday: 'long' }) + ', ' : '';
-  const monthDay = d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  const weekday = options.showDayOfWeek
+    ? d.toLocaleDateString(meta.bcp47, { weekday: 'long' }) + ', '
+    : '';
+  const monthDay = d.toLocaleDateString(meta.bcp47, { month: 'short', day: 'numeric' });
   const year = options.includeYear ? `, ${d.getFullYear()}` : '';
-  return `${weekday}${monthDay}${year}`;
+  return localizeDigits(`${weekday}${monthDay}${year}`, lang);
 };
 
-export const getMonthName = (year: number, monthIndex: number, lang: Language = 'en'): string => {
-  if (lang === 'fa') {
+export const getMonthName = (year: number, monthIndex: number, lang: Language = DEFAULT_LOCALE): string => {
+  const meta = getLocaleMeta(lang);
+  if (meta.calendar === 'jalali') {
     if (year >= 1300 && year <= 1600) {
       const jm = monthIndex >= 1 && monthIndex <= 12 ? monthIndex : monthIndex + 1;
-      return `${JALALI_MONTH_NAMES[jm - 1]} ${toPersianDigits(year)}`;
+      return `${JALALI_MONTH_NAMES[jm - 1]} ${localizeDigits(year, lang)}`;
     }
     const gDate = new Date(year, monthIndex, 1);
     const j = gregorianToJalali(gDate.getFullYear(), gDate.getMonth() + 1, gDate.getDate());
-    return `${JALALI_MONTH_NAMES[j.jm - 1]} ${toPersianDigits(j.jy)}`;
+    return `${JALALI_MONTH_NAMES[j.jm - 1]} ${localizeDigits(j.jy, lang)}`;
   }
   const d = new Date(year, monthIndex, 1);
-  return d.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+  return localizeDigits(d.toLocaleDateString(meta.bcp47, { month: 'long', year: 'numeric' }), lang);
 };
 
 export const getMonthCalendarMatrix = (year: number, monthIndex: number): CalendarDay[] => {

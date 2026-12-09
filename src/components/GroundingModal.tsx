@@ -1,8 +1,10 @@
 import React, { useState, useEffect } from 'react';
-import { motion } from 'motion/react';
+import { motion, AnimatePresence } from 'motion/react';
 import { ArrowLeft, HeartHandshake, Check } from 'lucide-react';
 import { soundEngine } from '../utils/audioSynth';
-import { useI18n, toPersianDigits } from '../utils/i18n';
+import { useI18n } from '../utils/i18n';
+import { FADE_TRANSITION, getRuntimeMotionState, usePrefersReducedMotion } from '../utils/motion';
+import { useUiPrefs } from '../utils/uiPrefs';
 
 interface GroundingModalProps {
   isOpen: boolean;
@@ -12,7 +14,10 @@ interface GroundingModalProps {
 type GroundingTab = 'box' | 'relax_478' | 'sensory';
 
 export const GroundingModal: React.FC<GroundingModalProps> = ({ isOpen, onClose }) => {
-  const { t, language } = useI18n();
+  const { t, isRtl, localizeDigits } = useI18n();
+  const { hideExtraInfo } = useUiPrefs();
+  const osReduced = usePrefersReducedMotion();
+  const reduceMotion = osReduced || getRuntimeMotionState().reduceMotion;
   const [tab, setTab] = useState<GroundingTab>('box');
 
   // 4-7-8 Breathing state: 'inhale' (4s), 'hold' (7s), 'exhale' (8s)
@@ -103,8 +108,6 @@ export const GroundingModal: React.FC<GroundingModalProps> = ({ isOpen, onClose 
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, onClose]);
 
-  if (!isOpen) return null;
-
   const SENSORY_STEPS = [
     { 
       num: 5, 
@@ -138,45 +141,50 @@ export const GroundingModal: React.FC<GroundingModalProps> = ({ isOpen, onClose 
     },
   ];
 
+  const secLabel = `${localizeDigits(4)}${t('grounding.secShort', 's')}`;
   const boxStepItems = [
-    { id: 'inhale', label: t('grounding.boxStep1', '1. Inhale'), time: language === 'fa' ? '۴ ثانیه' : '4s' },
-    { id: 'hold_in', label: t('grounding.boxStep2', '2. Hold'), time: language === 'fa' ? '۴ ثانیه' : '4s' },
-    { id: 'exhale', label: t('grounding.boxStep3', '3. Exhale'), time: language === 'fa' ? '۴ ثانیه' : '4s' },
-    { id: 'hold_out', label: t('grounding.boxStep4', '4. Hold'), time: language === 'fa' ? '۴ ثانیه' : '4s' },
+    { id: 'inhale', label: t('grounding.boxStep1', '1. Inhale'), time: secLabel },
+    { id: 'hold_in', label: t('grounding.boxStep2', '2. Hold'), time: secLabel },
+    { id: 'exhale', label: t('grounding.boxStep3', '3. Exhale'), time: secLabel },
+    { id: 'hold_out', label: t('grounding.boxStep4', '4. Hold'), time: secLabel },
   ];
 
   return (
-    <motion.div
-      initial={{ opacity: 0, scale: 0.98 }}
-      animate={{ opacity: 1, scale: 1 }}
-      exit={{ opacity: 0, scale: 0.98 }}
-      transition={{ duration: 0.2 }}
-      dir={language === 'fa' ? 'rtl' : 'ltr'}
-      className="fixed inset-0 z-50 bg-[#F8FAF5] dark:bg-[#141C13] flex flex-col overflow-hidden text-start"
-    >
+    <AnimatePresence>
+      {isOpen && (
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={FADE_TRANSITION}
+          dir={isRtl ? 'rtl' : 'ltr'}
+          className="fixed inset-0 z-50 bg-surface dark:bg-canvas-soft flex flex-col overflow-hidden text-start"
+        >
       {/* Top Header Bar */}
-      <div className="w-full bg-[#EDF6E8] dark:bg-[#182316] border-b border-[#D8E8D0] dark:border-[#263722] px-4 sm:px-8 py-3.5 flex items-center justify-between shrink-0 shadow-xs">
+      <div className="w-full bg-surface-muted dark:bg-surface border-b border-line dark:border-line px-4 sm:px-8 py-3.5 flex items-center justify-between shrink-0 shadow-xs">
         <div className="flex items-center gap-3">
           <button
             type="button"
             onClick={onClose}
             aria-label={t('common.back', 'Back')}
-            className="min-h-[44px] min-w-[44px] px-2.5 -ms-2 rounded-xl text-[#485B44] dark:text-[#9EB598] hover:bg-[#DCEAD4] dark:hover:bg-[#2A3D26] transition-colors flex items-center justify-center gap-1.5 font-medium text-sm cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#80D141]"
+            className="min-h-[44px] min-w-[44px] px-2.5 -ms-2 rounded-xl text-ink-muted dark:text-ink-muted hover:bg-line dark:hover:bg-line-strong transition-colors flex items-center justify-center gap-1.5 font-medium text-sm cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
           >
             <ArrowLeft className="w-5 h-5 rtl:rotate-180" />
             <span className="hidden sm:inline">{t('common.back', 'Back')}</span>
           </button>
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-10 h-10 rounded-2xl bg-[#80D141] text-[#0F2600] flex items-center justify-center shadow-xs shrink-0">
+            <div className="w-10 h-10 rounded-2xl bg-accent text-accent-fg flex items-center justify-center shadow-xs shrink-0">
               <HeartHandshake className="w-5 h-5" />
             </div>
             <div className="min-w-0">
-              <h2 className="font-display text-base sm:text-lg font-bold text-[#151E14] dark:text-[#E8F2E4] truncate">
+              <h2 className="font-display text-base sm:text-lg font-bold text-ink dark:text-ink truncate">
                 {t('grounding.title', 'Nervous System Grounding')}
               </h2>
-              <p className="text-xs text-[#485B44] dark:text-[#9EB598] font-medium">
-                {t('grounding.sub', 'Down-regulate when in freeze, panic, or overwhelm')}
-              </p>
+              {!hideExtraInfo && (
+                <p className="text-xs text-ink-muted dark:text-ink-muted font-medium">
+                  {t('grounding.sub', 'Down-regulate when in freeze, panic, or overwhelm')}
+                </p>
+              )}
             </div>
           </div>
         </div>
@@ -189,7 +197,7 @@ export const GroundingModal: React.FC<GroundingModalProps> = ({ isOpen, onClose 
           <div
             role="tablist"
             aria-label={t('grounding.title', 'Nervous System Grounding')}
-            className="flex items-center gap-1.5 overflow-x-auto no-scrollbar sm:grid sm:grid-cols-3 rounded-2xl bg-[#EDF6E8] dark:bg-[#1C281A] p-1.5 border border-[#DCEAD4] dark:border-[#263722] shadow-xs"
+            className="flex items-center gap-1.5 overflow-x-auto no-scrollbar sm:grid sm:grid-cols-3 rounded-2xl bg-surface-muted dark:bg-surface-sunk p-1.5 border border-line dark:border-line shadow-xs"
           >
             <button
               type="button"
@@ -200,10 +208,10 @@ export const GroundingModal: React.FC<GroundingModalProps> = ({ isOpen, onClose 
                 soundEngine.playPop();
                 e.currentTarget.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
               }}
-              className={`min-h-[44px] flex-1 min-w-max py-2.5 px-3 rounded-xl text-xs sm:text-sm font-bold transition-all whitespace-nowrap text-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#80D141] ${
+              className={`min-h-[44px] flex-1 min-w-max py-2.5 px-3 rounded-xl text-xs sm:text-sm font-bold transition-all whitespace-nowrap text-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                 tab === 'box'
-                  ? 'bg-[#80D141] text-[#0F2600] shadow-xs'
-                  : 'text-[#485B44] dark:text-[#9EB598] hover:text-[#151E14] dark:hover:text-[#E8F2E4]'
+                  ? 'bg-accent text-accent-fg shadow-xs'
+                  : 'text-ink-muted dark:text-ink-muted hover:text-ink dark:hover:text-ink'
               }`}
             >
               {t('grounding.tabBox', '📦 Box (4-4-4-4)')}
@@ -217,10 +225,10 @@ export const GroundingModal: React.FC<GroundingModalProps> = ({ isOpen, onClose 
                 soundEngine.playPop();
                 e.currentTarget.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
               }}
-              className={`min-h-[44px] flex-1 min-w-max py-2.5 px-3 rounded-xl text-xs sm:text-sm font-bold transition-all whitespace-nowrap text-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#80D141] ${
+              className={`min-h-[44px] flex-1 min-w-max py-2.5 px-3 rounded-xl text-xs sm:text-sm font-bold transition-all whitespace-nowrap text-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                 tab === 'relax_478'
-                  ? 'bg-[#80D141] text-[#0F2600] shadow-xs'
-                  : 'text-[#485B44] dark:text-[#9EB598] hover:text-[#151E14] dark:hover:text-[#E8F2E4]'
+                  ? 'bg-accent text-accent-fg shadow-xs'
+                  : 'text-ink-muted dark:text-ink-muted hover:text-ink dark:hover:text-ink'
               }`}
             >
               {t('grounding.tabRelax', '🫁 4-7-8 Relax')}
@@ -234,10 +242,10 @@ export const GroundingModal: React.FC<GroundingModalProps> = ({ isOpen, onClose 
                 soundEngine.playPop();
                 e.currentTarget.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
               }}
-              className={`min-h-[44px] flex-1 min-w-max py-2.5 px-3 rounded-xl text-xs sm:text-sm font-bold transition-all whitespace-nowrap text-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#80D141] ${
+              className={`min-h-[44px] flex-1 min-w-max py-2.5 px-3 rounded-xl text-xs sm:text-sm font-bold transition-all whitespace-nowrap text-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                 tab === 'sensory'
-                  ? 'bg-[#80D141] text-[#0F2600] shadow-xs'
-                  : 'text-[#485B44] dark:text-[#9EB598] hover:text-[#151E14] dark:hover:text-[#E8F2E4]'
+                  ? 'bg-accent text-accent-fg shadow-xs'
+                  : 'text-ink-muted dark:text-ink-muted hover:text-ink dark:hover:text-ink'
               }`}
             >
               {t('grounding.tabSensory', '🌿 5-4-3-2-1 Reset')}
@@ -256,8 +264,8 @@ export const GroundingModal: React.FC<GroundingModalProps> = ({ isOpen, onClose 
                     key={step.id}
                     className={`py-1.5 px-1 rounded-xl border text-[11px] font-bold transition-all ${
                       isActiveStep
-                        ? 'bg-[#80D141] text-[#0F2600] border-[#80D141] shadow-xs'
-                        : 'bg-[#EDF6E8] dark:bg-[#1C281A] border-[#DCEAD4] dark:border-[#263722] text-[#485B44] dark:text-[#9EB598]'
+                        ? 'bg-accent text-accent-fg border-accent shadow-xs'
+                        : 'bg-surface-muted dark:bg-surface-sunk border-line dark:border-line text-ink-muted dark:text-ink-muted'
                     }`}
                   >
                     <div>{step.label}</div>
@@ -267,35 +275,39 @@ export const GroundingModal: React.FC<GroundingModalProps> = ({ isOpen, onClose 
               })}
             </div>
 
-            {/* Animated Box Visual Sphere */}
+            {/* Animated Box Visual Sphere (only moves when user starts breathing, respects reduced motion) */}
             <div className="relative w-56 h-56 flex items-center justify-center">
               {/* Outer boundary frame */}
-              <div className="absolute inset-4 rounded-3xl border-2 border-dashed border-[#80D141]/40 dark:border-[#80D141]/30 animate-pulse pointer-events-none" />
+              <div className="absolute inset-4 rounded-3xl border-2 border-dashed border-accent/40 dark:border-accent/30 pointer-events-none" />
 
               <motion.div
-                animate={{
-                  scale:
-                    boxPhase === 'inhale'
-                      ? [1, 1.4]
-                      : boxPhase === 'hold_in'
-                      ? 1.4
-                      : boxPhase === 'exhale'
-                      ? [1.4, 1]
-                      : 1,
-                  borderRadius: boxPhase === 'hold_in' || boxPhase === 'hold_out' ? '28px' : '50%',
-                }}
+                animate={
+                  !isBoxActive || reduceMotion
+                    ? { scale: 1, borderRadius: '50%' }
+                    : {
+                        scale:
+                          boxPhase === 'inhale'
+                            ? [1, 1.35]
+                            : boxPhase === 'hold_in'
+                            ? 1.35
+                            : boxPhase === 'exhale'
+                            ? [1.35, 1]
+                            : 1,
+                        borderRadius: boxPhase === 'hold_in' || boxPhase === 'hold_out' ? '28px' : '50%',
+                      }
+                }
                 transition={{
-                  duration: 4,
+                  duration: !isBoxActive || reduceMotion ? 0.15 : 4,
                   ease: 'easeInOut',
                 }}
-                className="w-32 h-32 bg-gradient-to-tr from-[#2C630C] via-[#80D141] to-[#438814] opacity-95 shadow-xl flex items-center justify-center text-white"
+                className="w-32 h-32 bg-gradient-to-tr from-accent-deep via-accent to-accent-hover opacity-95 shadow-xl flex items-center justify-center text-accent-fg"
               />
 
-              <div className="absolute text-center text-white z-10 drop-shadow">
-                <div className="font-display font-black text-4xl">
-                  {language === 'fa' ? `${toPersianDigits(boxCounter)} ثانیه` : `${boxCounter}s`}
+              <div className="absolute text-center z-10">
+                <div className="font-display font-black text-4xl text-accent-fg">
+                  {`${localizeDigits(boxCounter)}${t('grounding.secShort', 's')}`}
                 </div>
-                <div className="text-xs font-bold uppercase tracking-wider mt-1 px-2.5 py-0.5 rounded-full bg-black/30 backdrop-blur-xs">
+                <div className="text-xs font-bold uppercase tracking-wider mt-1 px-2.5 py-0.5 rounded-full bg-black/45 text-white backdrop-blur-xs">
                   {boxPhase === 'inhale'
                     ? t('grounding.boxInhaleLabel', 'Inhale Slowly')
                     : boxPhase === 'hold_in'
@@ -308,9 +320,11 @@ export const GroundingModal: React.FC<GroundingModalProps> = ({ isOpen, onClose 
             </div>
 
             {/* Instruction */}
-            <p className="text-xs text-center text-[#485B44] dark:text-[#9EB598] max-w-sm font-medium leading-relaxed">
-              {t('grounding.boxDesc', 'Box Breathing (equal 4-count rhythm) calms acute panic, regulates heart-rate variability, and restores cognitive control.')}
-            </p>
+            {!hideExtraInfo && (
+              <p className="text-xs text-center text-ink-muted dark:text-ink-muted max-w-sm font-medium leading-relaxed">
+                {t('grounding.boxDesc', 'Box Breathing (equal 4-count rhythm) calms acute panic, regulates heart-rate variability, and restores cognitive control.')}
+              </p>
+            )}
 
             {/* Controls */}
             <div className="flex gap-2">
@@ -319,7 +333,7 @@ export const GroundingModal: React.FC<GroundingModalProps> = ({ isOpen, onClose 
                   setIsBoxActive(!isBoxActive);
                   soundEngine.playPop();
                 }}
-                className="px-7 py-2.5 rounded-full bg-[#80D141] hover:bg-[#72BF36] text-[#0F2600] font-bold text-xs shadow-md active:scale-95 transition-transform"
+                className="px-7 py-2.5 rounded-full bg-accent hover:bg-accent-hover text-accent-fg font-bold text-xs shadow-md transition-colors duration-150 ease-out cursor-pointer"
               >
                 {isBoxActive 
                   ? t('grounding.boxPause', 'Pause Box Breathing') 
@@ -332,27 +346,38 @@ export const GroundingModal: React.FC<GroundingModalProps> = ({ isOpen, onClose 
         {/* 2. 4-7-8 Relaxing Breath Mode */}
         {tab === 'relax_478' && (
           <div className="py-2 flex flex-col items-center justify-center space-y-5">
-            {/* Animated Sphere */}
+            {/* Functional Breathing Guide (only moves when user starts it, respects reduced motion) */}
             <div className="relative w-56 h-56 flex items-center justify-center">
               <motion.div
-                animate={{
-                  scale:
-                    relaxPhase === 'inhale'
-                      ? [1, 1.45]
-                      : relaxPhase === 'hold'
-                      ? 1.45
-                      : [1.45, 1],
-                }}
+                animate={
+                  !isRelaxActive || reduceMotion
+                    ? { scale: 1 }
+                    : {
+                        scale:
+                          relaxPhase === 'inhale'
+                            ? [1, 1.38]
+                            : relaxPhase === 'hold'
+                            ? 1.38
+                            : [1.38, 1],
+                      }
+                }
                 transition={{
-                  duration: relaxPhase === 'inhale' ? 4 : relaxPhase === 'hold' ? 7 : 8,
+                  duration:
+                    !isRelaxActive || reduceMotion
+                      ? 0.15
+                      : relaxPhase === 'inhale'
+                      ? 4
+                      : relaxPhase === 'hold'
+                      ? 7
+                      : 8,
                   ease: 'easeInOut',
                 }}
-                className="w-36 h-36 rounded-full bg-gradient-to-tr from-[#3B7E10] via-[#80D141] to-[#3B7E10] opacity-90 shadow-2xl flex items-center justify-center text-white"
+                className="w-36 h-36 rounded-full bg-gradient-to-tr from-accent-text via-accent to-accent-text opacity-90 shadow-2xl flex items-center justify-center text-white"
               />
 
               <div className="absolute text-center text-white z-10 drop-shadow">
                 <div className="font-display font-black text-3xl">
-                  {language === 'fa' ? `${toPersianDigits(relaxCounter)} ثانیه` : `${relaxCounter}s`}
+                  {`${localizeDigits(relaxCounter)}${t('grounding.secShort', 's')}`}
                 </div>
                 <div className="text-xs font-bold uppercase tracking-widest mt-1">
                   {relaxPhase === 'inhale'
@@ -365,9 +390,11 @@ export const GroundingModal: React.FC<GroundingModalProps> = ({ isOpen, onClose 
             </div>
 
             {/* Instruction */}
-            <p className="text-xs text-center text-[#485B44] dark:text-[#9EB598] max-w-sm font-medium leading-relaxed">
-              {t('grounding.relaxDesc', 'The 4-7-8 rhythm stimulates the vagus nerve to pull your brain out of fight-or-flight freeze.')}
-            </p>
+            {!hideExtraInfo && (
+              <p className="text-xs text-center text-ink-muted dark:text-ink-muted max-w-sm font-medium leading-relaxed">
+                {t('grounding.relaxDesc', 'The 4-7-8 rhythm stimulates the vagus nerve to pull your brain out of fight-or-flight freeze.')}
+              </p>
+            )}
 
             {/* Controls */}
             <div className="flex gap-2">
@@ -376,7 +403,7 @@ export const GroundingModal: React.FC<GroundingModalProps> = ({ isOpen, onClose 
                   setIsRelaxActive(!isRelaxActive);
                   soundEngine.playPop();
                 }}
-                className="px-6 py-2.5 rounded-full bg-[#80D141] hover:bg-[#72BF36] text-[#0F2600] font-bold text-xs shadow-md active:scale-95 transition-transform"
+                className="px-6 py-2.5 rounded-full bg-accent hover:bg-accent-hover text-accent-fg font-bold text-xs shadow-md transition-colors duration-150 ease-out cursor-pointer"
               >
                 {isRelaxActive ? t('grounding.relaxPause', 'Pause Breathing') : t('grounding.relaxStart', 'Start 4-7-8 Breathing')}
               </button>
@@ -387,9 +414,11 @@ export const GroundingModal: React.FC<GroundingModalProps> = ({ isOpen, onClose 
         {/* 3. 5-4-3-2-1 Sensory Grounding Mode */}
         {tab === 'sensory' && (
           <div className="space-y-3">
-            <p className="text-xs text-[#485B44] dark:text-[#9EB598] font-medium">
-              {t('grounding.sensoryIntro', 'Take your time with each sensory anchor. Click the box once you notice it:')}
-            </p>
+            {!hideExtraInfo && (
+              <p className="text-xs text-ink-muted dark:text-ink-muted font-medium">
+                {t('grounding.sensoryIntro', 'Take your time with each sensory anchor. Click the box once you notice it:')}
+              </p>
+            )}
 
             <div className="space-y-2">
               {SENSORY_STEPS.map((step) => {
@@ -403,22 +432,24 @@ export const GroundingModal: React.FC<GroundingModalProps> = ({ isOpen, onClose 
                     }}
                     className={`w-full p-3.5 rounded-2xl border text-start transition-all flex items-start gap-3 ${
                       isDone
-                        ? 'bg-[#E8F8D8] dark:bg-[#1E3800] border-[#80D141] dark:border-[#3B7E10]'
-                        : 'bg-white dark:bg-[#1C281A] border-[#DCEAD4] dark:border-[#263722]'
+                        ? 'bg-accent-tint dark:bg-accent-tint border-accent dark:border-accent-text'
+                        : 'bg-white dark:bg-surface-sunk border-line dark:border-line'
                     }`}
                   >
                     <span className="text-xl mt-0.5">{step.icon}</span>
                     <div className="flex-1 min-w-0">
-                      <div className="text-xs font-bold text-[#151E14] dark:text-[#E8F2E4]">
+                      <div className="text-xs font-bold text-ink dark:text-ink">
                         {step.label}
                       </div>
-                      <div className="text-[11px] text-[#485B44] dark:text-[#9EB598] mt-0.5 font-medium">
-                        {step.desc}
-                      </div>
+                      {!hideExtraInfo && (
+                        <div className="text-[11px] text-ink-muted dark:text-ink-muted mt-0.5 font-medium">
+                          {step.desc}
+                        </div>
+                      )}
                     </div>
                     <div
                       className={`w-5 h-5 rounded-lg flex items-center justify-center mt-1 transition-all ${
-                        isDone ? 'bg-[#80D141] text-[#0F2600]' : 'border border-[#C5DAC0]'
+                        isDone ? 'bg-accent text-accent-fg' : 'border border-line-strong'
                       }`}
                     >
                       {isDone && <Check className="w-3.5 h-3.5" />}
@@ -433,6 +464,8 @@ export const GroundingModal: React.FC<GroundingModalProps> = ({ isOpen, onClose 
         </div>
       </div>
     </motion.div>
+      )}
+    </AnimatePresence>
   );
 };
 

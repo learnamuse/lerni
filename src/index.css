@@ -2,17 +2,113 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
+:root {
+  --app-accent: #80D141;
+  --app-accent-hover: #72BF36;
+  --app-accent-edge: #6EBD32;
+  --app-accent-deep: #469B14;
+  --app-accent-fg: #0F2600;
+  --app-accent-text: #3B7E10;
+  --app-accent-text-strong: #1C3700;
+  --app-accent-bright: #80D141;
+  --app-accent-soft-bright: #9DD97A;
+  --app-accent-tint: #E8F8D8;
+  --app-accent-tint-hover: #DDF4CD;
+  --app-accent-tint-done: #CCEBB6;
+  --app-accent-tint-fg: #1C3700;
+  --app-accent-tint-done-fg: #14300B;
+  --app-accent-card-done: #E1F6D0;
+  --app-accent-border-soft: #72C833;
+  --app-accent-ink-badge: #276007;
+
+  --app-canvas: #F4F7F1;
+  --app-canvas-soft: #F7FAF4;
+  --app-surface: #F8FAF5;
+  --app-surface-sunk: #F3F8EF;
+  --app-surface-muted: #EDF6E8;
+  --app-surface-hover: #E2F2D9;
+  --app-line: #DCEAD4;
+  --app-line-strong: #C8DEC2;
+  --app-ink: #151E14;
+  --app-ink-muted: #485B44;
+  --app-ink-soft: #5A7055;
+}
+
+html.dark {
+  --app-accent: #80D141;
+  --app-accent-hover: #72BF36;
+  --app-accent-edge: #6EBD32;
+  --app-accent-deep: #469B14;
+  --app-accent-fg: #0F2600;
+  --app-accent-text: #80D141;
+  --app-accent-text-strong: #80D141;
+  --app-accent-bright: #80D141;
+  --app-accent-soft-bright: #9DD97A;
+  --app-accent-tint: #1E3800;
+  --app-accent-tint-hover: #283A23;
+  --app-accent-tint-done: #254A20;
+  --app-accent-tint-fg: #80D141;
+  --app-accent-tint-done-fg: #CFF3B8;
+  --app-accent-card-done: #1B3618;
+  --app-accent-border-soft: #529E25;
+  --app-accent-ink-badge: #9EC992;
+
+  --app-canvas: #121B11;
+  --app-canvas-soft: #141C13;
+  --app-surface: #182316;
+  --app-surface-sunk: #1C281A;
+  --app-surface-muted: #202E1E;
+  --app-surface-hover: #22301F;
+  --app-line: #263722;
+  --app-line-strong: #2A3E26;
+  --app-ink: #E8F2E4;
+  --app-ink-muted: #9EB598;
+  --app-ink-soft: #8EA887;
+}
+
+@theme {
+  --color-accent: var(--app-accent);
+  --color-accent-hover: var(--app-accent-hover);
+  --color-accent-edge: var(--app-accent-edge);
+  --color-accent-deep: var(--app-accent-deep);
+  --color-accent-fg: var(--app-accent-fg);
+  --color-accent-text: var(--app-accent-text);
+  --color-accent-text-strong: var(--app-accent-text-strong);
+  --color-accent-bright: var(--app-accent-bright);
+  --color-accent-soft-bright: var(--app-accent-soft-bright);
+  --color-accent-tint: var(--app-accent-tint);
+  --color-accent-tint-hover: var(--app-accent-tint-hover);
+  --color-accent-tint-done: var(--app-accent-tint-done);
+  --color-accent-tint-fg: var(--app-accent-tint-fg);
+  --color-accent-tint-done-fg: var(--app-accent-tint-done-fg);
+  --color-accent-card-done: var(--app-accent-card-done);
+  --color-accent-border-soft: var(--app-accent-border-soft);
+  --color-accent-ink-badge: var(--app-accent-ink-badge);
+
+  --color-canvas: var(--app-canvas);
+  --color-canvas-soft: var(--app-canvas-soft);
+  --color-surface: var(--app-surface);
+  --color-surface-sunk: var(--app-surface-sunk);
+  --color-surface-muted: var(--app-surface-muted);
+  --color-surface-hover: var(--app-surface-hover);
+  --color-line: var(--app-line);
+  --color-line-strong: var(--app-line-strong);
+  --color-ink: var(--app-ink);
+  --color-ink-muted: var(--app-ink-muted);
+  --color-ink-soft: var(--app-ink-soft);
+}
+
 @layer base {
   body {
     font-family: 'Vazirmatn', system-ui, -apple-system, sans-serif;
-    background-color: #F4F7F1;
-    color: #151E14;
-    transition: background-color 0.25s ease, color 0.25s ease;
+    background-color: var(--app-canvas);
+    color: var(--app-ink);
+    transition: background-color 180ms ease-out, color 180ms ease-out;
   }
 
   html.dark body {
-    background-color: #121B11;
-    color: #E8F2E4;
+    background-color: var(--app-canvas);
+    color: var(--app-ink);
   }
   
   h1, h2, h3, h4, h5, h6, .font-display, button, input, textarea, select {
@@ -32,6 +128,30 @@
 
 .geometric-pill {
   border-radius: 9999px;
+}
+
+/* Honor OS prefers-reduced-motion and in-app Reduce Motion / Minimal tier */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+html[data-reduce-motion="true"] *,
+html[data-reduce-motion="true"] *::before,
+html[data-reduce-motion="true"] *::after,
+html[data-sensory-tier="minimal"] *,
+html[data-sensory-tier="minimal"] *::before,
+html[data-sensory-tier="minimal"] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
 }
 
 /* Hide scrollbars globally across all browsers and elements while maintaining smooth scrolling */

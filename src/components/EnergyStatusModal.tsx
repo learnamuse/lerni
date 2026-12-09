@@ -5,6 +5,8 @@ import { ArrowLeft } from 'lucide-react';
 import { UserPreferences, SensoryState, EnergyLevel, ENERGY_LEVELS, Chronotype } from '../types';
 import { soundEngine } from '../utils/audioSynth';
 import { useI18n } from '../utils/i18n';
+import { FADE_TRANSITION } from '../utils/motion';
+import { useUiPrefs } from '../utils/uiPrefs';
 
 interface EnergyStatusModalProps {
   isOpen: boolean;
@@ -28,11 +30,11 @@ export const SENSORY_STATES: {
   { id: 'hyperfocus', labelKey: 'sensory.hyper', defaultLabel: 'Hyperfocus', icon: '⚡', descKey: 'sensory.hyperDesc', defaultDesc: 'Deep in the zone' },
 ];
 
-const CHRONOTYPES: { id: Chronotype; label: string; faLabel: string; icon: string; desc: string; faDesc: string }[] = [
-  { id: 'morning', label: 'Morning Lark', faLabel: 'سحرخیز', icon: '🌅', desc: 'Early peak energy', faDesc: 'اوج انرژی در ساعات اولیه' },
-  { id: 'balanced', label: 'Balanced Rhythms', faLabel: 'ریتم متعادل', icon: '☀️', desc: 'Midday focus flow', faDesc: 'جریان پایدار در طول روز' },
-  { id: 'afternoon', label: 'Afternoon Window', faLabel: 'بازه بعدازظهر', icon: '🌤️', desc: 'Peak focus in PM', faDesc: 'اوج تمرکز در بعدازظهر' },
-  { id: 'evening', label: 'Night Owl', faLabel: 'شب‌بیدار', icon: '🌙', desc: 'Late peak energy', faDesc: 'اوج انرژی در ساعات شب' },
+const CHRONOTYPES: { id: Chronotype; labelKey: string; defaultLabel: string; icon: string; descKey: string; defaultDesc: string }[] = [
+  { id: 'morning', labelKey: 'chronotype.morning', defaultLabel: 'Morning Lark', icon: '🌅', descKey: 'chronotype.morningDesc', defaultDesc: 'Early peak energy' },
+  { id: 'balanced', labelKey: 'chronotype.balanced', defaultLabel: 'Balanced', icon: '☀️', descKey: 'chronotype.balancedDesc', defaultDesc: 'Midday focus flow' },
+  { id: 'afternoon', labelKey: 'chronotype.afternoon', defaultLabel: 'Afternoon Wave', icon: '🌤️', descKey: 'chronotype.afternoonDesc', defaultDesc: 'Peak focus in PM' },
+  { id: 'evening', labelKey: 'chronotype.evening', defaultLabel: 'Night Owl', icon: '🌙', descKey: 'chronotype.eveningDesc', defaultDesc: 'Late peak energy' },
 ];
 
 export const EnergyStatusModal: React.FC<EnergyStatusModalProps> = ({
@@ -41,7 +43,8 @@ export const EnergyStatusModal: React.FC<EnergyStatusModalProps> = ({
   prefs,
   onUpdatePrefs,
 }) => {
-  const { t, language } = useI18n();
+  const { t, isRtl } = useI18n();
+  const { hideExtraInfo } = useUiPrefs();
 
   // Prevent background scroll while energy check-in modal is open
   useEffect(() => {
@@ -86,36 +89,38 @@ export const EnergyStatusModal: React.FC<EnergyStatusModalProps> = ({
       {isOpen && (
         <motion.div
           id="status-window-fullscreen"
-          initial={{ opacity: 0, scale: 0.98 }}
-          animate={{ opacity: 1, scale: 1 }}
-          exit={{ opacity: 0, scale: 0.98 }}
-          transition={{ duration: 0.2 }}
-          dir={language === 'fa' ? 'rtl' : 'ltr'}
-          className="fixed inset-0 z-[60] bg-[#F8FAF5] dark:bg-[#141C13] flex flex-col overflow-hidden text-start"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={FADE_TRANSITION}
+          dir={isRtl ? 'rtl' : 'ltr'}
+          className="fixed inset-0 z-[60] bg-surface dark:bg-canvas-soft flex flex-col overflow-hidden text-start"
         >
           {/* Top Bar */}
-          <div className="w-full bg-[#EDF6E8] dark:bg-[#182316] border-b border-[#D8E8D0] dark:border-[#263722] px-4 sm:px-8 py-3.5 flex items-center justify-between shrink-0 shadow-xs">
+          <div className="w-full bg-surface-muted dark:bg-surface border-b border-line dark:border-line px-4 sm:px-8 py-3.5 flex items-center justify-between shrink-0 shadow-xs">
             <div className="flex items-center gap-3">
               <button
                 type="button"
                 onClick={onClose}
                 aria-label={t('common.back', 'Back')}
-                className="min-h-[40px] p-2 -ms-2 rounded-xl text-[#485B44] dark:text-[#9EB598] hover:bg-[#DCEAD4] dark:hover:bg-[#2A3D26] transition-colors flex items-center gap-1.5 font-medium text-sm cursor-pointer"
+                className="min-h-[40px] p-2 -ms-2 rounded-xl text-ink-muted dark:text-ink-muted hover:bg-line dark:hover:bg-line-strong transition-colors flex items-center gap-1.5 font-medium text-sm cursor-pointer"
               >
                 <ArrowLeft className="w-5 h-5 rtl:rotate-180" />
                 <span className="hidden sm:inline">{t('common.back', 'Back')}</span>
               </button>
               <div className="flex items-center gap-2.5">
-                <div className="w-10 h-10 rounded-2xl bg-[#E8F8D8] dark:bg-[#1E3800] border border-[#80D141]/50 flex items-center justify-center text-xl shrink-0 shadow-xs">
+                <div className="w-10 h-10 rounded-2xl bg-accent-tint dark:bg-accent-tint border border-accent/50 flex items-center justify-center text-xl shrink-0 shadow-xs">
                   ⚡
                 </div>
                 <div>
-                  <h2 className="font-display font-bold text-base sm:text-lg text-[#151E14] dark:text-[#E8F2E4]">
+                  <h2 className="font-display font-bold text-base sm:text-lg text-ink dark:text-ink">
                     {t('header.energyModalTitle', 'Check in on your current battery')}
                   </h2>
-                  <p className="text-xs text-[#485B44] dark:text-[#9EB598]">
-                    {t('header.energyModalSub', 'Tasks and schedule advice adapt to your current energy level.')}
-                  </p>
+                  {!hideExtraInfo && (
+                    <p className="text-xs text-ink-muted dark:text-ink-muted">
+                      {t('header.energyModalSub', 'Tasks and schedule advice adapt to your current energy level.')}
+                    </p>
+                  )}
                 </div>
               </div>
             </div>
@@ -127,15 +132,15 @@ export const EnergyStatusModal: React.FC<EnergyStatusModalProps> = ({
               {/* 1. Energy Level Section */}
               <section className="space-y-3">
                 <div>
-                  <h3 className="text-sm sm:text-base font-bold text-[#151E14] dark:text-[#E8F2E4] flex items-center gap-2">
+                  <h3 className="text-sm sm:text-base font-bold text-ink dark:text-ink flex items-center gap-2">
                     <span>🔋</span>
-                    <span>{language === 'fa' ? 'میزان باتری درونی (سطح انرژی)' : 'Internal Battery Level (Energy)'}</span>
+                    <span>{t('energyModal.batteryTitle', 'Internal Battery Level (Energy)')}</span>
                   </h3>
-                  <p className="text-xs text-[#485B44] dark:text-[#9EB598] mt-0.5">
-                    {language === 'fa'
-                      ? 'میزان توان اجرایی خود را مشخص کنید تا برنامه‌ریز و هوش مصنوعی کارهای متناسب با آن پیشنهاد دهند.'
-                      : 'Choose your operational capacity so the AI and schedule adapt to your cognitive bandwidth.'}
-                  </p>
+                  {!hideExtraInfo && (
+                    <p className="text-xs text-ink-muted dark:text-ink-muted mt-0.5">
+                      {t('energyModal.batterySub', 'Dictates task pacing')}
+                    </p>
+                  )}
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -143,47 +148,47 @@ export const EnergyStatusModal: React.FC<EnergyStatusModalProps> = ({
                     const isSelected = prefs.currentEnergy === lvl.id;
                     const label = lvl.id === 'low' ? t('header.lowEnergy') : lvl.id === 'medium' ? t('header.medEnergy') : t('header.highEnergy');
                     const desc = lvl.id === 'low'
-                      ? (language === 'fa' ? 'فشار بسیار کم، گام‌های ۲ دقیقه‌ای' : 'Gentle 2-min starter steps & micro-effort')
+                      ? t('energyModal.lowDesc', 'Gentle 2-min starter steps & micro-effort')
                       : lvl.id === 'medium'
-                      ? (language === 'fa' ? 'جریان استاندارد و متوازن' : 'Standard flow with structured pacing')
-                      : (language === 'fa' ? 'آماده برای تمرکز عمیق و چالش بالا' : 'Deep focus & high cognitive tasks');
+                      ? t('energyModal.medDesc', 'Standard flow with structured pacing')
+                      : t('energyModal.highDesc', 'Deep focus & high cognitive tasks');
 
                     return (
-                      <motion.button
+                      <button
                         key={lvl.id}
                         type="button"
-                        whileHover={{ scale: 1.02 }}
-                        whileTap={{ scale: 0.98 }}
                         onClick={() => handleEnergyChange(lvl.id)}
-                        className={`p-4 sm:p-5 rounded-2xl flex flex-col items-center sm:items-start text-center sm:text-start gap-2 border transition-all cursor-pointer ${
+                        className={`p-4 sm:p-5 rounded-2xl flex flex-col items-center sm:items-start text-center sm:text-start gap-2 border transition-colors duration-150 ease-out cursor-pointer ${
                           isSelected
-                            ? 'bg-[#80D141] text-[#0E2300] border-[#80D141] shadow-md font-bold ring-2 ring-[#80D141]/30'
-                            : 'bg-[#EDF6E8] dark:bg-[#1E2B1A] text-[#3B4E37] dark:text-[#B6CCB0] border-[#DCEAD4] dark:border-[#273722] hover:bg-[#E2F2D9] dark:hover:bg-[#253621]'
+                            ? 'bg-accent text-accent-fg border-accent shadow-md font-bold ring-2 ring-accent/30'
+                            : 'bg-surface-muted dark:bg-surface-sunk text-ink dark:text-ink border-line-strong dark:border-line-strong hover:bg-surface-hover dark:hover:bg-surface-hover'
                         }`}
                       >
                         <div className="text-3xl">{lvl.icon}</div>
-                        <div className={`font-bold text-sm ${isSelected ? 'text-[#0E2300]' : 'text-[#151E14] dark:text-[#E8F2E4]'}`}>{label}</div>
-                        <div className={`text-xs leading-relaxed ${isSelected ? 'text-[#0E2300]/85 font-medium' : 'text-[#485B44] dark:text-[#9EB598]'}`}>
-                          {desc}
-                        </div>
-                      </motion.button>
+                        <div className={`font-bold text-sm ${isSelected ? 'text-accent-fg' : 'text-ink dark:text-ink'}`}>{label}</div>
+                        {!hideExtraInfo && (
+                          <div className={`text-xs leading-relaxed ${isSelected ? 'text-accent-fg/85 font-medium' : 'text-ink-muted dark:text-ink-muted'}`}>
+                            {desc}
+                          </div>
+                        )}
+                      </button>
                     );
                   })}
                 </div>
               </section>
 
               {/* 2. Sensory State Section */}
-              <section className="space-y-3 pt-6 border-t border-[#DCEAD4] dark:border-[#263722]">
+              <section className="space-y-3 pt-6 border-t border-line dark:border-line">
                 <div>
-                  <h3 className="text-sm sm:text-base font-bold text-[#151E14] dark:text-[#E8F2E4] flex items-center gap-2">
+                  <h3 className="text-sm sm:text-base font-bold text-ink dark:text-ink flex items-center gap-2">
                     <span>🧠</span>
-                    <span>{language === 'fa' ? 'وضعیت ذهنی و حسی فعلی' : 'Current Mind & Sensory State'}</span>
+                    <span>{t('energyModal.sensoryTitle', 'Current Mind & Sensory State')}</span>
                   </h3>
-                  <p className="text-xs text-[#485B44] dark:text-[#9EB598] mt-0.5">
-                    {language === 'fa'
-                      ? 'درک احساس ذهنی لحظه‌ای شما به متعادل‌سازی بار حسی کمک می‌کند.'
-                      : 'Identifies cognitive load, hyperfocus, or sensory overload.'}
-                  </p>
+                  {!hideExtraInfo && (
+                    <p className="text-xs text-ink-muted dark:text-ink-muted mt-0.5">
+                      {t('energyModal.sensorySub', 'Adapts UI pressure')}
+                    </p>
+                  )}
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5">
@@ -201,14 +206,16 @@ export const EnergyStatusModal: React.FC<EnergyStatusModalProps> = ({
                         }}
                         className={`p-3.5 rounded-2xl text-start text-xs transition-all flex items-start gap-3 border cursor-pointer ${
                           isSelected
-                            ? 'bg-[#D6F3BF] dark:bg-[#2A4023] text-[#122A00] dark:text-[#E2FBD0] font-bold border-[#80D141] shadow-xs'
-                            : 'bg-[#EDF6E8] dark:bg-[#1E2B1A] text-[#485B44] dark:text-[#A6BC9F] border-[#DCEAD4] dark:border-[#273722] hover:bg-[#E2F2D9] dark:hover:bg-[#253621]'
+                            ? 'bg-accent-tint-done dark:bg-accent-tint-done text-accent-text-strong dark:text-accent-tint-done-fg font-bold border-accent shadow-xs'
+                            : 'bg-surface-muted dark:bg-surface-sunk text-ink-muted dark:text-ink-muted border-line dark:border-line hover:bg-surface-hover dark:hover:bg-surface-hover'
                         }`}
                       >
                         <span className="text-2xl shrink-0 mt-0.5">{st.icon}</span>
                         <div className="min-w-0">
-                          <div className="font-bold text-sm text-[#151E14] dark:text-[#E8F2E4]">{label}</div>
-                          <div className="text-xs opacity-80 mt-0.5 leading-relaxed">{desc}</div>
+                          <div className="font-bold text-sm text-ink dark:text-ink">{label}</div>
+                          {!hideExtraInfo && (
+                            <div className="text-xs opacity-80 mt-0.5 leading-relaxed">{desc}</div>
+                          )}
                         </div>
                       </button>
                     );
@@ -217,24 +224,24 @@ export const EnergyStatusModal: React.FC<EnergyStatusModalProps> = ({
               </section>
 
               {/* 3. Chronotype Section */}
-              <section className="space-y-3 pt-6 border-t border-[#DCEAD4] dark:border-[#263722]">
+              <section className="space-y-3 pt-6 border-t border-line dark:border-line">
                 <div>
-                  <h3 className="text-sm sm:text-base font-bold text-[#151E14] dark:text-[#E8F2E4] flex items-center gap-2">
+                  <h3 className="text-sm sm:text-base font-bold text-ink dark:text-ink flex items-center gap-2">
                     <span>🕰️</span>
-                    <span>{language === 'fa' ? 'ریتم زیستی و اوج انرژی (کرونوتیپ)' : 'Peak Chronotype (Biological Rhythm)'}</span>
+                    <span>{t('energyModal.chronotypeTitle', 'Peak Chronotype (Biological Rhythm)')}</span>
                   </h3>
-                  <p className="text-xs text-[#485B44] dark:text-[#9EB598] mt-0.5">
-                    {language === 'fa'
-                      ? 'بهترین ساعات تمرکز مغز شما در طول شبانه‌روز برای توزیع بهینه وظایف.'
-                      : 'Aligns deep focus blocks with your natural circadian peak energy windows.'}
-                  </p>
+                  {!hideExtraInfo && (
+                    <p className="text-xs text-ink-muted dark:text-ink-muted mt-0.5">
+                      {t('energyModal.chronotypeSub', 'Shapes AI schedule')}
+                    </p>
+                  )}
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   {CHRONOTYPES.map((ct) => {
                     const isSelected = (prefs.chronotype || 'balanced') === ct.id;
-                    const label = language === 'fa' ? ct.faLabel : ct.label;
-                    const desc = language === 'fa' ? ct.faDesc : ct.desc;
+                    const label = t(ct.labelKey as any, ct.defaultLabel);
+                    const desc = t(ct.descKey as any, ct.defaultDesc);
                     return (
                       <button
                         key={ct.id}
@@ -245,14 +252,16 @@ export const EnergyStatusModal: React.FC<EnergyStatusModalProps> = ({
                         }}
                         className={`p-3.5 rounded-2xl text-start text-xs transition-all flex items-start gap-3 border cursor-pointer ${
                           isSelected
-                            ? 'bg-[#D6F3BF] dark:bg-[#2A4023] text-[#122A00] dark:text-[#E2FBD0] font-bold border-[#80D141] shadow-xs'
-                            : 'bg-[#EDF6E8] dark:bg-[#1E2B1A] text-[#485B44] dark:text-[#A6BC9F] border-[#DCEAD4] dark:border-[#273722] hover:bg-[#E2F2D9] dark:hover:bg-[#253621]'
+                            ? 'bg-accent-tint-done dark:bg-accent-tint-done text-accent-text-strong dark:text-accent-tint-done-fg font-bold border-accent shadow-xs'
+                            : 'bg-surface-muted dark:bg-surface-sunk text-ink-muted dark:text-ink-muted border-line dark:border-line hover:bg-surface-hover dark:hover:bg-surface-hover'
                         }`}
                       >
                         <span className="text-2xl shrink-0 mt-0.5">{ct.icon}</span>
                         <div className="min-w-0">
-                          <div className="font-bold text-sm text-[#151E14] dark:text-[#E8F2E4]">{label}</div>
-                          <div className="text-xs opacity-80 mt-0.5 leading-relaxed">{desc}</div>
+                          <div className="font-bold text-sm text-ink dark:text-ink">{label}</div>
+                          {!hideExtraInfo && (
+                            <div className="text-xs opacity-80 mt-0.5 leading-relaxed">{desc}</div>
+                          )}
                         </div>
                       </button>
                     );
@@ -263,10 +272,10 @@ export const EnergyStatusModal: React.FC<EnergyStatusModalProps> = ({
           </div>
 
           {/* Bottom Live Summary Strip */}
-          <div className="w-full border-t border-[#D8E8D0] dark:border-[#263722] bg-[#EDF6E8]/95 dark:bg-[#182316]/95 backdrop-blur-md px-4 sm:px-8 py-3 flex items-center justify-center shrink-0">
-            <div className="text-xs text-[#485B44] dark:text-[#9EB598] font-medium flex items-center gap-2">
+          <div className="w-full border-t border-line dark:border-line bg-surface-muted/95 dark:bg-surface/95 backdrop-blur-md px-4 sm:px-8 py-3 flex items-center justify-center shrink-0">
+            <div className="text-xs text-ink-muted dark:text-ink-muted font-medium flex items-center gap-2">
               <span>{currentEnergyMeta.icon}</span>
-              <span className="font-bold text-[#151E14] dark:text-[#E8F2E4]">{currentEnergyName}</span>
+              <span className="font-bold text-ink dark:text-ink">{currentEnergyName}</span>
               <span aria-hidden="true">·</span>
               <span>{currentSensoryMeta.icon}</span>
               <span>{t(currentSensoryMeta.labelKey as any, currentSensoryMeta.defaultLabel)}</span>

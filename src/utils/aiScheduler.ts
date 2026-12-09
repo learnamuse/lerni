@@ -18,9 +18,12 @@ import {
   DEFAULT_CUSTOM_OPENAI_BASE_URL,
   DEFAULT_CUSTOM_OPENAI_MODEL,
   isLocalEndpoint,
+  isSafeAiEndpointUrl,
   isHabitActiveOnDate,
+  Language,
 } from '../types';
 import { formatDateDisplay, shiftDate } from './dateUtils';
+import { DEFAULT_LOCALE, getLocaleMeta, translate } from '../locales';
 
 export interface GenerateScheduleParams {
   targetDate: string;
@@ -55,23 +58,44 @@ export interface OpenAiCompatibleCallOptions {
   extraHeaders?: Record<string, string>;
 }
 
+const MAX_CHATBOT_IMPORT_CHARS = 200_000;
+const DANGEROUS_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+function stripDangerousKeys<T>(input: T): T {
+  if (Array.isArray(input)) {
+    return input.map((item) => stripDangerousKeys(item)) as unknown as T;
+  }
+  if (input !== null && typeof input === 'object') {
+    const cleanObj: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(input as Record<string, unknown>)) {
+      if (DANGEROUS_KEYS.has(key)) continue;
+      cleanObj[key] = stripDangerousKeys(value);
+    }
+    return cleanObj as T;
+  }
+  return input;
+}
+
 export function normalizeOpenAiEndpoint(baseUrl?: string, apiVersion?: string): string {
-  let url = (baseUrl || '').trim();
-  if (!url) {
-    url = DEFAULT_CUSTOM_OPENAI_BASE_URL;
-  }
-  url = url.replace(/\/+$/, '');
-
-  if (!url.endsWith('/chat/completions')) {
-    url = `${url}/chat/completions`;
+  const raw = (baseUrl || '').trim() || DEFAULT_CUSTOM_OPENAI_BASE_URL;
+  if (!isSafeAiEndpointUrl(raw)) {
+    throw new Error(
+      'Invalid or insecure AI endpoint URL. Remote endpoints must use HTTPS; HTTP is only allowed for localhost/local network endpoints.'
+    );
   }
 
-  if (apiVersion && apiVersion.trim() && !url.includes('api-version=')) {
-    const separator = url.includes('?') ? '&' : '?';
-    url = `${url}${separator}api-version=${encodeURIComponent(apiVersion.trim())}`;
+  const parsed = new URL(raw);
+  let pathname = parsed.pathname.replace(/\/+$/, '');
+  if (!pathname.endsWith('/chat/completions')) {
+    pathname = `${pathname}/chat/completions`;
+  }
+  parsed.pathname = pathname;
+
+  if (apiVersion && apiVersion.trim() && !parsed.searchParams.has('api-version')) {
+    parsed.searchParams.set('api-version', apiVersion.trim());
   }
 
-  return url;
+  return parsed.toString();
 }
 
 // Unified caller for ANY OpenAI-compatible endpoint (Ollama, LM Studio, Groq, DeepSeek, Together, Mistral, OpenAI, Azure, etc.)
@@ -86,6 +110,8 @@ export async function callOpenAiCompatible({
   extraHeaders = {},
 }: OpenAiCompatibleCallOptions): Promise<string> {
   const endpoint = normalizeOpenAiEndpoint(baseUrl, apiVersion);
+  const parsedUrl = new URL(endpoint);
+  const hostname = parsedUrl.hostname.toLowerCase();
   const cleanKey = apiKey?.trim() || '';
   const cleanModel = model?.trim() || DEFAULT_CUSTOM_OPENAI_MODEL;
 
@@ -95,14 +121,23 @@ export async function callOpenAiCompatible({
   }
   messages.push({ role: 'user', content: userPrompt });
 
+  const safeExtraHeaders: Record<string, string> = {};
+  for (const [k, v] of Object.entries(extraHeaders)) {
+    const lower = k.toLowerCase();
+    if (lower === 'authorization' || lower === 'api-key' || lower === 'host' || lower === 'content-type') {
+      continue;
+    }
+    safeExtraHeaders[k] = v;
+  }
+
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
-    ...extraHeaders,
+    ...safeExtraHeaders,
   };
 
   const isAzureEndpoint =
-    endpoint.toLowerCase().includes('.openai.azure.com') ||
-    endpoint.toLowerCase().includes('azure.com') ||
+    hostname.endsWith('.openai.azure.com') ||
+    hostname.endsWith('.cognitiveservices.azure.com') ||
     Boolean(apiVersion?.trim());
 
   if (cleanKey) {
@@ -113,7 +148,7 @@ export async function callOpenAiCompatible({
     }
   }
 
-  if (endpoint.includes('openrouter.ai')) {
+  if (hostname === 'openrouter.ai' || hostname.endsWith('.openrouter.ai')) {
     if (typeof window !== 'undefined' && window.location?.origin) {
       headers['HTTP-Referer'] = window.location.origin;
     }
@@ -129,20 +164,26 @@ export async function callOpenAiCompatible({
     payload.response_format = { type: 'json_object' };
   }
 
+  const createSignal = () =>
+    typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+      ? AbortSignal.timeout(30_000)
+      : undefined;
+
   let response: Response;
   try {
     response = await fetch(endpoint, {
       method: 'POST',
       headers,
       body: JSON.stringify(payload),
+      signal: createSignal(),
     });
   } catch (networkErr: any) {
     if (isLocalEndpoint(endpoint)) {
       throw new Error(
-        `Could not connect to local model at ${endpoint}. Make sure your local server (Ollama, LM Studio, etc.) is running and CORS allows connections.`
+        `Could not connect to local model at ${parsedUrl.origin}. Make sure your local server (Ollama, LM Studio, etc.) is running and CORS allows connections.`
       );
     }
-    throw new Error(`Network error calling AI endpoint (${endpoint}): ${networkErr?.message || networkErr}`);
+    throw new Error(`Network error calling AI endpoint (${parsedUrl.origin}): ${networkErr?.message || 'Request failed'}`);
   }
 
   // If response_format caused an error on some local/custom models, retry once without it
@@ -152,6 +193,7 @@ export async function callOpenAiCompatible({
       method: 'POST',
       headers,
       body: JSON.stringify(payload),
+      signal: createSignal(),
     }).catch(() => null);
     if (retry && retry.ok) {
       response = retry;
@@ -249,6 +291,22 @@ export async function testAiPrompt({
       ? model?.trim() || DEFAULT_CUSTOM_OPENAI_MODEL
       : model?.trim() || DEFAULT_OPENROUTER_MODEL;
 
+  const safeEndpoint =
+    provider === 'custom' && isSafeAiEndpointUrl(activeBaseUrl)
+      ? normalizeOpenAiEndpoint(activeBaseUrl, apiVersion)
+      : undefined;
+
+  if (provider === 'custom' && !safeEndpoint) {
+    return {
+      valid: false,
+      message:
+        'Invalid or insecure AI endpoint URL. Remote endpoints must use HTTPS; HTTP is only allowed for localhost/local network endpoints.',
+      latencyMs: 0,
+      provider,
+      model: activeModel,
+    };
+  }
+
   // Key validation: local custom endpoints don't need keys
   if (!cleanKey) {
     if (provider === 'custom' && isLocalEndpoint(activeBaseUrl)) {
@@ -263,7 +321,7 @@ export async function testAiPrompt({
         latencyMs: 0,
         provider,
         model: activeModel,
-        endpoint: provider === 'custom' ? normalizeOpenAiEndpoint(activeBaseUrl, apiVersion) : undefined,
+        endpoint: safeEndpoint,
       };
     }
   }
@@ -296,7 +354,7 @@ export async function testAiPrompt({
       latencyMs,
       provider,
       model: activeModel,
-      endpoint: provider === 'custom' ? normalizeOpenAiEndpoint(activeBaseUrl, apiVersion) : undefined,
+      endpoint: safeEndpoint,
     };
   } catch (err: any) {
     const latencyMs = Math.round(performance.now() - startTime);
@@ -320,7 +378,7 @@ export async function testAiPrompt({
       latencyMs,
       provider,
       model: activeModel,
-      endpoint: provider === 'custom' ? normalizeOpenAiEndpoint(activeBaseUrl, apiVersion) : undefined,
+      endpoint: safeEndpoint,
     };
   }
 }
@@ -400,7 +458,7 @@ export async function optimizeDailySchedule(params: GenerateScheduleParams): Pro
   } = params;
 
   // Filter relevant journal entries for target date (plus uncompleted priority backlog if enabled)
-  const targetDayEntries = entries.filter((e) => e.date === targetDate && e.status !== 'cancelled');
+  const targetDayEntries = entries.filter((e) => e.date === targetDate);
   const backlogEntries = includeBacklog
     ? entries.filter(
         (e) =>
@@ -466,7 +524,6 @@ CRITICAL NEURODIVERGENT (ADHD / EXECUTIVE FUNCTION) PRINCIPLES:
       durationMinutes: e.durationMinutes || (e.energyCost === 'high' ? 45 : e.energyCost === 'medium' ? 25 : 15),
       time: e.time,
       isPriority: Boolean(e.isPriority),
-      category: e.category || 'General',
     })),
     habits: activeHabits.map((h) => ({
       id: h.id,
@@ -549,7 +606,7 @@ Return ONLY a valid JSON object matching this exact structure (no markdown fence
         expectJson: true,
       });
 
-      scheduleData = JSON.parse(responseText);
+      scheduleData = stripDangerousKeys(JSON.parse(responseText));
     } else if (provider === 'openrouter') {
       const orKey = prefs.openRouterApiKey?.trim() || '';
       if (!orKey) {
@@ -593,37 +650,50 @@ Return ONLY a valid JSON object matching this exact structure (no markdown fence
         expectJson: true,
       });
 
-      scheduleData = JSON.parse(responseText);
+      scheduleData = stripDangerousKeys(JSON.parse(responseText));
     }
 
+    const validBlockTypes = ['task', 'event', 'break', 'habit', 'micro_reset'] as const;
+    const validEnergy = ['low', 'medium', 'high'] as const;
+    const rawBlocks = Array.isArray(scheduleData?.scheduleBlocks) ? scheduleData.scheduleBlocks.slice(0, 100) : [];
+
     const plan: DayPlan = {
-      date: targetDate,
-      summary: scheduleData.summary || 'Optimized energy-aware daily schedule created.',
-      predictedEnergyRhythm: scheduleData.predictedEnergyRhythm || {
-        morning: 'medium',
-        afternoon: 'high',
-        evening: 'low',
-        rhythmNote: 'Standard executive distribution curve.',
+      date: normalizeDateYYYYMMDD(targetDate, new Date().toISOString().slice(0, 10)),
+      summary: String(scheduleData?.summary || 'Optimized energy-aware daily schedule created.').slice(0, 1000),
+      predictedEnergyRhythm: {
+        morning: validEnergy.includes(scheduleData?.predictedEnergyRhythm?.morning) ? scheduleData.predictedEnergyRhythm.morning : 'medium',
+        afternoon: validEnergy.includes(scheduleData?.predictedEnergyRhythm?.afternoon) ? scheduleData.predictedEnergyRhythm.afternoon : 'high',
+        evening: validEnergy.includes(scheduleData?.predictedEnergyRhythm?.evening) ? scheduleData.predictedEnergyRhythm.evening : 'low',
+        rhythmNote: String(scheduleData?.predictedEnergyRhythm?.rhythmNote || 'Standard executive distribution curve.').slice(0, 600),
       },
-      scheduleBlocks: (scheduleData.scheduleBlocks || []).map((b: any, idx: number) => ({
-        id: b.id || `block-${idx + 1}`,
-        startTime: b.startTime || '09:00',
-        endTime: b.endTime || '09:30',
-        title: b.title || 'Scheduled Block',
-        type: b.type || 'task',
-        energyDemand: (b.energyDemand as EnergyLevel) || 'medium',
-        durationMinutes: Number(b.durationMinutes) || 25,
-        bujoEntryId: b.bujoEntryId || undefined,
-        executiveRationale: b.executiveRationale || 'Strategically scheduled for your cognitive flow.',
-        microStarterSteps: Array.isArray(b.microStarterSteps) && b.microStarterSteps.length > 0 ? b.microStarterSteps : undefined,
-        isBreak: Boolean(b.isBreak || b.type === 'break' || b.type === 'micro_reset'),
-        completed: false,
-      })),
-      pacingAdvice: Array.isArray(scheduleData.pacingAdvice)
-        ? scheduleData.pacingAdvice
+      scheduleBlocks: rawBlocks
+        .filter((b: any) => b && typeof b === 'object')
+        .map((b: any, idx: number) => {
+          const isBreak = Boolean(b.isBreak || b.type === 'break' || b.type === 'micro_reset');
+          const rawDur = Number(b.durationMinutes);
+          const duration = Number.isFinite(rawDur) ? Math.max(5, Math.min(720, Math.round(rawDur))) : 25;
+          return {
+            id: String(b.id || `block-${idx + 1}`).slice(0, 100),
+            startTime: normalizeTimeHHmm(b.startTime) || '09:00',
+            endTime: normalizeTimeHHmm(b.endTime) || '09:30',
+            title: String(b.title || 'Scheduled Block').slice(0, 240),
+            type: validBlockTypes.includes(b.type) ? b.type : (isBreak ? 'break' : 'task'),
+            energyDemand: (validEnergy.includes(b.energyDemand) ? b.energyDemand : 'medium') as EnergyLevel,
+            durationMinutes: duration,
+            bujoEntryId: typeof b.bujoEntryId === 'string' && b.bujoEntryId.trim() ? b.bujoEntryId.trim().slice(0, 100) : undefined,
+            executiveRationale: String(b.executiveRationale || 'Strategically scheduled for your cognitive flow.').slice(0, 600),
+            microStarterSteps: Array.isArray(b.microStarterSteps) && b.microStarterSteps.length > 0
+              ? b.microStarterSteps.slice(0, 10).map((s: any) => String(s).slice(0, 240)).filter(Boolean)
+              : [],
+            isBreak,
+            completed: false,
+          };
+        }),
+      pacingAdvice: Array.isArray(scheduleData?.pacingAdvice)
+        ? scheduleData.pacingAdvice.slice(0, 15).map((a: any) => String(a).slice(0, 300)).filter(Boolean)
         : ['Pace yourself and take sensory resets between deep focus blocks.'],
-      totalFocusMinutes: Number(scheduleData.totalFocusMinutes) || 120,
-      totalBreakMinutes: Number(scheduleData.totalBreakMinutes) || 45,
+      totalFocusMinutes: Number(scheduleData?.totalFocusMinutes) || 120,
+      totalBreakMinutes: Number(scheduleData?.totalBreakMinutes) || 45,
       createdAt: Date.now(),
     };
 
@@ -692,7 +762,6 @@ export function generateLocalHeuristicSchedule(
   // Active unarchived habits for the target date
   const activeHabits = habits.filter((h) => !h.isArchived && isHabitActiveOnDate(h, targetDate));
   const morningHabits = activeHabits.filter((h) => h.timeBucket === 'morning');
-  const middayHabits = activeHabits.filter((h) => h.timeBucket === 'midday');
   const eveningHabits = activeHabits.filter((h) => h.timeBucket === 'evening');
 
   // 1. Morning anchor / gentle kickoff & morning habits
@@ -937,35 +1006,13 @@ export function generateLocalHeuristicSchedule(
   };
 }
 
-// Helper to sync scheduled times from DayPlan back to BujoEntries
-export function syncPlanToBujoEntries(plan: DayPlan, currentEntries: BujoEntry[]): BujoEntry[] {
-  const blockMap = new Map<string, ScheduleBlock>();
-  plan.scheduleBlocks.forEach((b) => {
-    if (b.bujoEntryId) {
-      blockMap.set(b.bujoEntryId, b);
-    }
-  });
-
-  return currentEntries.map((entry) => {
-    const matchedBlock = blockMap.get(entry.id);
-    if (matchedBlock) {
-      return {
-        ...entry,
-        time: matchedBlock.startTime,
-        durationMinutes: matchedBlock.durationMinutes,
-      };
-    }
-    return entry;
-  });
-}
-
 // Generate 2-minute starter steps for a single schedule block on demand directly from the browser
 export async function generateStarterStepsForBlock(
   taskTitle: string,
   energyDemand: EnergyLevel = 'medium',
   prefs: UserPreferences
 ): Promise<string[]> {
-  const isFa = prefs.language === 'fa';
+  const localeMeta = getLocaleMeta(prefs.language);
   const sensoryState = prefs.sensoryState || 'balanced';
   const provider: AiProvider = prefs.aiProvider === 'custom' ? 'custom' : 'openrouter';
 
@@ -973,14 +1020,14 @@ export async function generateStarterStepsForBlock(
 The user wants to start this task: "${taskTitle}".
 Task cognitive energy level: ${energyDemand}.
 User sensory state: ${sensoryState}.
-Language target: ${isFa ? 'Persian (Farsi / فارسی)' : 'English'}.
+Language target: ${localeMeta.englishName} (${localeMeta.nativeName}).
 
 Generate exactly 3 gentle, concrete, ultra-low-friction 2-minute micro starter steps designed to break task paralysis and build initial dopamine momentum.
 Rules:
 1. Each step MUST take under 2 minutes (e.g., "Open tab and search document", "Write 1 messy bullet point", "Place notebook and pen on desk").
 2. Tone: warm, non-judgmental, zero cognitive load.
 3. Keep each step under 15 words.
-${isFa ? '4. IMPORTANT: Write all 3 starter steps strictly in natural, encouraging Persian (Farsi / فارسی).' : ''}`;
+4. IMPORTANT: Write all 3 starter steps strictly in natural, encouraging ${localeMeta.englishName} (${localeMeta.nativeName}).`;
 
   try {
     if (provider === 'custom') {
@@ -1012,9 +1059,9 @@ ${isFa ? '4. IMPORTANT: Write all 3 starter steps strictly in natural, encouragi
         expectJson: true,
       });
 
-      const parsed = JSON.parse(responseText);
+      const parsed = stripDangerousKeys(JSON.parse(responseText));
       if (Array.isArray(parsed.steps) && parsed.steps.length > 0) {
-        return parsed.steps;
+        return parsed.steps.slice(0, 6).map((s: any) => String(s).slice(0, 240)).filter(Boolean);
       }
     } else {
       const orKey = prefs.openRouterApiKey?.trim() || '';
@@ -1030,9 +1077,9 @@ ${isFa ? '4. IMPORTANT: Write all 3 starter steps strictly in natural, encouragi
         expectJson: true,
       });
 
-      const parsed = JSON.parse(responseText);
+      const parsed = stripDangerousKeys(JSON.parse(responseText));
       if (Array.isArray(parsed.steps) && parsed.steps.length > 0) {
-        return parsed.steps;
+        return parsed.steps.slice(0, 6).map((s: any) => String(s).slice(0, 240)).filter(Boolean);
       }
     }
   } catch (err) {
@@ -1040,18 +1087,11 @@ ${isFa ? '4. IMPORTANT: Write all 3 starter steps strictly in natural, encouragi
   }
 
   // Graceful ADHD initiation heuristic fallback
-  if (isFa) {
-    return [
-      `باز کردن پنجره یا فضای کاری برای «${taskTitle.slice(0, 24)}»`,
-      'نوشتن فقط ۱ جمله یا پیش‌نویس اولیه بسیار ساده',
-      'کار کردن به مدت ۲ دقیقه آرام بدون قضاوت در مورد کیفیت'
-    ];
-  }
-
+  const shortTask = taskTitle.slice(0, 24);
   return [
-    `Open window or workspace for "${taskTitle.slice(0, 24)}"`,
-    'Write down just 1 messy first bullet or sentence',
-    'Work for 2 low-pressure minutes without judging quality'
+    translate(prefs.language, 'planner.fallbackStep1', 'Open the workspace or notes for "{task}".').replace('{task}', shortTask),
+    translate(prefs.language, 'planner.fallbackStep2', 'Set a 2-minute timer and write just one line or sentence.'),
+    translate(prefs.language, 'planner.fallbackStep3', 'Give yourself permission to pause or continue gently.'),
   ];
 }
 
@@ -1061,7 +1101,7 @@ export async function generateTenSecondHabitFallback(
   energyCost: EnergyLevel = 'low',
   prefs: UserPreferences
 ): Promise<string> {
-  const isFa = prefs.language === 'fa';
+  const localeMeta = getLocaleMeta(prefs.language);
   const provider: AiProvider = prefs.aiProvider === 'custom' ? 'custom' : 'openrouter';
 
   const systemInstruction = `You are an ADHD executive function initiation coach.
@@ -1070,7 +1110,7 @@ Rules:
 1. The micro-action MUST take 10 seconds or less (e.g. "Take 1 small sip of water", "Put on running shoes and touch the door handle", "Open book to page 1 without reading", "Sit on yoga mat for 3 deep breaths").
 2. Tone: Warm, forgiving, zero judgment. Emphasize that doing just this 10-second action counts as a 100% complete victory.
 3. Length: Keep it under 20 words maximum. Single sentence. No markdown code blocks.
-${isFa ? '4. Return ONLY in natural, encouraging Persian (Farsi / فارسی).' : '4. Return in concise English.'}`;
+4. Return ONLY in concise, encouraging ${localeMeta.englishName} (${localeMeta.nativeName}).`;
 
   const prompt = `Habit: "${habitTitle}". Energy cost: ${energyCost}. Generate the 10-second fallback action.`;
 
@@ -1127,17 +1167,18 @@ ${isFa ? '4. Return ONLY in natural, encouraging Persian (Farsi / فارسی).' 
   }
 
   // Empathetic heuristic fallback if offline or no key configured
-  if (isFa) {
-    return `فقط ۱۰ ثانیه برای «${habitTitle.slice(0, 24)}» وقت بگذار یا به وسایل آن دست بزن؛ همین مقدار یک پیروزی کامل است.`;
-  }
-  return `Just spend 10 seconds with "${habitTitle.slice(0, 24)}" or touch the equipment. Stopping immediately is 100% fine.`;
+  return translate(
+    prefs.language,
+    'habits.defaultUnstickFallback',
+    'Do just 10 seconds of "{habit}". If that is all you do today, it still counts!'
+  ).replace('{habit}', habitTitle.slice(0, 24));
 }
 
 /**
  * Constructs a self-contained, high-quality prompt for external chatbots (ChatGPT, Claude, DeepSeek, etc.)
  * allowing users to plan their day without needing an API key.
  */
-export function buildChatbotPlanningPrompt(params: GenerateScheduleParams, lang: 'en' | 'fa' = 'en'): string {
+export function buildChatbotPlanningPrompt(params: GenerateScheduleParams, lang: Language = DEFAULT_LOCALE): string {
   const {
     targetDate,
     entries,
@@ -1152,7 +1193,7 @@ export function buildChatbotPlanningPrompt(params: GenerateScheduleParams, lang:
     includeBacklog = true,
   } = params;
 
-  const targetDayEntries = entries.filter((e) => e.date === targetDate && e.status !== 'cancelled');
+  const targetDayEntries = entries.filter((e) => e.date === targetDate);
   const backlogEntries = includeBacklog
     ? entries.filter(
         (e) =>
@@ -1179,7 +1220,7 @@ export function buildChatbotPlanningPrompt(params: GenerateScheduleParams, lang:
         const timeNote = e.time ? ` [Fixed time: ${e.time}]` : '';
         const prioNote = e.isPriority ? ' [PRIORITY]' : '';
         const dur = e.durationMinutes || (e.energyCost === 'high' ? 45 : e.energyCost === 'medium' ? 25 : 15);
-        return `${i + 1}. ${e.content}${prioNote}${timeNote} (Est: ${dur}m, Energy: ${e.energyCost || 'medium'}, Category: ${e.category || 'General'})`;
+        return `${i + 1}. ${e.content}${prioNote}${timeNote} (Est: ${dur}m, Energy: ${e.energyCost || 'medium'})`;
       }).join('\n')
     : (lang === 'fa' ? 'هیچ تسک خاصی تعریف نشده است (یک ریتم متعادل کاری/یادگیری عمومی بچین).' : 'No specific tasks provided (design a balanced work/focus and restoration template).');
 
@@ -1320,6 +1361,9 @@ export function parseScheduleFromAiResponse(rawInput: string, fallbackDate: stri
   if (!rawInput || typeof rawInput !== 'string') {
     throw new Error('No content provided to import.');
   }
+  if (rawInput.length > MAX_CHATBOT_IMPORT_CHARS) {
+    throw new Error('The pasted schedule text is too large. Please paste only the schedule JSON block.');
+  }
 
   let text = rawInput.trim();
 
@@ -1338,62 +1382,80 @@ export function parseScheduleFromAiResponse(rawInput: string, fallbackDate: stri
 
   let parsed: any;
   try {
-    parsed = JSON.parse(text);
-  } catch (err: any) {
+    parsed = stripDangerousKeys(JSON.parse(text));
+  } catch {
     throw new Error('Could not find a valid JSON schedule block in the pasted text. Please make sure the code block from the chatbot is included.');
   }
 
-  if (!parsed || typeof parsed !== 'object') {
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
     throw new Error('Parsed content is not a valid schedule object.');
   }
 
-  // Normalize scheduleBlocks
-  const rawBlocks = Array.isArray(parsed.scheduleBlocks) ? parsed.scheduleBlocks : [];
+  // Normalize scheduleBlocks (bounded to prevent memory/storage exhaustion)
+  const rawBlocks = Array.isArray(parsed.scheduleBlocks) ? parsed.scheduleBlocks.slice(0, 100) : [];
   if (rawBlocks.length === 0) {
     throw new Error('No schedule blocks found in the imported data.');
   }
 
-  const scheduleBlocks: ScheduleBlock[] = rawBlocks.map((b: any, idx: number) => {
-    const isBreak = Boolean(b.isBreak || b.type === 'break' || b.type === 'micro_reset');
-    const duration = Math.max(5, Number(b.durationMinutes) || 25);
-    const microSteps = Array.isArray(b.microStarterSteps) 
-      ? b.microStarterSteps.map(String).filter(Boolean)
-      : [];
+  const validBlockTypes = ['task', 'event', 'break', 'habit', 'micro_reset'] as const;
+  const validEnergy = ['low', 'medium', 'high'] as const;
 
-    return {
-      id: String(b.id || `imported-block-${Date.now()}-${idx + 1}`),
-      startTime: String(b.startTime || '09:00'),
-      endTime: String(b.endTime || '09:30'),
-      title: String(b.title || `Task ${idx + 1}`),
-      type: (['task', 'event', 'break', 'habit', 'micro_reset'].includes(b.type) ? b.type : (isBreak ? 'break' : 'task')),
-      energyDemand: (['low', 'medium', 'high'].includes(b.energyDemand) ? b.energyDemand : 'medium') as EnergyLevel,
-      durationMinutes: duration,
-      bujoEntryId: b.bujoEntryId ? String(b.bujoEntryId) : undefined,
-      executiveRationale: String(b.executiveRationale || ''),
-      microStarterSteps: microSteps,
-      isBreak,
-      completed: Boolean(b.completed),
-    };
-  });
+  const scheduleBlocks: ScheduleBlock[] = rawBlocks
+    .filter((b: any) => b && typeof b === 'object')
+    .map((b: any, idx: number) => {
+      const isBreak = Boolean(b.isBreak || b.type === 'break' || b.type === 'micro_reset');
+      const rawDur = Number(b.durationMinutes);
+      const duration = Number.isFinite(rawDur) ? Math.max(5, Math.min(720, Math.round(rawDur))) : 25;
+      const microSteps = Array.isArray(b.microStarterSteps)
+        ? b.microStarterSteps.slice(0, 10).map((s: any) => String(s).slice(0, 240)).filter(Boolean)
+        : [];
+
+      return {
+        id: String(b.id || `imported-block-${Date.now()}-${idx + 1}`).slice(0, 100),
+        startTime: normalizeTimeHHmm(b.startTime) || '09:00',
+        endTime: normalizeTimeHHmm(b.endTime) || '09:30',
+        title: String(b.title || `Task ${idx + 1}`).slice(0, 240),
+        type: (validBlockTypes.includes(b.type) ? b.type : (isBreak ? 'break' : 'task')),
+        energyDemand: (validEnergy.includes(b.energyDemand) ? b.energyDemand : 'medium') as EnergyLevel,
+        durationMinutes: duration,
+        bujoEntryId: typeof b.bujoEntryId === 'string' && b.bujoEntryId.trim() ? b.bujoEntryId.trim().slice(0, 100) : undefined,
+        executiveRationale: String(b.executiveRationale || '').slice(0, 600),
+        microStarterSteps: microSteps,
+        isBreak,
+        completed: Boolean(b.completed),
+      };
+    });
+
+  if (scheduleBlocks.length === 0) {
+    throw new Error('No valid schedule blocks found in the imported data.');
+  }
 
   const calculatedFocus = scheduleBlocks.filter(b => !b.isBreak).reduce((acc, b) => acc + b.durationMinutes, 0);
   const calculatedBreak = scheduleBlocks.filter(b => b.isBreak).reduce((acc, b) => acc + b.durationMinutes, 0);
 
+  const safeFallbackDate = normalizeDateYYYYMMDD(fallbackDate, new Date().toISOString().slice(0, 10));
+
   const plan: DayPlan = {
-    date: parsed.date || fallbackDate,
-    summary: String(parsed.summary || 'Custom AI Chatbot Schedule'),
+    date: normalizeDateYYYYMMDD(parsed.date, safeFallbackDate),
+    summary: String(parsed.summary || 'Custom AI Chatbot Schedule').slice(0, 1000),
     predictedEnergyRhythm: {
-      morning: (['low', 'medium', 'high'].includes(parsed.predictedEnergyRhythm?.morning) ? parsed.predictedEnergyRhythm.morning : 'medium') as EnergyLevel,
-      afternoon: (['low', 'medium', 'high'].includes(parsed.predictedEnergyRhythm?.afternoon) ? parsed.predictedEnergyRhythm.afternoon : 'medium') as EnergyLevel,
-      evening: (['low', 'medium', 'high'].includes(parsed.predictedEnergyRhythm?.evening) ? parsed.predictedEnergyRhythm.evening : 'low') as EnergyLevel,
-      rhythmNote: String(parsed.predictedEnergyRhythm?.rhythmNote || 'Energy curve aligned with your personal rhythms.'),
+      morning: (validEnergy.includes(parsed.predictedEnergyRhythm?.morning) ? parsed.predictedEnergyRhythm.morning : 'medium') as EnergyLevel,
+      afternoon: (validEnergy.includes(parsed.predictedEnergyRhythm?.afternoon) ? parsed.predictedEnergyRhythm.afternoon : 'medium') as EnergyLevel,
+      evening: (validEnergy.includes(parsed.predictedEnergyRhythm?.evening) ? parsed.predictedEnergyRhythm.evening : 'low') as EnergyLevel,
+      rhythmNote: String(parsed.predictedEnergyRhythm?.rhythmNote || 'Energy curve aligned with your personal rhythms.').slice(0, 600),
     },
     scheduleBlocks,
-    pacingAdvice: Array.isArray(parsed.pacingAdvice) && parsed.pacingAdvice.length > 0 
-      ? parsed.pacingAdvice.map(String)
+    pacingAdvice: Array.isArray(parsed.pacingAdvice) && parsed.pacingAdvice.length > 0
+      ? parsed.pacingAdvice.slice(0, 15).map((a: any) => String(a).slice(0, 300)).filter(Boolean)
       : ['Take micro-breaks between high focus tasks.', 'Keep hydration close by.', 'Celebrate finishing each block.'],
-    totalFocusMinutes: Number(parsed.totalFocusMinutes) || calculatedFocus,
-    totalBreakMinutes: Number(parsed.totalBreakMinutes) || calculatedBreak,
+    totalFocusMinutes:
+      Number.isFinite(Number(parsed.totalFocusMinutes)) && Number(parsed.totalFocusMinutes) > 0
+        ? Math.min(1440, Math.round(Number(parsed.totalFocusMinutes)))
+        : calculatedFocus,
+    totalBreakMinutes:
+      Number.isFinite(Number(parsed.totalBreakMinutes)) && Number(parsed.totalBreakMinutes) > 0
+        ? Math.min(1440, Math.round(Number(parsed.totalBreakMinutes)))
+        : calculatedBreak,
     createdAt: Date.now(),
   };
 
@@ -1408,7 +1470,6 @@ export interface ParsedVoiceBujoDraft {
   durationMinutes?: number;
   energyCost: EnergyLevel;
   isPriority: boolean;
-  category: string;
   linkedItemId?: string;
 }
 
@@ -1420,6 +1481,7 @@ export interface ParsedVoiceHabitDraft {
   activeDays?: number[];
   energyCost: EnergyLevel;
   unstickTip?: string;
+  linkedItemId?: string;
 }
 
 function normalizeTimeHHmm(raw: unknown): string | undefined {
@@ -1502,7 +1564,6 @@ export async function parseVoiceToBujoEntry(
   params: {
     todayDate: string;
     defaultDate: string;
-    categories: string[];
     spaceItems?: SpaceItem[];
     prefs: UserPreferences;
   }
@@ -1512,23 +1573,21 @@ export async function parseVoiceToBujoEntry(
     throw new Error('EMPTY_TRANSCRIPT');
   }
 
-  const { todayDate, defaultDate, categories, spaceItems = [], prefs } = params;
-  const availableCategories = categories.length > 0 ? categories : ['General'];
+  const { todayDate, defaultDate, spaceItems = [], prefs } = params;
   const tomorrowDate = shiftDate(todayDate, 1);
   const dayAfterDate = shiftDate(todayDate, 2);
   const todayWeekday = new Date(`${todayDate}T12:00:00`).toLocaleDateString('en-US', { weekday: 'long' });
 
   const compactSpaceItems = spaceItems.map((item) => ({
     id: item.id,
-    space: item.space,
     title: item.title,
-    kind: item.kind || undefined,
+    icon: item.icon,
   }));
 
   const linkedItemRule =
     compactSpaceItems.length > 0
-      ? `\n9. "linkedItemId": If the speech clearly mentions or belongs to one of these user-defined Work/Study items, return its exact "id"; otherwise return null: ${JSON.stringify(compactSpaceItems)}.`
-      : `\n9. "linkedItemId": null.`;
+      ? `\n8. "linkedItemId": If the speech clearly mentions or belongs to one of these user-defined Spaces, return its exact "id"; otherwise return null: ${JSON.stringify(compactSpaceItems)}.`
+      : `\n8. "linkedItemId": null.`;
 
   const systemInstruction = `You extract a single structured Bullet Journal entry from natural spoken speech (English or Persian/Farsi).
 Return ONLY valid JSON with these exact keys:
@@ -1540,7 +1599,6 @@ Return ONLY valid JSON with these exact keys:
   "durationMinutes": number or null,
   "energyCost": "low" | "medium" | "high",
   "isPriority": boolean,
-  "category": string,
   "linkedItemId": string or null
 }
 
@@ -1551,21 +1609,17 @@ Rules:
 4. "time": Convert spoken time (e.g. "3pm", "ساعت پنج عصر", "14:30", "9 in the morning") to 24-hour "HH:mm". Use null if no time was mentioned.
 5. "durationMinutes": Extract duration in minutes as an integer (e.g. "half an hour" -> 30, "نیم ساعت" -> 30, "25 mins" -> 25). Use null if unmentioned.
 6. "energyCost": Infer "low", "medium", or "high" from the speech or task difficulty. If unclear, default to "${prefs.currentEnergy || 'medium'}".
-7. "isPriority": true ONLY if the user indicates urgency, importance, priority, or starring (e.g. "urgent", "important", "priority", "مهم", "فوری").
-8. "category": Choose the closest matching category string EXACTLY from this list: ${JSON.stringify(availableCategories)}. Fallback to "${availableCategories[0]}".${linkedItemRule}`;
+7. "isPriority": true ONLY if the user indicates urgency, importance, priority, or starring (e.g. "urgent", "important", "priority", "مهم", "فوری").${linkedItemRule}`;
 
   const userPrompt = `Spoken transcript:\n"""\n${cleanTranscript}\n"""`;
 
   const rawJson = await callConfiguredAiJson(systemInstruction, userPrompt, prefs);
 
-  const parsed = JSON.parse(rawJson);
+  const parsed = stripDangerousKeys(JSON.parse(rawJson));
   const resolvedType: BujoType = ['task', 'event', 'note'].includes(parsed.type) ? parsed.type : 'task';
   const resolvedEnergy: EnergyLevel = ['low', 'medium', 'high'].includes(parsed.energyCost)
     ? parsed.energyCost
     : prefs.currentEnergy || 'medium';
-  const matchedCat =
-    availableCategories.find((c) => c.toLowerCase() === String(parsed.category || '').trim().toLowerCase()) ||
-    availableCategories[0];
   const matchedSpaceItem =
     typeof parsed.linkedItemId === 'string' && parsed.linkedItemId.trim()
       ? spaceItems.find((s) => s.id === parsed.linkedItemId.trim())
@@ -1579,7 +1633,6 @@ Rules:
     durationMinutes: normalizeDuration(parsed.durationMinutes),
     energyCost: resolvedEnergy,
     isPriority: Boolean(parsed.isPriority),
-    category: matchedCat,
     linkedItemId: matchedSpaceItem?.id,
   };
 }
@@ -1587,6 +1640,7 @@ Rules:
 export async function parseVoiceToHabit(
   transcript: string,
   params: {
+    spaceItems?: SpaceItem[];
     prefs: UserPreferences;
   }
 ): Promise<ParsedVoiceHabitDraft> {
@@ -1595,10 +1649,21 @@ export async function parseVoiceToHabit(
     throw new Error('EMPTY_TRANSCRIPT');
   }
 
-  const { prefs } = params;
-  const isFa = prefs.language === 'fa';
+  const { spaceItems = [], prefs } = params;
+  const localeMeta = getLocaleMeta(prefs.language);
 
-  const systemInstruction = `You extract a single structured micro-habit from natural spoken speech (English or Persian/Farsi).
+  const compactSpaceItems = spaceItems.map((item) => ({
+    id: item.id,
+    title: item.title,
+    icon: item.icon,
+  }));
+
+  const linkedItemRule =
+    compactSpaceItems.length > 0
+      ? `\n8. "linkedItemId": If the speech clearly mentions or belongs to one of these user-defined Spaces, return its exact "id"; otherwise return null: ${JSON.stringify(compactSpaceItems)}.`
+      : `\n8. "linkedItemId": null.`;
+
+  const systemInstruction = `You extract a single structured micro-habit from natural spoken speech (any language, including ${localeMeta.englishName}).
 Return ONLY valid JSON with these exact keys:
 {
   "title": string,
@@ -1607,7 +1672,8 @@ Return ONLY valid JSON with these exact keys:
   "durationMinutes": number or null,
   "activeDays": number[],
   "energyCost": "low" | "medium" | "high",
-  "unstickTip": string or null
+  "unstickTip": string or null,
+  "linkedItemId": string or null
 }
 
 Rules:
@@ -1616,23 +1682,27 @@ Rules:
 3. "time": Convert spoken preferred time to 24-hour "HH:mm" or null if unmentioned.
 4. "durationMinutes": Extract duration in minutes as a positive integer or null if unmentioned.
 5. "activeDays": Array of integers 0..6 where Sunday=0, Monday=1, Tuesday=2, Wednesday=3, Thursday=4, Friday=5, Saturday=6.
-   - If daily / every day / هر روز / unspecified -> return [0, 1, 2, 3, 4, 5, 6].
-   - English weekdays -> [1, 2, 3, 4, 5]; English weekends -> [0, 6].
+   - If daily / every day / unspecified -> return [0, 1, 2, 3, 4, 5, 6].
+   - Locale weekdays default to ${JSON.stringify(localeMeta.weekdayDays)}; locale weekends default to ${JSON.stringify(localeMeta.weekendDays)}.
    - Persian weekdays (روزهای کاری / شنبه تا چهارشنبه) -> [6, 0, 1, 2, 3]; Persian weekends (آخر هفته / پنج‌شنبه و جمعه) -> [4, 5].
 6. "energyCost": "low", "medium", or "high". Default to "low" for tiny habits unless clearly moderate/intense.
-7. "unstickTip": Optional 10-second zero-shame tiny fallback step (<16 words) in ${isFa ? 'Persian (Farsi / فارسی)' : 'the language spoken'}, helping beat procrastination on low-energy days.`;
+7. "unstickTip": Optional 10-second zero-shame tiny fallback step (<16 words) in ${localeMeta.englishName} (${localeMeta.nativeName}) or the language spoken, helping beat procrastination on low-energy days.${linkedItemRule}`;
 
   const userPrompt = `Spoken transcript:\n"""\n${cleanTranscript}\n"""`;
 
   const rawJson = await callConfiguredAiJson(systemInstruction, userPrompt, prefs);
 
-  const parsed = JSON.parse(rawJson);
+  const parsed = stripDangerousKeys(JSON.parse(rawJson));
   const resolvedBucket: TimeBucket = ['morning', 'midday', 'evening', 'anytime'].includes(parsed.timeBucket)
     ? parsed.timeBucket
     : 'anytime';
   const resolvedEnergy: EnergyLevel = ['low', 'medium', 'high'].includes(parsed.energyCost)
     ? parsed.energyCost
     : 'low';
+  const matchedSpaceItem =
+    typeof parsed.linkedItemId === 'string' && parsed.linkedItemId.trim()
+      ? spaceItems.find((s) => s.id === parsed.linkedItemId.trim())
+      : undefined;
 
   let normalizedDays: number[] | undefined;
   if (Array.isArray(parsed.activeDays)) {
@@ -1656,6 +1726,7 @@ Rules:
     activeDays: normalizedDays,
     energyCost: resolvedEnergy,
     unstickTip: typeof parsed.unstickTip === 'string' && parsed.unstickTip.trim() ? parsed.unstickTip.trim() : undefined,
+    linkedItemId: matchedSpaceItem?.id,
   };
 }
 

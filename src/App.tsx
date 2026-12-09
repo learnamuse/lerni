@@ -3,14 +3,16 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect, useMemo } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
-import { Plus, Sparkles, Loader2 } from 'lucide-react';
-import { Habit, BujoEntry, FocusSession, UserPreferences, BrainDumpItem, ActiveSection, DEFAULT_NAV_ORDER, hasActiveAiKey, SpaceItem } from './types';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { motion, AnimatePresence, MotionConfig } from 'motion/react';
+import { Plus, Sparkles, Hourglass } from 'lucide-react';
+import { Habit, BujoEntry, FocusSession, UserPreferences, BrainDumpItem, ActiveSection, DEFAULT_NAV_ORDER, hasActiveAiKey, SpaceItem, SensoryTier, TimeTask, TimeLog, TimeTrackerLaunchRequest } from './types';
 import { storage, getTodayDateString } from './utils/storage';
 import { soundEngine } from './utils/audioSynth';
 import { applyThemeToDocument, DEFAULT_ACCENT_COLOR } from './utils/themeColors';
-import { I18nProvider, isRTL } from './utils/i18n';
+import { I18nProvider, DEFAULT_LOCALE, getLocaleMeta, isRTL, translate } from './utils/i18n';
+import { UiPrefsProvider } from './utils/uiPrefs';
+import { usePrefersReducedMotion, setRuntimeMotionState, FADE_TRANSITION, FAST_FADE } from './utils/motion';
 import { Navigation } from './components/Navigation';
 import { BrainDump } from './components/BrainDump/BrainDump';
 import { HabitTracker } from './components/HabitTracker/HabitTracker';
@@ -30,14 +32,26 @@ export default function App() {
   const [bujoEntries, setBujoEntries] = useState<BujoEntry[]>(() => storage.getBujoEntries());
   const [focusSessions, setFocusSessions] = useState<FocusSession[]>(() => storage.getFocusSessions());
   const [spaceItems, setSpaceItems] = useState<SpaceItem[]>(() => storage.getSpaceItems());
+  const [timeTasks, setTimeTasks] = useState<TimeTask[]>(() => storage.getTimeTasks());
+  const [timeLogs, setTimeLogs] = useState<TimeLog[]>(() => storage.getTimeLogs());
 
   const [activeSection, setActiveSection] = useState<ActiveSection>(() => {
     const saved = storage.getPreferences();
     return (saved.navOrder && saved.navOrder[0]) ? saved.navOrder[0] : 'planner';
   });
+  type ViewPhase = 'non-focus' | 'exiting-to-focus' | 'focus' | 'exiting-from-focus';
+  const [viewPhase, setViewPhase] = useState<ViewPhase>(() =>
+    activeSection === 'focus' ? 'focus' : 'non-focus'
+  );
+  const activeSectionRef = useRef<ActiveSection>(activeSection);
+  activeSectionRef.current = activeSection;
+  const viewPhaseRef = useRef<ViewPhase>(viewPhase);
+  viewPhaseRef.current = viewPhase;
+
   const [previousSection, setPreviousSection] = useState<ActiveSection>('planner');
   const [activeTaskAnchor, setActiveTaskAnchor] = useState<string>('');
   const [activeTaskDuration, setActiveTaskDuration] = useState<number | undefined>(undefined);
+  const [timeTrackerLaunchRequest, setTimeTrackerLaunchRequest] = useState<TimeTrackerLaunchRequest | null>(null);
   const [isFocusRunning, setIsFocusRunning] = useState<boolean>(false);
   const [isPlannerGenerating, setIsPlannerGenerating] = useState<boolean>(false);
 
@@ -46,6 +60,7 @@ export default function App() {
   const [isGroundingOpen, setIsGroundingOpen] = useState(false);
   const [isStatusModalOpen, setIsStatusModalOpen] = useState(false);
   const [isSubModalOpen, setIsSubModalOpen] = useState(false);
+  const [isSpaceDetailOpen, setIsSpaceDetailOpen] = useState(false);
 
   // Listen for section full-screen modal state changes to hide/show FAB smoothly
   useEffect(() => {
@@ -72,15 +87,82 @@ export default function App() {
 
   // Sync Language & RTL direction on document element
   useEffect(() => {
-    const isRtl = isRTL(prefs.language);
-    document.documentElement.dir = isRtl ? 'rtl' : 'ltr';
-    document.documentElement.lang = prefs.language || 'en';
+    const activeLang = prefs.language || DEFAULT_LOCALE;
+    const meta = getLocaleMeta(activeLang);
+    document.documentElement.dir = isRTL(activeLang) ? 'rtl' : 'ltr';
+    document.documentElement.lang = meta.bcp47 || activeLang;
   }, [prefs.language]);
+
+  const osPrefersReducedMotion = usePrefersReducedMotion();
+  const configuredSensoryTier: SensoryTier = prefs.sensoryTier || 'calm';
+  const effectiveReduceMotion = Boolean(prefs.reduceMotion) || osPrefersReducedMotion || configuredSensoryTier === 'minimal';
+  const effectiveSensoryTier: SensoryTier = effectiveReduceMotion ? 'minimal' : configuredSensoryTier;
+
+  // Sync motion & sensory tier globally for CSS, MotionConfig, and non-React feedback helpers
+  useEffect(() => {
+    document.documentElement.dataset.reduceMotion = effectiveReduceMotion ? 'true' : 'false';
+    document.documentElement.dataset.sensoryTier = effectiveSensoryTier;
+    setRuntimeMotionState({
+      reduceMotion: effectiveReduceMotion,
+      sensoryTier: effectiveSensoryTier,
+    });
+  }, [effectiveReduceMotion, effectiveSensoryTier]);
 
   // Sync sound effects preference
   useEffect(() => {
     soundEngine.setEffectsEnabled(prefs.soundEffectsEnabled ?? true);
   }, [prefs.soundEffectsEnabled]);
+
+  // Sync compact interface preference on root element
+  useEffect(() => {
+    document.documentElement.dataset.hideExtraInfo = prefs.hideExtraInfo ? 'true' : 'false';
+  }, [prefs.hideExtraInfo]);
+
+  // Safety fallback so viewPhase never stalls when reducedMotion/tab background skips a callback
+  useEffect(() => {
+    if (viewPhase === 'exiting-to-focus') {
+      const timer = window.setTimeout(() => {
+        if (viewPhaseRef.current === 'exiting-to-focus') {
+          setViewPhase(activeSectionRef.current === 'focus' ? 'focus' : 'non-focus');
+        }
+      }, effectiveReduceMotion ? 0 : 240);
+      return () => window.clearTimeout(timer);
+    }
+    if (viewPhase === 'exiting-from-focus') {
+      const timer = window.setTimeout(() => {
+        if (viewPhaseRef.current === 'exiting-from-focus') {
+          setViewPhase('non-focus');
+        }
+      }, effectiveReduceMotion ? 0 : 240);
+      return () => window.clearTimeout(timer);
+    }
+  }, [viewPhase, effectiveReduceMotion]);
+
+  const navigateToSection = (next: ActiveSection) => {
+    if (next === activeSectionRef.current) return;
+    if (next !== 'spaces') {
+      setIsSpaceDetailOpen(false);
+    }
+
+    const currentPhase = viewPhaseRef.current;
+
+    if (next === 'focus') {
+      setActiveSection('focus');
+      if (currentPhase === 'exiting-from-focus') {
+        setViewPhase('focus');
+      } else if (currentPhase === 'non-focus') {
+        setViewPhase('exiting-to-focus');
+      }
+      return;
+    }
+
+    setActiveSection(next);
+    if (currentPhase === 'focus') {
+      setViewPhase('exiting-from-focus');
+    } else if (currentPhase === 'exiting-to-focus') {
+      setViewPhase('non-focus');
+    }
+  };
 
   // Persist State
   const handleUpdatePrefs = (updated: Partial<UserPreferences>) => {
@@ -99,10 +181,8 @@ export default function App() {
       status: entry.status || 'open',
       content: entry.content || '',
       energyCost: entry.energyCost || 'low',
-      category: entry.category || 'General',
       isPriority: entry.isPriority || false,
       createdAt: Date.now(),
-      tags: entry.tags || (entry.category ? [entry.category] : []),
       linkedItemId: entry.linkedItemId,
     };
     handleUpdateBujoEntries([newEntry, ...bujoEntries]);
@@ -128,6 +208,16 @@ export default function App() {
     storage.saveSpaceItems(newItems);
   };
 
+  const handleUpdateTimeTasks = (newTasks: TimeTask[]) => {
+    setTimeTasks(newTasks);
+    storage.saveTimeTasks(newTasks);
+  };
+
+  const handleUpdateTimeLogs = (newLogs: TimeLog[]) => {
+    setTimeLogs(newLogs);
+    storage.saveTimeLogs(newLogs);
+  };
+
   const handleAddSpaceItem = (item: SpaceItem) => {
     handleUpdateSpaceItems([item, ...spaceItems]);
   };
@@ -136,13 +226,44 @@ export default function App() {
     handleUpdateSpaceItems(spaceItems.map((item) => (item.id === updated.id ? updated : item)));
   };
 
-  const handleDeleteSpaceItem = (id: string) => {
+  const handleDeleteSpaceItem = (id: string, deleteLinkedEntries = false) => {
     handleUpdateSpaceItems(spaceItems.filter((item) => item.id !== id));
     if (bujoEntries.some((entry) => entry.linkedItemId === id)) {
       handleUpdateBujoEntries(
-        bujoEntries.map((entry) =>
-          entry.linkedItemId === id ? { ...entry, linkedItemId: undefined } : entry
-        )
+        deleteLinkedEntries
+          ? bujoEntries.filter((entry) => entry.linkedItemId !== id)
+          : bujoEntries.map((entry) =>
+              entry.linkedItemId === id ? { ...entry, linkedItemId: undefined } : entry
+            )
+      );
+    }
+    if (habits.some((habit) => habit.linkedItemId === id)) {
+      handleUpdateHabits(
+        deleteLinkedEntries
+          ? habits.filter((habit) => habit.linkedItemId !== id)
+          : habits.map((habit) =>
+              habit.linkedItemId === id ? { ...habit, linkedItemId: undefined } : habit
+            )
+      );
+    }
+
+    if (timeTasks.some((task) => task.spaceId === id)) {
+      handleUpdateTimeTasks(
+        deleteLinkedEntries
+          ? timeTasks.filter((task) => task.spaceId !== id)
+          : timeTasks.map((task) =>
+              task.spaceId === id ? { ...task, spaceId: undefined } : task
+            )
+      );
+    }
+
+    if (timeLogs.some((log) => log.spaceId === id)) {
+      handleUpdateTimeLogs(
+        deleteLinkedEntries
+          ? timeLogs.filter((log) => log.spaceId !== id)
+          : timeLogs.map((log) =>
+              log.spaceId === id ? { ...log, spaceId: undefined } : log
+            )
       );
     }
   };
@@ -156,14 +277,24 @@ export default function App() {
   const handleSendToFocusTimer = (taskTitle: string, minutes: number = 15) => {
     setActiveTaskAnchor(taskTitle);
     setActiveTaskDuration(minutes);
-    setActiveSection('focus');
+    navigateToSection('focus');
+  };
+
+  const handleStartTimeTracker = (spaceId?: string, taskId?: string, autoStart: boolean = true) => {
+    setTimeTrackerLaunchRequest({
+      requestId: Date.now(),
+      spaceId,
+      taskId,
+      autoStart,
+    });
+    navigateToSection('focus');
   };
 
   const handleOpenSettings = () => {
     if (activeSection !== 'settings') {
       setPreviousSection(activeSection);
     }
-    setActiveSection('settings');
+    navigateToSection('settings');
   };
 
   const [dataVersion, setDataVersion] = useState(0);
@@ -175,19 +306,22 @@ export default function App() {
     setBujoEntries(storage.getBujoEntries());
     setFocusSessions(storage.getFocusSessions());
     setSpaceItems(storage.getSpaceItems());
+    setTimeTasks(storage.getTimeTasks());
+    setTimeLogs(storage.getTimeLogs());
+    setTimeTrackerLaunchRequest(null);
     setDataVersion((prev) => prev + 1);
   };
 
-  const lang = prefs.language || 'en';
+  const lang = prefs.language || DEFAULT_LOCALE;
 
   const fabConfig = useMemo(() => {
     switch (activeSection) {
       case 'planner':
         return {
           id: 'fab-generate-schedule',
-          label: lang === 'fa' ? 'تنظیم برنامه با هوش مصنوعی' : 'Generate schedule with AI',
+          label: translate(lang, 'fab.generateSchedule', 'Generate schedule with AI'),
           icon: isPlannerGenerating ? (
-            <Loader2 className="w-6 h-6 animate-spin text-[#0F2600]" />
+            <Hourglass className="w-5 h-5 text-accent-fg opacity-80" />
           ) : (
             <Sparkles className="w-6 h-6 stroke-[2.2]" />
           ),
@@ -196,42 +330,36 @@ export default function App() {
       case 'journal':
         return {
           id: 'fab-add-bujo-entry',
-          label: lang === 'fa' ? 'افزودن به دفترچه' : 'New Entry',
+          label: translate(lang, 'fab.addJournal', 'New Entry'),
           icon: <Plus className="w-6 h-6 stroke-[2.5]" />,
           iconKey: 'plus',
         };
       case 'habits':
         return {
           id: 'fab-add-habit',
-          label: lang === 'fa' ? 'عادت جدید' : 'New Habit',
+          label: translate(lang, 'fab.addHabit', 'New Habit'),
           icon: <Plus className="w-6 h-6 stroke-[2.5]" />,
           iconKey: 'plus',
         };
-      case 'work':
+      case 'spaces':
+        if (isSpaceDetailOpen) return null;
         return {
-          id: 'fab-add-work-item',
-          label: lang === 'fa' ? 'مورد کاری جدید' : 'New Work Item',
-          icon: <Plus className="w-6 h-6 stroke-[2.5]" />,
-          iconKey: 'plus',
-        };
-      case 'study':
-        return {
-          id: 'fab-add-study-item',
-          label: lang === 'fa' ? 'مورد مطالعاتی جدید' : 'New Study Item',
+          id: 'fab-add-space',
+          label: translate(lang, 'fab.addSpace', 'New Space'),
           icon: <Plus className="w-6 h-6 stroke-[2.5]" />,
           iconKey: 'plus',
         };
       case 'braindump':
         return {
           id: 'fab-add-thought',
-          label: lang === 'fa' ? 'ثبت فکر' : 'Drop Thought',
+          label: translate(lang, 'fab.addThought', 'Drop Thought'),
           icon: <Plus className="w-6 h-6 stroke-[2.5]" />,
           iconKey: 'plus',
         };
       default:
         return null;
     }
-  }, [activeSection, isPlannerGenerating, lang]);
+  }, [activeSection, isPlannerGenerating, isSpaceDetailOpen, lang]);
 
   const handleFabClick = () => {
     soundEngine.playPop();
@@ -241,21 +369,22 @@ export default function App() {
   };
 
   return (
-    <I18nProvider
-      language={prefs.language || 'en'}
-      onLanguageChange={(lang) => handleUpdatePrefs({ language: lang })}
-    >
-      <div className={`min-h-screen transition-colors duration-300 ${prefs.theme === 'dark' ? 'dark bg-[#121B11] text-[#E8F2E4]' : 'bg-[#F4F7F1] text-[#151E14]'}`}>
+    <MotionConfig reducedMotion={effectiveReduceMotion ? 'always' : 'user'}>
+      <I18nProvider
+        language={prefs.language || 'en'}
+        onLanguageChange={(lang) => handleUpdatePrefs({ language: lang })}
+      >
+        <UiPrefsProvider hideExtraInfo={Boolean(prefs.hideExtraInfo)}>
+        <div className={`min-h-screen transition-colors duration-200 ease-out ${prefs.theme === 'dark' ? 'dark bg-canvas text-ink' : 'bg-canvas text-ink'}`}>
         {/* Main Workspace Layout with Desktop Navigation Rail & Content Area */}
         <div className="flex-1 md:flex w-full">
           <Navigation
             activeSection={activeSection}
-            onChangeSection={setActiveSection}
+            onChangeSection={navigateToSection}
             onOpenSettings={handleOpenSettings}
             isFocusRunning={isFocusRunning}
             navOrder={prefs.navOrder || DEFAULT_NAV_ORDER}
             currentEnergy={prefs.currentEnergy}
-            sensoryState={prefs.sensoryState}
             onOpenStatus={() => setIsStatusModalOpen(true)}
             onOpenParalysisBuster={() => setIsParalysisOpen(true)}
             onOpenGrounding={() => setIsGroundingOpen(true)}
@@ -263,14 +392,21 @@ export default function App() {
 
           {/* Main Content Area */}
           <main id="main-content" className="flex-1 min-w-0 relative pt-[max(env(safe-area-inset-top),1rem)] sm:pt-6 pb-36 sm:pb-32 md:pb-24">
-            <AnimatePresence mode="wait">
-              {activeSection === 'planner' && (
+            <AnimatePresence
+              mode="wait"
+              onExitComplete={() => {
+                if (viewPhaseRef.current === 'exiting-to-focus' && activeSectionRef.current === 'focus') {
+                  setViewPhase('focus');
+                }
+              }}
+            >
+              {viewPhase === 'non-focus' && activeSection === 'planner' && (
                 <motion.div
                   key={`planner-${dataVersion}`}
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -10 }}
-                  transition={{ duration: 0.2 }}
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  transition={FADE_TRANSITION}
                 >
                   <Planner
                     key={`planner-inner-${dataVersion}`}
@@ -278,30 +414,26 @@ export default function App() {
                     habits={habits}
                     focusSessions={focusSessions}
                     prefs={prefs}
-                    onUpdateEntries={handleUpdateBujoEntries}
                     onSendToFocusTimer={handleSendToFocusTimer}
                     onOpenSettings={handleOpenSettings}
-                    onUpdatePrefs={handleUpdatePrefs}
-                    onOpenStatusModal={() => setIsStatusModalOpen(true)}
                     onGeneratingChange={setIsPlannerGenerating}
                   />
                 </motion.div>
               )}
 
-              {activeSection === 'journal' && (
+              {viewPhase === 'non-focus' && activeSection === 'journal' && (
                 <motion.div
                   key="journal"
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -10 }}
-                  transition={{ duration: 0.2 }}
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  transition={FADE_TRANSITION}
                 >
                   <BulletJournal
                     entries={bujoEntries}
                     onUpdateEntries={handleUpdateBujoEntries}
                     onSendToFocusTimer={handleSendToFocusTimer}
                     currentEnergy={prefs.currentEnergy}
-                    categories={prefs.journalCategories}
                     onOpenSettings={handleOpenSettings}
                     hasApiKey={hasActiveAiKey(prefs)}
                     cardFields={prefs.journalCardFields}
@@ -312,13 +444,13 @@ export default function App() {
                 </motion.div>
               )}
 
-              {activeSection === 'habits' && (
+              {viewPhase === 'non-focus' && activeSection === 'habits' && (
                 <motion.div
                   key="habits"
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -10 }}
-                  transition={{ duration: 0.2 }}
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  transition={FADE_TRANSITION}
                 >
                   <HabitTracker
                     habits={habits}
@@ -328,66 +460,54 @@ export default function App() {
                     onOpenSettings={handleOpenSettings}
                     cardFields={prefs.habitCardFields}
                     onUpdateCardFields={(habitCardFields) => handleUpdatePrefs({ habitCardFields })}
+                    spaceItems={spaceItems}
                   />
                 </motion.div>
               )}
 
-              {activeSection === 'work' && (
+              {viewPhase === 'non-focus' && activeSection === 'spaces' && (
                 <motion.div
-                  key="work"
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -10 }}
-                  transition={{ duration: 0.2 }}
+                  key="spaces"
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  transition={FADE_TRANSITION}
                 >
                   <SpaceItemsView
-                    space="work"
                     items={spaceItems}
                     bujoEntries={bujoEntries}
+                    habits={habits}
+                    timeTasks={timeTasks}
+                    timeLogs={timeLogs}
+                    currentEnergy={prefs.currentEnergy}
+                    prefs={prefs}
+                    onOpenSettings={handleOpenSettings}
                     onAddItem={handleAddSpaceItem}
                     onUpdateItem={handleUpdateSingleSpaceItem}
                     onDeleteItem={handleDeleteSpaceItem}
+                    onUpdateBujoEntries={handleUpdateBujoEntries}
+                    onUpdateHabits={handleUpdateHabits}
+                    onUpdateTimeTasks={handleUpdateTimeTasks}
+                    onSendToFocusTimer={handleSendToFocusTimer}
+                    onStartTimeTracker={handleStartTimeTracker}
+                    onDetailViewChange={setIsSpaceDetailOpen}
                   />
                 </motion.div>
               )}
 
-              {activeSection === 'study' && (
-                <motion.div
-                  key="study"
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -10 }}
-                  transition={{ duration: 0.2 }}
-                >
-                  <SpaceItemsView
-                    space="study"
-                    items={spaceItems}
-                    bujoEntries={bujoEntries}
-                    onAddItem={handleAddSpaceItem}
-                    onUpdateItem={handleUpdateSingleSpaceItem}
-                    onDeleteItem={handleDeleteSpaceItem}
-                  />
-                </motion.div>
-              )}
-
-              {activeSection === 'braindump' && (
+              {viewPhase === 'non-focus' && activeSection === 'braindump' && (
                 <motion.div
                   key="braindump"
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -10 }}
-                  transition={{ duration: 0.2 }}
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  transition={FADE_TRANSITION}
                 >
                   <BrainDump
                     items={brainDumpItems}
                     onUpdateItems={handleUpdateBrainDump}
                     onSendToJournal={handleSendSingleToJournal}
-                    onOpenUnstickModal={(taskTitle) => {
-                      setActiveTaskAnchor(taskTitle);
-                      setIsParalysisOpen(true);
-                    }}
                     currentEnergy={prefs.currentEnergy}
-                    categories={prefs.journalCategories}
                     onOpenSettings={handleOpenSettings}
                     hasApiKey={hasActiveAiKey(prefs)}
                     spaceItems={spaceItems}
@@ -395,13 +515,13 @@ export default function App() {
                 </motion.div>
               )}
 
-              {activeSection === 'settings' && (
+              {viewPhase === 'non-focus' && activeSection === 'settings' && (
                 <motion.div
                   key="settings"
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -10 }}
-                  transition={{ duration: 0.2 }}
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  transition={FADE_TRANSITION}
                 >
                   <SettingsSection
                     prefs={prefs}
@@ -409,7 +529,7 @@ export default function App() {
                     onReloadAllData={handleReloadAllData}
                     onBack={() => {
                       const fallback = (prefs.navOrder && prefs.navOrder[0]) ? prefs.navOrder[0] : 'planner';
-                      setActiveSection(previousSection !== 'settings' ? previousSection : fallback);
+                      navigateToSection(previousSection !== 'settings' ? previousSection : fallback);
                     }}
                   />
                 </motion.div>
@@ -417,10 +537,18 @@ export default function App() {
             </AnimatePresence>
 
             {/* Keep FocusTracker mounted to preserve timer state, countdown, and audio in background */}
-            <div
+            <motion.div
               id="focus-section-container"
-              className={activeSection === 'focus' ? 'block' : 'hidden'}
-              aria-hidden={activeSection !== 'focus'}
+              initial={false}
+              animate={{ opacity: viewPhase === 'focus' ? 1 : 0 }}
+              transition={effectiveReduceMotion ? { duration: 0 } : FADE_TRANSITION}
+              onAnimationComplete={() => {
+                if (viewPhaseRef.current === 'exiting-from-focus') {
+                  setViewPhase('non-focus');
+                }
+              }}
+              className={viewPhase === 'focus' || viewPhase === 'exiting-from-focus' ? 'block' : 'hidden'}
+              aria-hidden={viewPhase !== 'focus'}
             >
               <FocusTracker
                 key={`focus-${dataVersion}`}
@@ -438,8 +566,16 @@ export default function App() {
                 setIsRunningToNav={setIsFocusRunning}
                 focusTabOrder={prefs.focusTabOrder}
                 customFocusPresets={prefs.customFocusPresets}
+                spaceItems={spaceItems}
+                onAddSpaceItem={handleAddSpaceItem}
+                timeTasks={timeTasks}
+                timeLogs={timeLogs}
+                onUpdateTimeTasks={handleUpdateTimeTasks}
+                onUpdateTimeLogs={handleUpdateTimeLogs}
+                timeTrackerLaunchRequest={timeTrackerLaunchRequest}
+                onConsumeTimeTrackerLaunchRequest={() => setTimeTrackerLaunchRequest(null)}
               />
-            </div>
+            </motion.div>
           </main>
         </div>
 
@@ -449,15 +585,13 @@ export default function App() {
             <motion.button
               id={fabConfig.id}
               type="button"
-              initial={{ opacity: 0, scale: 0.7 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.7 }}
-              whileHover={{ scale: 1.06 }}
-              whileTap={{ scale: 0.94 }}
-              transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={FADE_TRANSITION}
               onClick={handleFabClick}
               disabled={activeSection === 'planner' && isPlannerGenerating}
-              className={`fixed bottom-24 sm:bottom-8 z-30 w-14 h-14 rounded-2xl bg-[#80D141] hover:bg-[#72BF36] text-[#0F2600] flex items-center justify-center shadow-xl hover:shadow-2xl border border-[#6EBD32] select-none touch-manipulation cursor-pointer disabled:opacity-80 transition-all ${
+              className={`fixed bottom-24 sm:bottom-8 z-30 w-14 h-14 rounded-2xl bg-accent hover:bg-accent-hover text-accent-fg flex items-center justify-center shadow-xl border border-accent-edge select-none touch-manipulation cursor-pointer disabled:opacity-80 transition-colors duration-150 ease-out ${
                 isRTL(prefs.language)
                   ? 'left-5 sm:left-8 right-auto'
                   : 'right-5 sm:right-8 left-auto'
@@ -468,10 +602,10 @@ export default function App() {
               <AnimatePresence mode="wait" initial={false}>
                 <motion.div
                   key={fabConfig.iconKey}
-                  initial={{ opacity: 0, rotate: -25, scale: 0.85 }}
-                  animate={{ opacity: 1, rotate: 0, scale: 1 }}
-                  exit={{ opacity: 0, rotate: 25, scale: 0.85 }}
-                  transition={{ duration: 0.14 }}
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  transition={FAST_FADE}
                   className="flex items-center justify-center"
                 >
                   {fabConfig.icon}
@@ -503,7 +637,9 @@ export default function App() {
           onUpdatePrefs={handleUpdatePrefs}
         />
 
-      </div>
-    </I18nProvider>
+        </div>
+        </UiPrefsProvider>
+      </I18nProvider>
+    </MotionConfig>
   );
 }

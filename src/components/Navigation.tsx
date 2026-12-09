@@ -12,8 +12,8 @@ import {
   Check,
   Dices,
   HeartHandshake,
-  Briefcase,
-  GraduationCap,
+  Layers,
+  ChevronRight,
 } from 'lucide-react';
 import { soundEngine } from '../utils/audioSynth';
 import {
@@ -21,10 +21,10 @@ import {
   NavSection,
   DEFAULT_NAV_ORDER,
   EnergyLevel,
-  SensoryState,
   ENERGY_LEVELS,
 } from '../types';
 import { useI18n } from '../utils/i18n';
+import { FADE_TRANSITION, FAST_FADE } from '../utils/motion';
 
 export type { ActiveSection };
 
@@ -35,7 +35,6 @@ interface NavigationProps {
   isFocusRunning?: boolean;
   navOrder?: NavSection[];
   currentEnergy?: EnergyLevel;
-  sensoryState?: SensoryState;
   onOpenStatus?: () => void;
   onOpenParalysisBuster?: () => void;
   onOpenGrounding?: () => void;
@@ -46,8 +45,7 @@ const SECTION_ICONS: Record<NavSection, React.ReactNode> = {
   journal: <BookOpenText className="w-5 h-5" />,
   habits: <Sprout className="w-5 h-5" />,
   focus: <Timer className="w-5 h-5" />,
-  work: <Briefcase className="w-5 h-5" />,
-  study: <GraduationCap className="w-5 h-5" />,
+  spaces: <Layers className="w-5 h-5" />,
   braindump: <Brain className="w-5 h-5" />,
 };
 
@@ -58,7 +56,6 @@ export const Navigation: React.FC<NavigationProps> = ({
   isFocusRunning = false,
   navOrder = DEFAULT_NAV_ORDER,
   currentEnergy = 'medium',
-  sensoryState = 'balanced',
   onOpenStatus,
   onOpenParalysisBuster,
   onOpenGrounding,
@@ -141,15 +138,26 @@ export const Navigation: React.FC<NavigationProps> = ({
     setIsMoreOpen((prev) => !prev);
   };
 
-  // Close More menu on Escape or viewport resize
+  // Close More menu on Escape or viewport resize, and prevent background scroll on mobile full-screen view
   useEffect(() => {
     if (!isMoreOpen) return;
+
+    const syncMobileBodyLock = () => {
+      if (window.innerWidth < 768) {
+        document.body.style.overflow = 'hidden';
+      } else {
+        document.body.style.overflow = '';
+      }
+    };
+    syncMobileBodyLock();
+
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setIsMoreOpen(false);
       }
     };
     const handleResize = () => {
+      syncMobileBodyLock();
       if (window.innerWidth >= 768 && desktopMenuPos) {
         updateDesktopMenuAnchor();
       } else if (window.innerWidth < 768 && desktopMenuPos) {
@@ -159,6 +167,7 @@ export const Navigation: React.FC<NavigationProps> = ({
     window.addEventListener('keydown', handleKeyDown);
     window.addEventListener('resize', handleResize);
     return () => {
+      document.body.style.overflow = '';
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('resize', handleResize);
     };
@@ -217,7 +226,7 @@ export const Navigation: React.FC<NavigationProps> = ({
       <aside
         id="desktop-navigation-rail"
         aria-label="Desktop Navigation Rail"
-        className="hidden md:flex flex-col items-center justify-between sticky top-0 h-screen w-20 lg:w-24 shrink-0 py-6 px-2 border-r rtl:border-r-0 rtl:border-l border-[#D8E8D0] dark:border-[#22301F] bg-[#EDF6E8]/40 dark:bg-[#162014]/40 backdrop-blur-xs select-none z-20 transition-colors"
+        className="hidden md:flex flex-col items-center justify-between sticky top-0 h-screen w-20 lg:w-24 shrink-0 py-6 px-2 border-r rtl:border-r-0 rtl:border-l border-line dark:border-surface-hover bg-surface-muted/40 dark:bg-surface/40 backdrop-blur-xs select-none z-20 transition-colors"
       >
         <div className="flex flex-col items-center gap-4 w-full">
           {primarySections.map((sec) => {
@@ -228,37 +237,35 @@ export const Navigation: React.FC<NavigationProps> = ({
                 key={`rail-${sec.id}`}
                 type="button"
                 onClick={() => handleSelect(sec.id)}
-                className="group relative flex flex-col items-center justify-center w-full py-2 px-1 rounded-2xl transition-all duration-200 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#80D141] cursor-pointer"
+                className="group relative flex flex-col items-center justify-center w-full py-2 px-1 rounded-2xl transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent cursor-pointer"
               >
-                <div className="relative w-14 lg:w-16 h-8 flex items-center justify-center rounded-full transition-all">
-                  {isActive && (
-                    <motion.div
-                      layoutId="m3-rail-active-pill"
-                      className="absolute inset-0 rounded-full bg-[#80D141] shadow-xs"
-                      transition={{ type: 'spring', stiffness: 450, damping: 32 }}
-                    />
-                  )}
-
+                <div
+                  className={`relative w-14 lg:w-16 h-8 flex items-center justify-center rounded-full transition-colors duration-150 ease-out ${
+                    isActive
+                      ? 'bg-accent shadow-xs'
+                      : 'group-hover:bg-line/60 dark:group-hover:bg-surface-hover/70'
+                  }`}
+                >
                   <div
-                    className={`relative z-10 transition-transform duration-200 group-hover:scale-110 ${
+                    className={`relative z-10 transition-colors duration-150 ease-out ${
                       isActive
-                        ? 'text-[#0F2600] font-bold'
-                        : 'text-[#485B44] dark:text-[#9EB598] group-hover:text-[#151E14] dark:group-hover:text-[#E8F2E4]'
+                        ? 'text-accent-fg font-bold'
+                        : 'text-ink-muted dark:text-ink-muted group-hover:text-ink dark:group-hover:text-ink'
                     }`}
                   >
                     {sec.icon}
                   </div>
 
                   {sec.isPulsing && (
-                    <span className="absolute -top-0.5 -right-0.5 z-20 w-2.5 h-2.5 rounded-full bg-[#80D141] animate-ping" />
+                    <span className="absolute -top-0.5 -right-0.5 z-20 w-2.5 h-2.5 rounded-full bg-accent ring-2 ring-surface-muted dark:ring-surface" />
                   )}
                 </div>
 
                 <span
-                  className={`mt-1 text-[11px] font-bold tracking-tight transition-colors text-center whitespace-nowrap ${
+                  className={`mt-1 text-[11px] font-bold tracking-tight transition-colors duration-150 ease-out text-center whitespace-nowrap ${
                     isActive
-                      ? 'text-[#151E14] dark:text-[#E8F2E4]'
-                      : 'text-[#485B44] dark:text-[#9EB598] group-hover:text-[#151E14] dark:group-hover:text-[#E8F2E4]'
+                      ? 'text-ink dark:text-ink'
+                      : 'text-ink-muted dark:text-ink-muted group-hover:text-ink dark:group-hover:text-ink'
                   }`}
                 >
                   {sec.label}
@@ -275,39 +282,37 @@ export const Navigation: React.FC<NavigationProps> = ({
             aria-expanded={isMoreOpen}
             aria-haspopup="menu"
             onClick={() => handleToggleMore(true)}
-            className="group relative flex flex-col items-center justify-center w-full py-2 px-1 rounded-2xl transition-all duration-200 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#80D141] cursor-pointer"
+            className="group relative flex flex-col items-center justify-center w-full py-2 px-1 rounded-2xl transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent cursor-pointer"
           >
-            <div className="relative w-14 lg:w-16 h-8 flex items-center justify-center rounded-full transition-all">
-              {isMoreActive && (
-                <motion.div
-                  layoutId="m3-rail-active-pill"
-                  className="absolute inset-0 rounded-full bg-[#80D141] shadow-xs"
-                  transition={{ type: 'spring', stiffness: 450, damping: 32 }}
-                />
-              )}
-
+            <div
+              className={`relative w-14 lg:w-16 h-8 flex items-center justify-center rounded-full transition-colors duration-150 ease-out ${
+                isMoreActive
+                  ? 'bg-accent shadow-xs'
+                  : 'group-hover:bg-line/60 dark:group-hover:bg-surface-hover/70'
+              }`}
+            >
               <div
-                className={`relative z-10 transition-transform duration-200 group-hover:scale-110 ${
+                className={`relative z-10 transition-colors duration-150 ease-out ${
                   isMoreActive
-                    ? 'text-[#0F2600] font-bold'
+                    ? 'text-accent-fg font-bold'
                     : isMoreOpen
-                    ? 'text-[#151E14] dark:text-[#E8F2E4]'
-                    : 'text-[#485B44] dark:text-[#9EB598] group-hover:text-[#151E14] dark:group-hover:text-[#E8F2E4]'
+                    ? 'text-ink dark:text-ink'
+                    : 'text-ink-muted dark:text-ink-muted group-hover:text-ink dark:group-hover:text-ink'
                 }`}
               >
                 <MoreHorizontal className="w-5 h-5" />
               </div>
 
               {isAnyOverflowPulsing && (
-                <span className="absolute -top-0.5 -right-0.5 z-20 w-2.5 h-2.5 rounded-full bg-[#80D141] animate-ping" />
+                <span className="absolute -top-0.5 -right-0.5 z-20 w-2.5 h-2.5 rounded-full bg-accent ring-2 ring-surface-muted dark:ring-surface" />
               )}
             </div>
 
             <span
-              className={`mt-1 text-[11px] font-bold tracking-tight transition-colors text-center whitespace-nowrap ${
+              className={`mt-1 text-[11px] font-bold tracking-tight transition-colors duration-150 ease-out text-center whitespace-nowrap ${
                 isMoreActive || isMoreOpen
-                  ? 'text-[#151E14] dark:text-[#E8F2E4]'
-                  : 'text-[#485B44] dark:text-[#9EB598] group-hover:text-[#151E14] dark:group-hover:text-[#E8F2E4]'
+                  ? 'text-ink dark:text-ink'
+                  : 'text-ink-muted dark:text-ink-muted group-hover:text-ink dark:group-hover:text-ink'
               }`}
             >
               {t('nav.more', 'More')}
@@ -319,51 +324,52 @@ export const Navigation: React.FC<NavigationProps> = ({
       {/* =========================================================================
           2. Mobile Bottom Navigation Bar (below md)
          ========================================================================= */}
-      <div id="mobile-navigation-wrapper" className="md:hidden fixed bottom-0 inset-x-0 z-20 w-full">
+      <div
+        id="mobile-navigation-wrapper"
+        className={`md:hidden fixed bottom-0 inset-x-0 w-full ${isMoreOpen ? 'z-[45]' : 'z-20'}`}
+      >
         <nav
           id="m3-mobile-navigation-bar"
           aria-label="Mobile Navigation"
-          className="pointer-events-auto w-full bg-[#EDF6E8]/98 dark:bg-[#162014]/98 backdrop-blur-xl border-t border-[#D8E8D0] dark:border-[#22301F] shadow-[0_-4px_24px_rgba(0,0,0,0.07)] px-2 pt-1.5 pb-[max(env(safe-area-inset-bottom),0.5rem)] flex items-center justify-around gap-1"
+          className="pointer-events-auto w-full bg-surface-muted/98 dark:bg-surface/98 backdrop-blur-xl border-t border-line dark:border-surface-hover shadow-[0_-4px_24px_rgba(0,0,0,0.07)] px-2 pt-1.5 pb-[max(env(safe-area-inset-bottom),0.5rem)] flex items-center justify-around gap-1"
         >
           {primarySections.map((sec) => {
-            const isActive = activeSection === sec.id;
+            const isActive = !isMoreOpen && activeSection === sec.id;
             return (
               <button
                 id={`mobile-nav-tab-${sec.id}`}
                 key={`mobile-${sec.id}`}
                 type="button"
                 onClick={() => handleSelect(sec.id)}
-                className="group relative flex flex-col items-center justify-center flex-1 py-1 px-1 rounded-2xl transition-all duration-200 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#80D141] cursor-pointer"
+                className="group relative flex flex-col items-center justify-center flex-1 py-1 px-1 rounded-2xl transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent cursor-pointer"
               >
-                <div className="relative w-14 h-8 flex items-center justify-center rounded-full transition-all">
-                  {isActive && (
-                    <motion.div
-                      layoutId="m3-mobile-active-pill"
-                      className="absolute inset-0 rounded-full bg-[#80D141] shadow-xs"
-                      transition={{ type: 'spring', stiffness: 450, damping: 32 }}
-                    />
-                  )}
-
+                <div
+                  className={`relative w-14 h-8 flex items-center justify-center rounded-full transition-colors duration-150 ease-out ${
+                    isActive
+                      ? 'bg-accent shadow-xs'
+                      : 'group-hover:bg-line/60 dark:group-hover:bg-surface-hover/70'
+                  }`}
+                >
                   <div
-                    className={`relative z-10 transition-transform duration-200 group-hover:scale-110 ${
+                    className={`relative z-10 transition-colors duration-150 ease-out ${
                       isActive
-                        ? 'text-[#0F2600] font-bold'
-                        : 'text-[#485B44] dark:text-[#9EB598] group-hover:text-[#151E14] dark:group-hover:text-[#E8F2E4]'
+                        ? 'text-accent-fg font-bold'
+                        : 'text-ink-muted dark:text-ink-muted group-hover:text-ink dark:group-hover:text-ink'
                     }`}
                   >
                     {sec.icon}
                   </div>
 
                   {sec.isPulsing && (
-                    <span className="absolute -top-0.5 -right-0.5 z-20 w-2.5 h-2.5 rounded-full bg-[#80D141] animate-ping" />
+                    <span className="absolute -top-0.5 -right-0.5 z-20 w-2.5 h-2.5 rounded-full bg-accent ring-2 ring-surface-muted dark:ring-surface" />
                   )}
                 </div>
 
                 <span
-                  className={`mt-1 text-[11px] font-bold tracking-tight transition-colors truncate max-w-[80px] text-center ${
+                  className={`mt-1 text-[11px] font-bold tracking-tight transition-colors duration-150 ease-out truncate max-w-[80px] text-center ${
                     isActive
-                      ? 'text-[#151E14] dark:text-[#E8F2E4]'
-                      : 'text-[#485B44] dark:text-[#9EB598] group-hover:text-[#151E14] dark:group-hover:text-[#E8F2E4]'
+                      ? 'text-ink dark:text-ink'
+                      : 'text-ink-muted dark:text-ink-muted group-hover:text-ink dark:group-hover:text-ink'
                   }`}
                 >
                   {sec.label}
@@ -379,39 +385,35 @@ export const Navigation: React.FC<NavigationProps> = ({
             aria-expanded={isMoreOpen}
             aria-haspopup="menu"
             onClick={() => handleToggleMore(false)}
-            className="group relative flex flex-col items-center justify-center flex-1 py-1 px-1 rounded-2xl transition-all duration-200 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#80D141] cursor-pointer"
+            className="group relative flex flex-col items-center justify-center flex-1 py-1 px-1 rounded-2xl transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent cursor-pointer"
           >
-            <div className="relative w-14 h-8 flex items-center justify-center rounded-full transition-all">
-              {isMoreActive && (
-                <motion.div
-                  layoutId="m3-mobile-active-pill"
-                  className="absolute inset-0 rounded-full bg-[#80D141] shadow-xs"
-                  transition={{ type: 'spring', stiffness: 450, damping: 32 }}
-                />
-              )}
-
+            <div
+              className={`relative w-14 h-8 flex items-center justify-center rounded-full transition-colors duration-150 ease-out ${
+                isMoreActive || isMoreOpen
+                  ? 'bg-accent shadow-xs'
+                  : 'group-hover:bg-line/60 dark:group-hover:bg-surface-hover/70'
+              }`}
+            >
               <div
-                className={`relative z-10 transition-transform duration-200 group-hover:scale-110 ${
-                  isMoreActive
-                    ? 'text-[#0F2600] font-bold'
-                    : isMoreOpen
-                    ? 'text-[#151E14] dark:text-[#E8F2E4]'
-                    : 'text-[#485B44] dark:text-[#9EB598] group-hover:text-[#151E14] dark:group-hover:text-[#E8F2E4]'
+                className={`relative z-10 transition-colors duration-150 ease-out ${
+                  isMoreActive || isMoreOpen
+                    ? 'text-accent-fg font-bold'
+                    : 'text-ink-muted dark:text-ink-muted group-hover:text-ink dark:group-hover:text-ink'
                 }`}
               >
                 <MoreHorizontal className="w-5 h-5" />
               </div>
 
               {isAnyOverflowPulsing && (
-                <span className="absolute -top-0.5 -right-0.5 z-20 w-2.5 h-2.5 rounded-full bg-[#80D141] animate-ping" />
+                <span className="absolute -top-0.5 -right-0.5 z-20 w-2.5 h-2.5 rounded-full bg-accent ring-2 ring-surface-muted dark:ring-surface" />
               )}
             </div>
 
             <span
-              className={`mt-1 text-[11px] font-bold tracking-tight transition-colors truncate max-w-[80px] text-center ${
+              className={`mt-1 text-[11px] font-bold tracking-tight transition-colors duration-150 ease-out truncate max-w-[80px] text-center ${
                 isMoreActive || isMoreOpen
-                  ? 'text-[#151E14] dark:text-[#E8F2E4]'
-                  : 'text-[#485B44] dark:text-[#9EB598] group-hover:text-[#151E14] dark:group-hover:text-[#E8F2E4]'
+                  ? 'text-ink dark:text-ink'
+                  : 'text-ink-muted dark:text-ink-muted group-hover:text-ink dark:group-hover:text-ink'
               }`}
             >
               {t('nav.more', 'More')}
@@ -421,7 +423,7 @@ export const Navigation: React.FC<NavigationProps> = ({
       </div>
 
       {/* =========================================================================
-          3. "More" Menu Overlay (Desktop Flyout Popover / Mobile Bottom Sheet)
+          3. "More" Menu Overlay (Desktop Flyout Popover / Mobile Full-Screen Menu)
          ========================================================================= */}
       {typeof document !== 'undefined' &&
         createPortal(
@@ -429,16 +431,16 @@ export const Navigation: React.FC<NavigationProps> = ({
             {isMoreOpen && (
               <div
                 dir={isRtl ? 'rtl' : 'ltr'}
-                className="fixed inset-0 z-50 text-start"
+                className="fixed inset-0 z-40 md:z-50 pointer-events-none text-start"
               >
-                {/* Backdrop */}
+                {/* Desktop Backdrop */}
                 <motion.div
                   initial={{ opacity: 0 }}
                   animate={{ opacity: 1 }}
                   exit={{ opacity: 0 }}
-                  transition={{ duration: 0.16 }}
+                  transition={FAST_FADE}
                   onClick={() => setIsMoreOpen(false)}
-                  className="fixed inset-0 bg-black/35 md:bg-black/10 backdrop-blur-[2px] md:backdrop-blur-none"
+                  className="pointer-events-auto hidden md:block fixed inset-0 bg-black/10"
                 />
 
                 {/* Desktop Popover Anchored Next to Rail "More" Tab */}
@@ -447,19 +449,19 @@ export const Navigation: React.FC<NavigationProps> = ({
                     id="desktop-more-menu"
                     role="menu"
                     aria-label={t('nav.moreTitle', 'More')}
-                    initial={{ opacity: 0, scale: 0.96, x: isRtl ? 8 : -8 }}
-                    animate={{ opacity: 1, scale: 1, x: 0 }}
-                    exit={{ opacity: 0, scale: 0.96, x: isRtl ? 8 : -8 }}
-                    transition={{ duration: 0.15, ease: [0.16, 1, 0.3, 1] }}
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={FAST_FADE}
                     style={{
                       top: desktopMenuPos.top,
                       left: desktopMenuPos.left,
                       right: desktopMenuPos.right,
                     }}
-                    className="hidden md:block fixed w-80 max-h-[calc(100vh-32px)] overflow-y-auto rounded-2xl bg-white dark:bg-[#192417] border border-[#DCEAD4] dark:border-[#2A3E26] shadow-xl p-2 z-50"
+                    className="pointer-events-auto hidden md:block fixed w-80 max-h-[calc(100vh-32px)] overflow-y-auto rounded-2xl bg-white dark:bg-surface border border-line dark:border-line-strong shadow-xl p-2 z-50"
                   >
                     {/* Section Navigation Group */}
-                    <div className="px-3 py-1.5 text-[11px] font-bold text-[#5A7055] dark:text-[#8DA787]">
+                    <div className="px-3 py-1.5 text-[11px] font-bold text-ink-soft dark:text-ink-soft">
                       {t('more.sectionNav', 'Navigation')}
                     </div>
 
@@ -473,36 +475,36 @@ export const Navigation: React.FC<NavigationProps> = ({
                             type="button"
                             role="menuitem"
                             onClick={() => handleSelect(item.id)}
-                            className={`w-full min-h-[46px] px-3 py-2 rounded-xl flex items-center gap-3 text-start transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#80D141] ${
+                            className={`w-full min-h-[46px] px-3 py-2 rounded-xl flex items-center gap-3 text-start transition-colors duration-150 ease-out cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                               isSelected
-                                ? 'bg-[#E8F8D8] dark:bg-[#1E3800] text-[#151E14] dark:text-[#E8F2E4]'
-                                : 'hover:bg-[#F3F8EF] dark:hover:bg-[#22301F] text-[#151E14] dark:text-[#E8F2E4]'
+                                ? 'bg-accent-tint dark:bg-accent-tint text-ink dark:text-ink'
+                                : 'hover:bg-surface-sunk dark:hover:bg-surface-hover text-ink dark:text-ink'
                             }`}
                           >
                             <div
                               className={`relative w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
                                 isSelected
-                                  ? 'bg-[#80D141] text-[#0F2600]'
-                                  : 'bg-[#EDF6E8] dark:bg-[#22301F] text-[#3B4E37] dark:text-[#9EB598]'
+                                  ? 'bg-accent text-accent-fg'
+                                  : 'bg-surface-muted dark:bg-surface-hover text-ink-muted dark:text-ink-muted'
                               }`}
                             >
                               {item.icon}
                               {item.isPulsing && (
-                                <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-[#80D141] animate-ping" />
+                                <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-accent ring-2 ring-white dark:ring-surface" />
                               )}
                             </div>
                             <div className="flex-1 min-w-0">
                               <div className="text-sm font-bold truncate">{item.label}</div>
                             </div>
-                            {isSelected && <Check className="w-4 h-4 text-[#3B7E10] dark:text-[#80D141] shrink-0" />}
+                            {isSelected && <Check className="w-4 h-4 text-accent-text dark:text-accent shrink-0" />}
                           </button>
                         );
                       })}
                     </div>
 
                     {/* Check-in & Quick Support Tools Group */}
-                    <div className="mt-2 pt-2 border-t border-[#DCEAD4] dark:border-[#273722]">
-                      <div className="px-3 py-1 text-[11px] font-bold text-[#5A7055] dark:text-[#8DA787]">
+                    <div className="mt-2 pt-2 border-t border-line dark:border-line">
+                      <div className="px-3 py-1 text-[11px] font-bold text-ink-soft dark:text-ink-soft">
                         {t('more.sectionTools', 'Check-in & Tools')}
                       </div>
 
@@ -514,9 +516,9 @@ export const Navigation: React.FC<NavigationProps> = ({
                             type="button"
                             role="menuitem"
                             onClick={tool.onClick}
-                            className="w-full min-h-[46px] px-3 py-2 rounded-xl flex items-center gap-3 text-start transition-colors hover:bg-[#F3F8EF] dark:hover:bg-[#22301F] text-[#151E14] dark:text-[#E8F2E4] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#80D141]"
+                            className="w-full min-h-[46px] px-3 py-2 rounded-xl flex items-center gap-3 text-start transition-colors duration-150 ease-out hover:bg-surface-sunk dark:hover:bg-surface-hover text-ink dark:text-ink cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                           >
-                            <div className="w-9 h-9 rounded-xl bg-[#EDF6E8] dark:bg-[#22301F] text-[#3B4E37] dark:text-[#9EB598] flex items-center justify-center shrink-0">
+                            <div className="w-9 h-9 rounded-xl bg-surface-muted dark:bg-surface-hover text-ink-muted dark:text-ink-muted flex items-center justify-center shrink-0">
                               {tool.icon}
                             </div>
                             <div className="flex-1 min-w-0">
@@ -529,88 +531,99 @@ export const Navigation: React.FC<NavigationProps> = ({
                   </motion.div>
                 )}
 
-                {/* Mobile Bottom Sheet Drawer */}
+                {/* Mobile Full-Screen More View (keeps bottom navigation bar visible) */}
                 <motion.div
                   id="mobile-more-sheet"
-                  role="menu"
+                  role="region"
                   aria-label={t('nav.moreTitle', 'More')}
-                  initial={{ y: '100%' }}
-                  animate={{ y: 0 }}
-                  exit={{ y: '100%' }}
-                  transition={{ type: 'spring', damping: 30, stiffness: 320 }}
-                  className="md:hidden fixed inset-x-0 bottom-0 z-50 max-h-[85vh] overflow-y-auto rounded-t-3xl bg-[#F8FAF5] dark:bg-[#182316] border-t border-[#DCEAD4] dark:border-[#2A3E26] shadow-2xl px-4 pt-2.5 pb-[max(env(safe-area-inset-bottom),1.25rem)] space-y-4"
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  transition={FADE_TRANSITION}
+                  className="pointer-events-auto md:hidden fixed inset-0 z-40 flex flex-col bg-canvas dark:bg-canvas text-ink dark:text-ink overscroll-contain"
                 >
-                  {/* Drag Handle */}
-                  <div className="w-10 h-1.5 rounded-full bg-[#CBDAC4] dark:bg-[#32462E] mx-auto" />
+                  {/* Scrollable View Content matching other views */}
+                  <div
+                    role="menu"
+                    aria-label={t('nav.moreTitle', 'More')}
+                    className="flex-1 overflow-y-auto px-4 pt-[max(env(safe-area-inset-top),1.25rem)] pb-[calc(5.75rem+env(safe-area-inset-bottom))]"
+                  >
+                    <div className="w-full max-w-5xl mx-auto space-y-6">
+                      {/* Navigation Group */}
+                      <div className="space-y-2.5">
+                        <div className="px-1 text-xs font-bold text-ink-soft dark:text-ink-soft">
+                          {t('more.sectionNav', 'Navigation')}
+                        </div>
 
-                  {/* Navigation Group */}
-                  <div className="space-y-2">
-                    <div className="px-1 text-xs font-bold text-[#5A7055] dark:text-[#8DA787]">
-                      {t('more.sectionNav', 'Navigation')}
-                    </div>
+                        <div className="space-y-2">
+                          {moreNavItems.map((item) => {
+                            const isSelected = activeSection === item.id;
+                            return (
+                              <button
+                                key={`mobile-more-${item.id}`}
+                                id={`mobile-more-item-${item.id}`}
+                                type="button"
+                                role="menuitem"
+                                onClick={() => handleSelect(item.id)}
+                                className={`w-full min-h-[58px] px-4 py-3 rounded-2xl border flex items-center gap-3.5 text-start transition-colors duration-150 ease-out active:scale-[0.99] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+                                  isSelected
+                                    ? 'bg-accent-tint dark:bg-accent-tint border-accent text-ink dark:text-ink'
+                                    : 'bg-white dark:bg-surface border-line dark:border-line text-ink dark:text-ink hover:bg-surface-sunk dark:hover:bg-surface-hover'
+                                }`}
+                              >
+                                <div
+                                  className={`relative w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+                                    isSelected
+                                      ? 'bg-accent text-accent-fg'
+                                      : 'bg-surface-muted dark:bg-surface-hover text-ink-muted dark:text-ink-muted'
+                                  }`}
+                                >
+                                  {item.icon}
+                                  {item.isPulsing && (
+                                    <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-accent ring-2 ring-white dark:ring-surface" />
+                                  )}
+                                </div>
+                                <div className="flex-1 min-w-0">
+                                  <div className="text-[15px] font-bold truncate">{item.label}</div>
+                                </div>
+                                {isSelected ? (
+                                  <Check className="w-4 h-4 text-accent-text dark:text-accent shrink-0" />
+                                ) : (
+                                  <ChevronRight className="w-4 h-4 text-ink-soft dark:text-ink-soft shrink-0 rtl:rotate-180" />
+                                )}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
 
-                    <div className="space-y-2">
-                      {moreNavItems.map((item) => {
-                        const isSelected = activeSection === item.id;
-                        return (
-                          <button
-                            key={`mobile-more-${item.id}`}
-                            id={`mobile-more-item-${item.id}`}
-                            type="button"
-                            role="menuitem"
-                            onClick={() => handleSelect(item.id)}
-                            className={`w-full min-h-[52px] px-3.5 py-2.5 rounded-2xl border flex items-center gap-3.5 text-start transition-all active:scale-[0.99] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#80D141] ${
-                              isSelected
-                                ? 'bg-[#E8F8D8] dark:bg-[#1E3800] border-[#80D141] text-[#151E14] dark:text-[#E8F2E4]'
-                                : 'bg-white dark:bg-[#1E2B1A] border-[#DCEAD4] dark:border-[#273722] text-[#151E14] dark:text-[#E8F2E4]'
-                            }`}
-                          >
-                            <div
-                              className={`relative w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
-                                isSelected
-                                  ? 'bg-[#80D141] text-[#0F2600]'
-                                  : 'bg-[#EDF6E8] dark:bg-[#243421] text-[#3B4E37] dark:text-[#9EB598]'
-                              }`}
+                      {/* Check-in & Support Tools Group */}
+                      <div className="space-y-2.5 pt-4 border-t border-line dark:border-line">
+                        <div className="px-1 text-xs font-bold text-ink-soft dark:text-ink-soft">
+                          {t('more.sectionTools', 'Check-in & Tools')}
+                        </div>
+
+                        <div className="space-y-2">
+                          {moreToolItems.map((tool) => (
+                            <button
+                              key={`mobile-tool-${tool.id}`}
+                              id={`mobile-more-item-${tool.id}`}
+                              type="button"
+                              role="menuitem"
+                              onClick={tool.onClick}
+                              className="w-full min-h-[58px] px-4 py-3 rounded-2xl border bg-white dark:bg-surface border-line dark:border-line text-ink dark:text-ink hover:bg-surface-sunk dark:hover:bg-surface-hover flex items-center gap-3.5 text-start transition-colors duration-150 ease-out active:scale-[0.99] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                             >
-                              {item.icon}
-                              {item.isPulsing && (
-                                <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-[#80D141] animate-ping" />
-                              )}
-                            </div>
-                            <div className="flex-1 min-w-0">
-                              <div className="text-sm font-bold truncate">{item.label}</div>
-                            </div>
-                            {isSelected && <Check className="w-4 h-4 text-[#3B7E10] dark:text-[#80D141] shrink-0" />}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  {/* Check-in & Support Tools Group */}
-                  <div className="space-y-2 pt-3 border-t border-[#DCEAD4] dark:border-[#273722]">
-                    <div className="px-1 text-xs font-bold text-[#5A7055] dark:text-[#8DA787]">
-                      {t('more.sectionTools', 'Check-in & Tools')}
-                    </div>
-
-                    <div className="space-y-2">
-                      {moreToolItems.map((tool) => (
-                        <button
-                          key={`mobile-tool-${tool.id}`}
-                          id={`mobile-more-item-${tool.id}`}
-                          type="button"
-                          role="menuitem"
-                          onClick={tool.onClick}
-                          className="w-full min-h-[52px] px-3.5 py-2.5 rounded-2xl border bg-white dark:bg-[#1E2B1A] border-[#DCEAD4] dark:border-[#273722] text-[#151E14] dark:text-[#E8F2E4] flex items-center gap-3.5 text-start transition-all active:scale-[0.99] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#80D141]"
-                        >
-                          <div className="w-10 h-10 rounded-xl bg-[#EDF6E8] dark:bg-[#243421] text-[#3B4E37] dark:text-[#9EB598] flex items-center justify-center shrink-0">
-                            {tool.icon}
-                          </div>
-                          <div className="flex-1 min-w-0">
-                            <div className="text-sm font-bold truncate">{tool.label}</div>
-                          </div>
-                        </button>
-                      ))}
+                              <div className="w-10 h-10 rounded-xl bg-surface-muted dark:bg-surface-hover text-ink-muted dark:text-ink-muted flex items-center justify-center shrink-0">
+                                {tool.icon}
+                              </div>
+                              <div className="flex-1 min-w-0">
+                                <div className="text-[15px] font-bold truncate">{tool.label}</div>
+                              </div>
+                              <ChevronRight className="w-4 h-4 text-ink-soft dark:text-ink-soft shrink-0 rtl:rotate-180" />
+                            </button>
+                          ))}
+                        </div>
+                      </div>
                     </div>
                   </div>
                 </motion.div>

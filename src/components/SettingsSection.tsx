@@ -9,7 +9,6 @@ import {
   Sun,
   Volume2,
   VolumeX,
-  Tag,
   Plus,
   RotateCcw,
   Check,
@@ -32,7 +31,7 @@ import {
   EyeOff,
   ExternalLink,
   AlertCircle,
-  Loader2,
+  Hourglass,
   ShieldCheck,
   Globe,
   Save,
@@ -45,10 +44,13 @@ import {
   Server,
   Cpu,
   ChevronRight,
+  ChevronDown,
   Smartphone,
   Database,
-  Briefcase,
-  GraduationCap,
+  Layers,
+  Feather,
+  Ban,
+  Palette,
 } from 'lucide-react';
 import {
   UserPreferences,
@@ -61,17 +63,33 @@ import {
   DEFAULT_OPENROUTER_MODEL,
   DEFAULT_CUSTOM_OPENAI_BASE_URL,
   DEFAULT_CUSTOM_OPENAI_MODEL,
-  OPENROUTER_MODEL_PRESETS,
   isLocalEndpoint,
+  isSafeAiEndpointUrl,
   FocusTimerPreset,
   DEFAULT_FOCUS_PRESETS,
+  SensoryTier,
 } from '../types';
-import { storage, DEFAULT_JOURNAL_CATEGORIES } from '../utils/storage';
+import { storage } from '../utils/storage';
 import { soundEngine } from '../utils/audioSynth';
 import { LerniMascot } from './Mascot/LerniMascot';
-import { useI18n, getCategoryLabel, toPersianDigits, getLocalizedFocusPreset } from '../utils/i18n';
+import {
+  useI18n,
+  SUPPORTED_LOCALES,
+  getLocaleMeta,
+  localizeDigits,
+  translate,
+  type TranslationKey,
+  getLocalizedFocusPreset,
+} from '../utils/i18n';
 import { testAiConnection, testAiPrompt } from '../utils/aiScheduler';
 import { usePwaInstall } from '../utils/usePwaInstall';
+import { FAST_FADE, FADE_TRANSITION, usePrefersReducedMotion } from '../utils/motion';
+import {
+  ACCENT_COLOR_PRESETS,
+  DEFAULT_ACCENT_COLOR,
+  sanitizeHexColor,
+  getAccentContrastText,
+} from '../utils/themeColors';
 
 interface SettingsSectionProps {
   prefs: UserPreferences;
@@ -80,15 +98,163 @@ interface SettingsSectionProps {
   onBack: () => void;
 }
 
-type SettingsCategoryId = 'general' | 'ai' | 'workflow' | 'categories' | 'audio' | 'data';
+type SettingsCategoryId = 'general' | 'ai' | 'workflow' | 'audio' | 'data';
+type AiSetupMode = 'basic' | 'advanced';
+type BasicAiProviderId =
+  | 'openrouter'
+  | 'google'
+  | 'requesty'
+  | 'kilo'
+  | 'electronhub'
+  | 'waterfall'
+  | 'gizmo'
+  | 'iranrouter';
+
+interface BasicAiPreset {
+  id: BasicAiProviderId;
+  aiProvider: AiProvider;
+  nameKey: string;
+  defaultName: string;
+  hintKey: string;
+  defaultHint: string;
+  baseUrl?: string;
+  defaultModel: string;
+  keyPlaceholder: string;
+  keyUrl: string;
+  keySourceName: string;
+  persianOnly?: boolean;
+}
+
+const BASIC_AI_PRESETS: BasicAiPreset[] = [
+  {
+    id: 'openrouter',
+    aiProvider: 'openrouter',
+    nameKey: 'settings.providerOpenRouter',
+    defaultName: 'OpenRouter',
+    hintKey: 'settings.basicOpenRouterHint',
+    defaultHint: 'Free models available',
+    defaultModel: DEFAULT_OPENROUTER_MODEL,
+    keyPlaceholder: 'sk-or-v1-...',
+    keyUrl: 'https://openrouter.ai/keys',
+    keySourceName: 'OpenRouter.ai',
+  },
+  {
+    id: 'google',
+    aiProvider: 'custom',
+    nameKey: 'settings.basicGoogle',
+    defaultName: 'Google',
+    hintKey: 'settings.basicGoogleHint',
+    defaultHint: 'Gemini 2.5 Flash · free tier',
+    baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
+    defaultModel: 'gemini-2.5-flash',
+    keyPlaceholder: 'AIza...',
+    keyUrl: 'https://aistudio.google.com/apikey',
+    keySourceName: 'Google AI Studio',
+  },
+  {
+    id: 'requesty',
+    aiProvider: 'custom',
+    nameKey: 'settings.basicRequesty',
+    defaultName: 'Requesty',
+    hintKey: 'settings.basicRequestyHint',
+    defaultHint: 'Unified AI router',
+    baseUrl: 'https://router.requesty.ai/v1',
+    defaultModel: 'nemotron-3.5-lightning-30b-a3b',
+    keyPlaceholder: 'sk-...',
+    keyUrl: 'https://app.requesty.ai',
+    keySourceName: 'Requesty',
+  },
+  {
+    id: 'kilo',
+    aiProvider: 'custom',
+    nameKey: 'settings.basicKilo',
+    defaultName: 'Kilo Gateway',
+    hintKey: 'settings.basicKiloHint',
+    defaultHint: 'Free Nemotron gateway',
+    baseUrl: 'https://ai-gateway.kilo.ai/api/v1',
+    defaultModel: 'nvidia/nemotron-3.5-lightning:free',
+    keyPlaceholder: 'Paste Kilo Gateway API key...',
+    keyUrl: 'https://app.kilo.ai',
+    keySourceName: 'Kilo.ai',
+  },
+  {
+    id: 'electronhub',
+    aiProvider: 'custom',
+    nameKey: 'settings.basicElectronhub',
+    defaultName: 'Electronhub',
+    hintKey: 'settings.basicElectronhubHint',
+    defaultHint: 'Fast Nemotron endpoint',
+    baseUrl: 'https://api.electronhub.ai/v1',
+    defaultModel: 'nemotron-3.5-lightning',
+    keyPlaceholder: 'ek-...',
+    keyUrl: 'https://www.electronhub.ai',
+    keySourceName: 'Electron Hub',
+  },
+  {
+    id: 'waterfall',
+    aiProvider: 'custom',
+    nameKey: 'settings.basicWaterfall',
+    defaultName: 'Waterfall',
+    hintKey: 'settings.basicWaterfallHint',
+    defaultHint: 'Smart free-tier router',
+    baseUrl: 'https://api.getwaterfall.org/v1',
+    defaultModel: 'nemotron-3.5-lightning-free',
+    keyPlaceholder: 'wf-sk-...',
+    keyUrl: 'https://getwaterfall.org',
+    keySourceName: 'Waterfall',
+  },
+  {
+    id: 'gizmo',
+    aiProvider: 'custom',
+    nameKey: 'settings.basicGizmo',
+    defaultName: 'Gizmo',
+    hintKey: 'settings.basicGizmoHint',
+    defaultHint: 'Edge AI gateway',
+    baseUrl: 'https://api.gizmoplatforms.com/api/v1',
+    defaultModel: 'nvidia/nemotron-3.5-lightning:free',
+    keyPlaceholder: 'Paste Gizmo API key...',
+    keyUrl: 'https://gizmoplatforms.com',
+    keySourceName: 'Gizmo',
+  },
+  {
+    id: 'iranrouter',
+    aiProvider: 'custom',
+    nameKey: 'settings.basicIranRouter',
+    defaultName: 'IranRouter',
+    hintKey: 'settings.basicIranRouterHint',
+    defaultHint: 'دسترسی مستقیم با آی‌پی ایران',
+    baseUrl: 'https://iranrouter.net/api/v1',
+    defaultModel: 'openai/gpt-6-luna',
+    keyPlaceholder: 'ir-...',
+    keyUrl: 'https://iranrouter.net',
+    keySourceName: 'IranRouter.net',
+    persianOnly: true,
+  },
+];
+
+const matchBasicProviderId = (
+  provider: AiProvider,
+  baseUrl?: string,
+  allowPersianOnly = true
+): BasicAiProviderId | null => {
+  if (provider === 'openrouter') return 'openrouter';
+  const normalized = (baseUrl || '').trim().replace(/\/+$/, '').toLowerCase();
+  if (!normalized) return null;
+  const match = BASIC_AI_PRESETS.find(
+    (p) =>
+      p.aiProvider === 'custom' &&
+      (!p.persianOnly || allowPersianOnly) &&
+      p.baseUrl?.toLowerCase() === normalized
+  );
+  return match ? match.id : null;
+};
 
 const SECTION_ICONS: Record<NavSection, React.ReactNode> = {
   planner: <CalendarCheck className="w-5 h-5" />,
   journal: <BookOpenText className="w-5 h-5" />,
   habits: <Sprout className="w-5 h-5" />,
   focus: <Timer className="w-5 h-5" />,
-  work: <Briefcase className="w-5 h-5" />,
-  study: <GraduationCap className="w-5 h-5" />,
+  spaces: <Layers className="w-5 h-5" />,
   braindump: <Brain className="w-5 h-5" />,
 };
 
@@ -98,7 +264,8 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
   onReloadAllData,
   onBack,
 }) => {
-  const { language, setLanguage, t, isRtl } = useI18n();
+  const { language, setLanguage, isRtl } = useI18n();
+  const osPrefersReducedMotion = usePrefersReducedMotion();
 
   // Active settings category & mobile drill-down view state
   const [activeCategory, setActiveCategory] = useState<SettingsCategoryId>('general');
@@ -114,6 +281,10 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
       const propsChanged =
         prevPrefsRef.current.language !== prefs.language ||
         prevPrefsRef.current.theme !== prefs.theme ||
+        prevPrefsRef.current.accentColor !== prefs.accentColor ||
+        prevPrefsRef.current.reduceMotion !== prefs.reduceMotion ||
+        prevPrefsRef.current.hideExtraInfo !== prefs.hideExtraInfo ||
+        prevPrefsRef.current.sensoryTier !== prefs.sensoryTier ||
         prevPrefsRef.current.aiProvider !== prefs.aiProvider ||
         prevPrefsRef.current.openRouterApiKey !== prefs.openRouterApiKey ||
         prevPrefsRef.current.openRouterModel !== prefs.openRouterModel ||
@@ -124,18 +295,19 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
         prevPrefsRef.current.plannerCustomInstructions !== prefs.plannerCustomInstructions ||
         prevPrefsRef.current.navOrder !== prefs.navOrder ||
         prevPrefsRef.current.focusTabOrder !== prefs.focusTabOrder ||
-        prevPrefsRef.current.journalCategories !== prefs.journalCategories ||
         prevPrefsRef.current.customFocusPresets !== prefs.customFocusPresets;
 
       if (propsChanged) {
+        const nextCustomBaseUrl =
+          prefs.customOpenAiBaseUrl ||
+          (typeof import.meta !== 'undefined' ? import.meta.env?.VITE_OPENAI_COMPATIBLE_BASE_URL : '') ||
+          '';
+        const nextProvider: AiProvider = prefs.aiProvider === 'custom' ? 'custom' : 'openrouter';
+
         setDraftPrefs({ ...prefs });
         setOpenRouterKeyInput(prefs.openRouterApiKey || '');
         setOpenRouterModelInput(prefs.openRouterModel || DEFAULT_OPENROUTER_MODEL);
-        setCustomBaseUrlInput(
-          prefs.customOpenAiBaseUrl ||
-            (typeof import.meta !== 'undefined' ? import.meta.env?.VITE_OPENAI_COMPATIBLE_BASE_URL : '') ||
-            ''
-        );
+        setCustomBaseUrlInput(nextCustomBaseUrl);
         setCustomKeyInput(
           prefs.customOpenAiApiKey ||
             (typeof import.meta !== 'undefined' ? import.meta.env?.VITE_OPENAI_COMPATIBLE_API_KEY : '') ||
@@ -152,6 +324,12 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
             ''
         );
         setPlannerInstructionsInput(prefs.plannerCustomInstructions || '');
+        setAiSetupMode(
+          nextProvider === 'custom' &&
+            matchBasicProviderId('custom', nextCustomBaseUrl, (prefs.language || 'en') === 'fa') === null
+            ? 'advanced'
+            : 'basic'
+        );
       }
       prevPrefsRef.current = prefs;
     }
@@ -161,8 +339,6 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
   const [jsonTextValue, setJsonTextValue] = useState('');
   const [jsonCopySuccess, setJsonCopySuccess] = useState(false);
   const [jsonTextStatus, setJsonTextStatus] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
-  const [newCatInput, setNewCatInput] = useState('');
-  const [catError, setCatError] = useState<string | null>(null);
   const [showCleanConfirm, setShowCleanConfirm] = useState(false);
   const [cleanSuccessMessage, setCleanSuccessMessage] = useState<string | null>(null);
   const [showResetConfirm, setShowResetConfirm] = useState(false);
@@ -194,6 +370,18 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
       ''
   );
 
+  const [aiSetupMode, setAiSetupMode] = useState<AiSetupMode>(() => {
+    const initProvider: AiProvider = prefs.aiProvider === 'custom' ? 'custom' : 'openrouter';
+    const initCustomBaseUrl =
+      prefs.customOpenAiBaseUrl ||
+      (typeof import.meta !== 'undefined' ? import.meta.env?.VITE_OPENAI_COMPATIBLE_BASE_URL : '') ||
+      '';
+    return initProvider === 'custom' &&
+      matchBasicProviderId('custom', initCustomBaseUrl, (prefs.language || 'en') === 'fa') === null
+      ? 'advanced'
+      : 'basic';
+  });
+
   const [showKey, setShowKey] = useState(false);
   const [testingKey, setTestingKey] = useState(false);
   const [testResult, setTestResult] = useState<{ success: boolean; message: string } | null>(null);
@@ -214,15 +402,30 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
   } | null>(null);
   const [copiedResponse, setCopiedResponse] = useState(false);
 
+  // Active language in current session and draft preview
+  const selectedLanguage: Language = draftPrefs.language || language || 'en';
+  const selectedLocaleMeta = getLocaleMeta(selectedLanguage);
+  const allowPersianOnly = selectedLanguage === 'fa';
+  const hideExtraInfo = Boolean(draftPrefs.hideExtraInfo);
+  const t = (key: TranslationKey | string, fallback?: string): string =>
+    translate(selectedLanguage, key, fallback);
+
   const selectedProvider: AiProvider =
     (draftPrefs.aiProvider || prefs.aiProvider) === 'custom' ? 'custom' : 'openrouter';
 
+  const visibleBasicPresets = BASIC_AI_PRESETS.filter((preset) => !preset.persianOnly || allowPersianOnly);
+  const activeBasicProviderId = matchBasicProviderId(selectedProvider, customBaseUrlInput, allowPersianOnly);
+  const activeBasicPreset = activeBasicProviderId
+    ? visibleBasicPresets.find((p) => p.id === activeBasicProviderId) || null
+    : null;
+  const basicKeyValue = activeBasicPreset
+    ? activeBasicPreset.aiProvider === 'openrouter'
+      ? openRouterKeyInput
+      : customKeyInput
+    : '';
+
   // PWA install prompt & standalone detection hook
   const { canInstall, isInstalled, isInstalling, isIos, promptInstall } = usePwaInstall();
-
-  // Active language in current session and draft preview
-  const selectedLanguage: Language = draftPrefs.language || language || 'en';
-  const isDraftFa = selectedLanguage === 'fa';
 
   // Smart Planner Custom Instructions state
   const [plannerInstructionsInput, setPlannerInstructionsInput] = useState(prefs.plannerCustomInstructions || '');
@@ -240,11 +443,45 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
     setDraftPrefs((prev) => ({ ...prev, language: newLang }));
   };
 
-  const handleProviderChange = (provider: AiProvider) => {
+  const handleAccentColorChange = (rawColor: string, playSound: boolean = true) => {
+    const safeColor = sanitizeHexColor(rawColor, DEFAULT_ACCENT_COLOR);
+    if (playSound) soundEngine.playPop();
+    setDraftPrefs((prev) => ({ ...prev, accentColor: safeColor }));
+    onUpdatePrefs({ accentColor: safeColor });
+  };
+
+  const handleAiSetupModeChange = (mode: AiSetupMode) => {
+    if (mode === aiSetupMode) return;
     soundEngine.playPop();
     setTestResult(null);
     setKeySavedMessage(null);
-    setDraftPrefs((prev) => ({ ...prev, aiProvider: provider }));
+    setAiSetupMode(mode);
+  };
+
+  const handleSelectBasicProvider = (preset: BasicAiPreset) => {
+    soundEngine.playPop();
+    setTestResult(null);
+    setKeySavedMessage(null);
+    if (preset.aiProvider === 'openrouter') {
+      const resolvedModel = openRouterModelInput.trim() || preset.defaultModel;
+      setOpenRouterModelInput(resolvedModel);
+      setDraftPrefs((prev) => ({
+        ...prev,
+        aiProvider: 'openrouter',
+        openRouterModel: resolvedModel,
+      }));
+    } else {
+      setCustomBaseUrlInput(preset.baseUrl || '');
+      setCustomModelInput(preset.defaultModel);
+      setCustomApiVersionInput('');
+      setDraftPrefs((prev) => ({
+        ...prev,
+        aiProvider: 'custom',
+        customOpenAiBaseUrl: preset.baseUrl || '',
+        customOpenAiModel: preset.defaultModel,
+        customOpenAiApiVersion: '',
+      }));
+    }
   };
 
   const handleSavePlannerInstructions = (e?: React.FormEvent) => {
@@ -252,9 +489,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
     soundEngine.playGentleChime();
     setDraftPrefs((prev) => ({ ...prev, plannerCustomInstructions: plannerInstructionsInput.trim() }));
     setInstructionsSavedMessage(
-      isDraftFa
-        ? 'دستورالعمل‌ها ثبت شدند (برای ذخیره، روی «ذخیره» کلیک کنید)'
-        : 'Planner custom instructions staged (click Save to apply)!'
+      t('settings.stagedInstructions', 'Planner custom instructions staged (click Save to apply)!')
     );
     setTimeout(() => setInstructionsSavedMessage(null), 3500);
   };
@@ -263,7 +498,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
     soundEngine.playPop();
     setPlannerInstructionsInput('');
     setDraftPrefs((prev) => ({ ...prev, plannerCustomInstructions: '' }));
-    setInstructionsSavedMessage(isDraftFa ? 'دستورالعمل‌ها پاک شدند.' : 'Instructions cleared.');
+    setInstructionsSavedMessage(t('settings.clearedInstructions', 'Instructions cleared.'));
     setTimeout(() => setInstructionsSavedMessage(null), 3000);
   };
 
@@ -272,11 +507,25 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
     soundEngine.playGentleChime();
     setTestResult(null);
 
-    if (selectedProvider === 'custom') {
+    const effectiveIsCustom = aiSetupMode === 'advanced' || selectedProvider === 'custom';
+
+    if (effectiveIsCustom) {
       const cleanBaseUrl = customBaseUrlInput.trim();
       const cleanKey = customKeyInput.trim();
       const cleanModel = customModelInput.trim();
       const cleanApiVersion = customApiVersionInput.trim();
+
+      if (cleanBaseUrl && !isSafeAiEndpointUrl(cleanBaseUrl)) {
+        soundEngine.playPop();
+        setTestResult({
+          success: false,
+          message: t(
+            'settings.invalidEndpointUrl',
+            'Invalid or insecure endpoint URL. Cloud endpoints must use HTTPS; HTTP is only allowed for localhost/local network.'
+          ),
+        });
+        return;
+      }
 
       setDraftPrefs((prev) => ({
         ...prev,
@@ -287,9 +536,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
         customOpenAiApiVersion: cleanApiVersion,
       }));
       setKeySavedMessage(
-        isDraftFa
-          ? 'تنظیمات API سفارشی ثبت شد (برای اعمال، روی «ذخیره» کلیک کنید)'
-          : 'Custom OpenAI-compatible API staged (click Save to apply)!'
+        t('settings.stagedCustomApi', 'Custom OpenAI-compatible API staged (click Save to apply)!')
       );
     } else {
       const cleanOrKey = openRouterKeyInput.trim();
@@ -302,12 +549,10 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
       }));
       if (cleanOrKey) {
         setKeySavedMessage(
-          isDraftFa
-            ? 'کلید OpenRouter ثبت شد (برای اعمال، روی «ذخیره» کلیک کنید)'
-            : 'OpenRouter API key staged (click Save to apply)!'
+          t('settings.stagedOpenRouterKey', 'OpenRouter API key staged (click Save to apply)!')
         );
       } else {
-        setKeySavedMessage(isDraftFa ? 'کلید OpenRouter پاک شد.' : 'OpenRouter key cleared.');
+        setKeySavedMessage(t('settings.clearedOpenRouterKey', 'OpenRouter key cleared.'));
       }
     }
     setTimeout(() => setKeySavedMessage(null), 3500);
@@ -316,23 +561,35 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
   const handleClearKey = () => {
     soundEngine.playPop();
     setTestResult(null);
-    if (selectedProvider === 'custom') {
-      setCustomKeyInput('');
-      setCustomBaseUrlInput('');
-      setCustomModelInput('');
-      setCustomApiVersionInput('');
-      setDraftPrefs((prev) => ({
-        ...prev,
-        customOpenAiApiKey: '',
-        customOpenAiBaseUrl: '',
-        customOpenAiModel: '',
-        customOpenAiApiVersion: '',
-      }));
-      setKeySavedMessage(isDraftFa ? 'تنظیمات API سفارشی پاک شدند.' : 'Custom API settings cleared.');
+    const effectiveIsCustom = aiSetupMode === 'advanced' || selectedProvider === 'custom';
+
+    if (effectiveIsCustom) {
+      if (aiSetupMode === 'basic') {
+        setCustomKeyInput('');
+        setDraftPrefs((prev) => ({
+          ...prev,
+          customOpenAiApiKey: '',
+        }));
+        setKeySavedMessage(t('settings.clearedApiKey', 'API key cleared.'));
+      } else {
+        setCustomKeyInput('');
+        setCustomBaseUrlInput('');
+        setCustomModelInput('');
+        setCustomApiVersionInput('');
+        setDraftPrefs((prev) => ({
+          ...prev,
+          aiProvider: 'custom',
+          customOpenAiApiKey: '',
+          customOpenAiBaseUrl: '',
+          customOpenAiModel: '',
+          customOpenAiApiVersion: '',
+        }));
+        setKeySavedMessage(t('settings.clearedCustomApi', 'Custom API settings cleared.'));
+      }
     } else {
       setOpenRouterKeyInput('');
       setDraftPrefs((prev) => ({ ...prev, openRouterApiKey: '' }));
-      setKeySavedMessage(isDraftFa ? 'کلید OpenRouter پاک شد.' : 'OpenRouter API key cleared.');
+      setKeySavedMessage(t('settings.clearedOpenRouterKey', 'OpenRouter key cleared.'));
     }
     setTimeout(() => setKeySavedMessage(null), 3000);
   };
@@ -343,7 +600,8 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
     soundEngine.playPop();
 
     try {
-      const isCustom = selectedProvider === 'custom';
+      const isCustom = aiSetupMode === 'advanced' || selectedProvider === 'custom';
+      const effectiveProvider: AiProvider = isCustom ? 'custom' : 'openrouter';
 
       let activeKey = '';
       let activeModel = '';
@@ -381,7 +639,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
       }
 
       const data = await testAiConnection({
-        provider: selectedProvider,
+        provider: effectiveProvider,
         apiKey: activeKey || undefined,
         model: activeModel,
         baseUrl: activeBaseUrl,
@@ -394,7 +652,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
           success: true,
           message:
             data.message ||
-            (isDraftFa ? 'اتصال با موفقیت برقرار شد!' : 'Connected to AI API successfully!'),
+            t('settings.connectedSuccess', 'Connected to AI API successfully!'),
         });
       } else {
         soundEngine.playPop();
@@ -402,7 +660,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
           success: false,
           message:
             data.message ||
-            (isDraftFa ? 'عدم امکان اتصال به سرویس هوش مصنوعی.' : 'Could not connect to AI API.'),
+            t('settings.connectError', 'Could not connect to AI API.'),
         });
       }
     } catch (err: any) {
@@ -410,7 +668,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
         success: false,
         message:
           err.message ||
-          (isDraftFa ? 'خطای شبکه در بررسی اتصال.' : 'Network error while testing connection.'),
+          t('settings.networkTestError', 'Network error while testing connection.'),
       });
     } finally {
       setTestingKey(false);
@@ -421,7 +679,8 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
     const promptToSend = (typeof customPrompt === 'string' ? customPrompt : testPromptInput).trim();
     if (!promptToSend) return;
 
-    const isCustom = selectedProvider === 'custom';
+    const isCustom = aiSetupMode === 'advanced' || selectedProvider === 'custom';
+    const effectiveProvider: AiProvider = isCustom ? 'custom' : 'openrouter';
 
     let activeKey = '';
     let activeModel = '';
@@ -467,7 +726,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
         error: t('settings.missingKeyPromptError', 'Please enter an API key above before sending a test query.'),
         latencyMs: 0,
         model: activeModel,
-        provider: selectedProvider,
+        provider: effectiveProvider,
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
       });
       return;
@@ -478,7 +737,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
 
     try {
       const result = await testAiPrompt({
-        provider: selectedProvider,
+        provider: effectiveProvider,
         apiKey: activeKey || undefined,
         model: activeModel,
         prompt: promptToSend,
@@ -519,7 +778,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
         error: err?.message || 'Error occurred while contacting AI service.',
         latencyMs: 0,
         model: activeModel,
-        provider: selectedProvider,
+        provider: effectiveProvider,
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
       });
     } finally {
@@ -540,9 +799,9 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
   };
 
   const currentNavOrder: NavSection[] =
-    draftPrefs.navOrder && draftPrefs.navOrder.length === 5
+    draftPrefs.navOrder && draftPrefs.navOrder.length === DEFAULT_NAV_ORDER.length
       ? draftPrefs.navOrder
-      : prefs.navOrder && prefs.navOrder.length === 5
+      : prefs.navOrder && prefs.navOrder.length === DEFAULT_NAV_ORDER.length
       ? prefs.navOrder
       : DEFAULT_NAV_ORDER;
 
@@ -553,13 +812,6 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
       ? prefs.focusTabOrder
       : DEFAULT_FOCUS_TAB_ORDER;
 
-  const currentCategories =
-    draftPrefs.journalCategories && draftPrefs.journalCategories.length > 0
-      ? draftPrefs.journalCategories
-      : prefs.journalCategories && prefs.journalCategories.length > 0
-      ? prefs.journalCategories
-      : DEFAULT_JOURNAL_CATEGORIES;
-
   const currentFocusPresets: FocusTimerPreset[] =
     draftPrefs.customFocusPresets && draftPrefs.customFocusPresets.length > 0
       ? draftPrefs.customFocusPresets
@@ -567,11 +819,12 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
       ? prefs.customFocusPresets
       : DEFAULT_FOCUS_PRESETS;
 
-  const initialNavOrder = prefs.navOrder && prefs.navOrder.length === 5 ? prefs.navOrder : DEFAULT_NAV_ORDER;
+  const initialNavOrder =
+    prefs.navOrder && prefs.navOrder.length === DEFAULT_NAV_ORDER.length
+      ? prefs.navOrder
+      : DEFAULT_NAV_ORDER;
   const initialFocusTabOrder =
     prefs.focusTabOrder && prefs.focusTabOrder.length === 2 ? prefs.focusTabOrder : DEFAULT_FOCUS_TAB_ORDER;
-  const initialCategories =
-    prefs.journalCategories && prefs.journalCategories.length > 0 ? prefs.journalCategories : DEFAULT_JOURNAL_CATEGORIES;
   const initialFocusPresets =
     prefs.customFocusPresets && prefs.customFocusPresets.length > 0 ? prefs.customFocusPresets : DEFAULT_FOCUS_PRESETS;
 
@@ -586,10 +839,14 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
   const [settingsPresetError, setSettingsPresetError] = useState<string | null>(null);
   const [settingsPresetSuccess, setSettingsPresetSuccess] = useState<string | null>(null);
 
-  // Track if any setting has changed compared to initial prefs
   const hasChanges =
     (draftPrefs.language && draftPrefs.language !== (prefs.language || 'en')) ||
     draftPrefs.theme !== prefs.theme ||
+    sanitizeHexColor(draftPrefs.accentColor, DEFAULT_ACCENT_COLOR) !==
+      sanitizeHexColor(prefs.accentColor, DEFAULT_ACCENT_COLOR) ||
+    (draftPrefs.reduceMotion ?? false) !== (prefs.reduceMotion ?? false) ||
+    (draftPrefs.hideExtraInfo ?? false) !== (prefs.hideExtraInfo ?? false) ||
+    (draftPrefs.sensoryTier || 'calm') !== (prefs.sensoryTier || 'calm') ||
     (draftPrefs.soundEffectsEnabled ?? true) !== (prefs.soundEffectsEnabled ?? true) ||
     (draftPrefs.soundAlerts ?? true) !== (prefs.soundAlerts ?? true) ||
     selectedProvider !== (prefs.aiProvider === 'custom' ? 'custom' : 'openrouter') ||
@@ -602,7 +859,6 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
     plannerInstructionsInput.trim() !== (prefs.plannerCustomInstructions || '') ||
     JSON.stringify(currentNavOrder) !== JSON.stringify(initialNavOrder) ||
     JSON.stringify(currentFocusTabOrder) !== JSON.stringify(initialFocusTabOrder) ||
-    JSON.stringify(currentCategories) !== JSON.stringify(initialCategories) ||
     JSON.stringify(currentFocusPresets) !== JSON.stringify(initialFocusPresets);
 
   // Apply all draft settings and return
@@ -610,17 +866,21 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
     soundEngine.playGentleChime();
     const cleanOpenRouterKey = openRouterKeyInput.trim();
     const cleanOpenRouterModel = openRouterModelInput.trim() || DEFAULT_OPENROUTER_MODEL;
-    const cleanCustomBaseUrl = customBaseUrlInput.trim();
+    const rawCustomBaseUrl = customBaseUrlInput.trim();
+    const cleanCustomBaseUrl =
+      rawCustomBaseUrl && !isSafeAiEndpointUrl(rawCustomBaseUrl)
+        ? prefs.customOpenAiBaseUrl || ''
+        : rawCustomBaseUrl;
     const cleanCustomKey = customKeyInput.trim();
     const cleanCustomModel = customModelInput.trim();
     const cleanCustomApiVersion = customApiVersionInput.trim();
     const targetLang = draftPrefs.language || prefs.language || 'en';
     const finalPrefs: UserPreferences = {
       ...draftPrefs,
+      accentColor: sanitizeHexColor(draftPrefs.accentColor, DEFAULT_ACCENT_COLOR),
       language: targetLang,
       navOrder: currentNavOrder,
       focusTabOrder: currentFocusTabOrder,
-      journalCategories: currentCategories,
       aiProvider: selectedProvider,
       openRouterApiKey: cleanOpenRouterKey,
       openRouterModel: cleanOpenRouterModel,
@@ -659,7 +919,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
 
   const handleOpenSettingsEditPreset = (p: FocusTimerPreset) => {
     soundEngine.playPop();
-    const localized = getLocalizedFocusPreset(p, language);
+    const localized = getLocalizedFocusPreset(p, selectedLanguage);
     setSettingsEditingPreset(p);
     setSettingsIsCreatingPreset(false);
     setSettingsPresetLabel(localized.label);
@@ -772,43 +1032,6 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
     setDraftPrefs((prev) => ({ ...prev, focusTabOrder: DEFAULT_FOCUS_TAB_ORDER }));
   };
 
-  // Category Handlers
-  const handleAddCategory = (e?: React.FormEvent) => {
-    if (e) e.preventDefault();
-    const trimmed = newCatInput.trim();
-    if (!trimmed) return;
-
-    if (currentCategories.some((c) => c.toLowerCase() === trimmed.toLowerCase())) {
-      setCatError(isDraftFa ? `برچسب "${trimmed}" قبلاً وجود دارد.` : `Category "${trimmed}" already exists.`);
-      soundEngine.playPop();
-      return;
-    }
-
-    const updated = [...currentCategories, trimmed];
-    setDraftPrefs((prev) => ({ ...prev, journalCategories: updated }));
-    setNewCatInput('');
-    setCatError(null);
-    soundEngine.playGentleChime();
-  };
-
-  const handleRemoveCategory = (catToRemove: string) => {
-    if (currentCategories.length <= 1) {
-      setCatError(isDraftFa ? 'حداقل یک دسته‌بندی باید وجود داشته باشد.' : 'You need at least one category.');
-      soundEngine.playPop();
-      return;
-    }
-    const updated = currentCategories.filter((c) => c !== catToRemove);
-    setDraftPrefs((prev) => ({ ...prev, journalCategories: updated }));
-    setCatError(null);
-    soundEngine.playPop();
-  };
-
-  const handleResetCategories = () => {
-    setDraftPrefs((prev) => ({ ...prev, journalCategories: DEFAULT_JOURNAL_CATEGORIES }));
-    setCatError(null);
-    soundEngine.playPop();
-  };
-
   // Backup Handlers
   const handleExport = () => {
     const json = storage.exportAllData();
@@ -825,6 +1048,15 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
   const handleImportFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+
+    if (file.size > 5 * 1024 * 1024) {
+      setImportStatus({
+        type: 'error',
+        message: t('settings.importError', 'Invalid backup JSON. Please check the content and try again.'),
+      });
+      e.target.value = '';
+      return;
+    }
 
     const reader = new FileReader();
     reader.onload = (evt) => {
@@ -941,29 +1173,28 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
           id: 'general',
           label: t('settings.catGeneral', 'General & Appearance'),
           desc: t('settings.catGeneralDesc', 'Language, theme, and app installation'),
-          summary: `${selectedLanguage === 'fa' ? 'فارسی' : 'English'} · ${
+          summary: `${selectedLocaleMeta.nativeName} · ${
             draftPrefs.theme === 'dark'
-              ? isDraftFa
-                ? 'تیره جنگلی'
-                : 'Forest Dark'
-              : isDraftFa
-              ? 'روشن ملایم'
-              : 'Gentle Light'
+              ? t('settings.themeDark', 'Forest Dark')
+              : t('settings.themeLight', 'Gentle Light')
           }`,
           icon: <Globe className="w-4 h-4" />,
         },
         {
           id: 'audio',
-          label: t('settings.catAudio', 'Audio & Sensory'),
-          desc: t('settings.catAudioDesc', 'Sound effects and completion chimes'),
-          summary:
+          label: t('settings.catAudio', 'Audio, Motion & Sensory'),
+          desc: t('settings.catAudioDesc', 'Reduce motion, sensory tiers, and gentle audio cues'),
+          summary: `${
+            (draftPrefs.sensoryTier || 'calm') === 'playful'
+              ? t('settings.tierPlayfulSummary', 'Playful')
+              : (draftPrefs.sensoryTier || 'calm') === 'minimal'
+              ? t('settings.tierMinimalSummary', 'Minimal')
+              : t('settings.tierCalmSummary', 'Calm')
+          } · ${
             draftPrefs.soundEffectsEnabled ?? true
-              ? isDraftFa
-                ? 'صدا فعال'
-                : 'Sound On'
-              : isDraftFa
-              ? 'بی‌صدا'
-              : 'Muted',
+              ? t('settings.soundOnSummary', 'Sound On')
+              : t('settings.soundMutedSummary', 'Muted')
+          }`,
           icon: (draftPrefs.soundEffectsEnabled ?? true) ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />,
         },
       ],
@@ -975,29 +1206,24 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
           id: 'ai',
           label: t('settings.catAi', 'AI & Smart Planner'),
           desc: t('settings.catAiDesc', 'Provider, API keys, test playground, and planner rules'),
-          summary:
-            selectedProvider === 'custom'
-              ? customModelInput || (isDraftFa ? 'API سفارشی' : 'Custom OpenAI')
-              : `OpenRouter · ${openRouterModelInput ? openRouterModelInput.split('/')[1] || openRouterModelInput : 'Default'}`,
+          summary: activeBasicPreset
+            ? activeBasicPreset.id === 'openrouter' && aiSetupMode === 'advanced'
+              ? `OpenRouter · ${openRouterModelInput ? openRouterModelInput.split('/')[1] || openRouterModelInput : 'Default'}`
+              : t(activeBasicPreset.nameKey, activeBasicPreset.defaultName)
+            : selectedProvider === 'custom'
+            ? customModelInput || t('settings.customApiFallback', 'Custom OpenAI')
+            : `OpenRouter · ${openRouterModelInput ? openRouterModelInput.split('/')[1] || openRouterModelInput : 'Default'}`,
           icon: <Sparkles className="w-4 h-4" />,
         },
         {
           id: 'workflow',
           label: t('settings.catWorkflow', 'Focus & Navigation'),
           desc: t('settings.catWorkflowDesc', 'Tab order and focus timer presets'),
-          summary: isDraftFa
-            ? `${toPersianDigits(currentFocusPresets.length)} پیش‌تنظیم`
-            : `${currentFocusPresets.length} presets`,
+          summary: t('settings.presetsCountSummary', '{count} presets').replace(
+            '{count}',
+            localizeDigits(currentFocusPresets.length, selectedLanguage)
+          ),
           icon: <Timer className="w-4 h-4" />,
-        },
-        {
-          id: 'categories',
-          label: t('settings.catCategories', 'Journal Categories'),
-          desc: t('settings.catCategoriesDesc', 'Custom tags for tasks and journal entries'),
-          summary: isDraftFa
-            ? `${toPersianDigits(currentCategories.length)} برچسب`
-            : `${currentCategories.length} tags`,
-          icon: <Tag className="w-4 h-4" />,
         },
       ],
     },
@@ -1008,7 +1234,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
           id: 'data',
           label: t('settings.catData', 'Data & Backup'),
           desc: t('settings.catDataDesc', 'Export, restore, and workspace reset'),
-          summary: isDraftFa ? 'نسخه پشتیبان JSON' : 'JSON export & reset',
+          summary: t('settings.backupSummary', 'JSON export & reset'),
           icon: <Database className="w-4 h-4" />,
         },
       ],
@@ -1021,19 +1247,21 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
   return (
     <div dir={isRtl ? 'rtl' : 'ltr'} className="w-full max-w-6xl mx-auto px-3 sm:px-6 py-2 space-y-5">
       {/* Top Settings Header Bar */}
-      <div className="flex flex-col gap-3 pb-4 border-b border-[#D8E8D0] dark:border-[#22301F]">
+      <div className="flex flex-col gap-3 pb-4 border-b border-line dark:border-surface-hover">
         <div className="flex items-center justify-between gap-3 flex-wrap">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-[#E8F8D8] dark:bg-[#1E3800] border border-[#80D141]/50 flex items-center justify-center p-1.5 shadow-2xs shrink-0">
+            <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-accent-tint dark:bg-accent-tint border border-accent/50 flex items-center justify-center p-1.5 shadow-2xs shrink-0">
               <LerniMascot pose="waving" size="xs" interactive={false} />
             </div>
             <div className="min-w-0">
-              <h2 className="font-display text-lg sm:text-2xl font-bold tracking-tight text-[#151E14] dark:text-[#E8F2E4] truncate">
+              <h2 className="font-display text-lg sm:text-2xl font-bold tracking-tight text-ink dark:text-ink truncate">
                 {t('settings.title', 'Settings & Preferences')}
               </h2>
-              <p className="text-xs text-[#485B44] dark:text-[#9EB598] hidden sm:block truncate">
-                {t('settings.subtitle', 'Customize your executive function companion')}
-              </p>
+              {!hideExtraInfo && (
+                <p className="text-xs text-ink-muted dark:text-ink-muted hidden sm:block truncate">
+                  {t('settings.subtitle', 'Customize your executive function companion')}
+                </p>
+              )}
             </div>
           </div>
 
@@ -1042,8 +1270,8 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
               id="btn-settings-cancel"
               type="button"
               onClick={handleBack}
-              className="min-h-[40px] flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#EDF6E8] dark:bg-[#1E2B1A] hover:bg-[#E2F2D9] dark:hover:bg-[#283A23] text-[#3B4E37] dark:text-[#B6CCB0] hover:text-[#151E14] dark:hover:text-[#E8F2E4] text-xs font-bold border border-[#D8E8D0] dark:border-[#273722] transition-colors cursor-pointer whitespace-nowrap shrink-0"
-              title={isDraftFa ? 'انصراف' : 'Cancel'}
+              className="min-h-[40px] flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-surface-muted dark:bg-surface-sunk hover:bg-surface-hover dark:hover:bg-surface-hover text-ink dark:text-ink text-xs font-bold border border-line-strong dark:border-line-strong transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              title={t('common.cancel', 'Cancel')}
             >
               <ArrowLeft className="w-4 h-4 rtl:rotate-180" />
               <span>{t('common.cancel', 'Cancel')}</span>
@@ -1053,11 +1281,11 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
               id="btn-settings-save"
               type="button"
               onClick={handleDone}
-              className="min-h-[40px] px-5 py-2 rounded-xl bg-[#80D141] hover:bg-[#72BF36] text-xs font-bold text-[#0F2600] shadow-xs active:scale-95 transition-all flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
-              title={isDraftFa ? 'ذخیره' : 'Save'}
+              className="min-h-[40px] px-5 py-2 rounded-xl bg-accent hover:bg-accent-hover text-xs font-bold text-accent-fg shadow-xs transition-colors duration-150 ease-out flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+              title={t('common.save', 'Save')}
             >
               <Check className="w-4 h-4 stroke-[2.5]" />
-              <span>{isDraftFa ? 'ذخیره' : 'Save'}</span>
+              <span>{t('common.save', 'Save')}</span>
             </button>
           </div>
         </div>
@@ -1069,9 +1297,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
           >
             <AlertCircle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
             <span>
-              {isDraftFa
-                ? 'تغییراتی اعمال‌نشده وجود دارد. برای ثبت تغییرات روی «ذخیره» کلیک کنید.'
-                : 'You have pending changes. Click "Save" to apply.'}
+              {t('settings.pendingChangesBanner', 'You have pending changes. Click "Save" to apply.')}
             </span>
           </div>
         )}
@@ -1085,10 +1311,10 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
           className={`${mobileShowDetail ? 'hidden md:block' : 'block'} w-full md:w-64 lg:w-72 shrink-0 md:sticky md:top-[84px]`}
         >
           {/* Desktop Sidebar Navigation */}
-          <nav className="hidden md:flex flex-col gap-5 rounded-[24px] bg-white dark:bg-[#182316] border border-[#D8E8D0] dark:border-[#22301F] p-3 shadow-xs">
+          <nav className="hidden md:flex flex-col gap-5 rounded-[24px] bg-white dark:bg-surface border border-line dark:border-surface-hover p-3 shadow-xs">
             {categoryGroups.map((group) => (
               <div key={group.groupLabel} className="space-y-1">
-                <div className="px-3 py-1 text-xs font-semibold text-[#556D50] dark:text-[#8EA887]">
+                <div className="px-3 py-1 text-xs font-semibold text-ink-muted dark:text-ink-soft">
                   {group.groupLabel}
                 </div>
                 <div className="space-y-1">
@@ -1102,15 +1328,15 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                         onClick={() => handleSelectCategory(item.id)}
                         className={`w-full min-h-[42px] px-3 py-2 rounded-xl flex items-center gap-3 text-start text-xs transition-colors cursor-pointer ${
                           isActive
-                            ? 'bg-[#E8F8D8] dark:bg-[#1E3800] text-[#151E14] dark:text-[#E8F2E4] font-bold shadow-2xs'
-                            : 'text-[#485B44] dark:text-[#9EB598] hover:bg-[#F4F8F0] dark:hover:bg-[#1E2B1A] hover:text-[#151E14] dark:hover:text-[#E8F2E4] font-medium'
+                            ? 'bg-accent-tint dark:bg-accent-tint text-ink dark:text-ink font-bold shadow-2xs'
+                            : 'text-ink-muted dark:text-ink-muted hover:bg-canvas dark:hover:bg-surface-sunk hover:text-ink dark:hover:text-ink font-medium'
                         }`}
                       >
                         <span
                           className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
                             isActive
-                              ? 'bg-[#80D141] text-[#0F2600]'
-                              : 'bg-[#EDF6E8] dark:bg-[#22301F] text-[#3B4E37] dark:text-[#9EB598]'
+                              ? 'bg-accent text-accent-fg'
+                              : 'bg-surface-muted dark:bg-surface-hover text-ink-muted dark:text-ink-muted'
                           }`}
                         >
                           {item.icon}
@@ -1128,32 +1354,32 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
           <div className="md:hidden space-y-4">
             {categoryGroups.map((group) => (
               <div key={group.groupLabel} className="space-y-1.5">
-                <div className="px-1.5 text-xs font-semibold text-[#556D50] dark:text-[#8EA887]">
+                <div className="px-1.5 text-xs font-semibold text-ink-muted dark:text-ink-soft">
                   {group.groupLabel}
                 </div>
-                <div className="rounded-2xl bg-white dark:bg-[#182316] border border-[#D8E8D0] dark:border-[#22301F] divide-y divide-[#DCEAD4]/75 dark:divide-[#263722] overflow-hidden shadow-xs">
+                <div className="rounded-2xl bg-white dark:bg-surface border border-line dark:border-surface-hover divide-y divide-line/75 dark:divide-line overflow-hidden shadow-xs">
                   {group.items.map((item) => (
                     <button
                       key={item.id}
                       id={`settings-mobile-row-${item.id}`}
                       type="button"
                       onClick={() => handleSelectCategory(item.id)}
-                      className="w-full min-h-[60px] px-4 py-3 flex items-center justify-between gap-3 text-start hover:bg-[#F7FAF4] dark:hover:bg-[#1C2819] active:bg-[#EDF6E8] dark:active:bg-[#22301F] transition-colors cursor-pointer"
+                      className="w-full min-h-[60px] px-4 py-3 flex items-center justify-between gap-3 text-start hover:bg-canvas-soft dark:hover:bg-surface-sunk active:bg-surface-muted dark:active:bg-surface-hover transition-colors cursor-pointer"
                     >
                       <div className="flex items-center gap-3 min-w-0">
-                        <div className="w-9 h-9 rounded-xl bg-[#E8F8D8] dark:bg-[#1E3800] border border-[#80D141]/40 text-[#234A00] dark:text-[#80D141] flex items-center justify-center shrink-0">
+                        <div className="w-9 h-9 rounded-xl bg-accent-tint dark:bg-accent-tint border border-accent/40 text-accent-text-strong dark:text-accent flex items-center justify-center shrink-0">
                           {item.icon}
                         </div>
                         <div className="min-w-0">
-                          <div className="text-sm font-bold text-[#151E14] dark:text-[#E8F2E4] truncate">
+                          <div className="text-sm font-bold text-ink dark:text-ink truncate">
                             {item.label}
                           </div>
-                          <div className="text-xs text-[#485B44] dark:text-[#9EB598] truncate mt-0.5">
+                          <div className="text-xs text-ink-muted dark:text-ink-muted truncate mt-0.5">
                             {item.summary}
                           </div>
                         </div>
                       </div>
-                      <ChevronRight className="w-4 h-4 text-[#556D50] dark:text-[#8EA887] shrink-0 rtl:rotate-180" />
+                      <ChevronRight className="w-4 h-4 text-ink-muted dark:text-ink-soft shrink-0 rtl:rotate-180" />
                     </button>
                   ))}
                 </div>
@@ -1176,29 +1402,31 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                 soundEngine.playPop();
                 setMobileShowDetail(false);
               }}
-              className="min-h-[40px] px-3 py-1.5 rounded-xl bg-white dark:bg-[#182316] border border-[#D8E8D0] dark:border-[#22301F] text-xs font-bold text-[#3B4E37] dark:text-[#B6CCB0] flex items-center gap-1.5 cursor-pointer shadow-2xs"
+              className="min-h-[40px] px-3 py-1.5 rounded-xl bg-white dark:bg-surface border border-line-strong dark:border-line-strong hover:bg-surface-hover dark:hover:bg-surface-hover text-xs font-bold text-ink dark:text-ink flex items-center gap-1.5 cursor-pointer shadow-2xs"
             >
               <ArrowLeft className="w-4 h-4 rtl:rotate-180" />
               <span>{t('settings.navAllSettings', 'All Settings')}</span>
             </button>
-            <span className="text-xs font-semibold text-[#485B44] dark:text-[#9EB598] truncate">
+            <span className="text-xs font-semibold text-ink-muted dark:text-ink-muted truncate">
               {currentCategoryMeta.label}
             </span>
           </div>
 
-          <div className="rounded-[24px] sm:rounded-[28px] bg-white dark:bg-[#182316] border border-[#D8E8D0] dark:border-[#22301F] shadow-sm p-5 sm:p-7 space-y-7">
+          <div className="rounded-[24px] sm:rounded-[28px] bg-white dark:bg-surface border border-line dark:border-surface-hover shadow-sm p-5 sm:p-7 space-y-7">
             {/* Active Category Title Header */}
-            <div className="flex items-start gap-3 pb-4 border-b border-[#DCEAD4]/80 dark:border-[#263722]">
-              <div className="w-10 h-10 rounded-xl bg-[#E8F8D8] dark:bg-[#1E3800] border border-[#80D141]/50 flex items-center justify-center text-[#234A00] dark:text-[#80D141] shrink-0">
+            <div className="flex items-start gap-3 pb-4 border-b border-line/80 dark:border-line">
+              <div className="w-10 h-10 rounded-xl bg-accent-tint dark:bg-accent-tint border border-accent/50 flex items-center justify-center text-accent-text-strong dark:text-accent shrink-0">
                 {currentCategoryMeta.icon}
               </div>
               <div className="min-w-0">
-                <h3 className="font-display text-base sm:text-lg font-bold text-[#151E14] dark:text-[#E8F2E4]">
+                <h3 className="font-display text-base sm:text-lg font-bold text-ink dark:text-ink">
                   {currentCategoryMeta.label}
                 </h3>
-                <p className="text-xs text-[#485B44] dark:text-[#9EB598] mt-0.5">
-                  {currentCategoryMeta.desc}
-                </p>
+                {!hideExtraInfo && (
+                  <p className="text-xs text-ink-muted dark:text-ink-muted mt-0.5">
+                    {currentCategoryMeta.desc}
+                  </p>
+                )}
               </div>
             </div>
 
@@ -1210,68 +1438,59 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                 {/* Language & Direction */}
                 <div id="section-settings-language" className="space-y-3">
                   <div>
-                    <h4 className="text-sm font-bold text-[#151E14] dark:text-[#E8F2E4]">
+                    <h4 className="text-sm font-bold text-ink dark:text-ink">
                       {t('settings.languageSection', 'Language & Direction')}
                     </h4>
-                    <p className="text-xs text-[#485B44] dark:text-[#9EB598] mt-0.5">
-                      {t('settings.languageDesc', 'Select your preferred interface language')}
-                    </p>
+                    {!hideExtraInfo && (
+                      <p className="text-xs text-ink-muted dark:text-ink-muted mt-0.5">
+                        {t('settings.languageDesc', 'Select your preferred interface language')}
+                      </p>
+                    )}
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <button
-                      id="btn-lang-en"
-                      type="button"
-                      onClick={() => handleLanguageChange('en')}
-                      className={`p-4 rounded-2xl flex items-center justify-between border transition-all text-start cursor-pointer min-h-[60px] ${
-                        selectedLanguage === 'en'
-                          ? 'bg-[#80D141]/15 dark:bg-[#80D141]/20 border-[#80D141] shadow-xs ring-1 ring-[#80D141]'
-                          : 'bg-[#F7FAF4] dark:bg-[#1C2919] text-[#485B44] dark:text-[#9EB598] border-[#DCEAD4] dark:border-[#2A3E26] hover:bg-[#E2F5D1] dark:hover:bg-[#243620]'
-                      }`}
-                    >
-                      <div>
-                        <div className="text-xs font-bold text-[#151E14] dark:text-[#E8F2E4]">English</div>
-                        <div className="text-[11px] text-[#485B44] dark:text-[#9EB598] mt-0.5">Left-to-Right (LTR)</div>
-                      </div>
-                      {selectedLanguage === 'en' && (
-                        <div className="w-6 h-6 rounded-full bg-[#80D141] text-[#0F2600] flex items-center justify-center shrink-0">
-                          <Check className="w-3.5 h-3.5 stroke-[3]" />
-                        </div>
-                      )}
-                    </button>
-
-                    <button
-                      id="btn-lang-fa"
-                      type="button"
-                      onClick={() => handleLanguageChange('fa')}
-                      className={`p-4 rounded-2xl flex items-center justify-between border transition-all text-start cursor-pointer min-h-[60px] ${
-                        selectedLanguage === 'fa'
-                          ? 'bg-[#80D141]/15 dark:bg-[#80D141]/20 border-[#80D141] shadow-xs ring-1 ring-[#80D141]'
-                          : 'bg-[#F7FAF4] dark:bg-[#1C2919] text-[#485B44] dark:text-[#9EB598] border-[#DCEAD4] dark:border-[#2A3E26] hover:bg-[#E2F5D1] dark:hover:bg-[#243620]'
-                      }`}
-                    >
-                      <div>
-                        <div className="text-xs font-bold text-[#151E14] dark:text-[#E8F2E4]">فارسی (Persian)</div>
-                        <div className="text-[11px] text-[#485B44] dark:text-[#9EB598] mt-0.5">راست‌به‌چپ (RTL)</div>
-                      </div>
-                      {selectedLanguage === 'fa' && (
-                        <div className="w-6 h-6 rounded-full bg-[#80D141] text-[#0F2600] flex items-center justify-center shrink-0">
-                          <Check className="w-3.5 h-3.5 stroke-[3]" />
-                        </div>
-                      )}
-                    </button>
+                    {SUPPORTED_LOCALES.map((loc) => {
+                      const isSelected = selectedLanguage === loc.code;
+                      return (
+                        <button
+                          key={loc.code}
+                          id={`btn-lang-${loc.code}`}
+                          type="button"
+                          onClick={() => handleLanguageChange(loc.code)}
+                          className={`p-4 rounded-2xl flex items-center justify-between border transition-all text-start cursor-pointer min-h-[60px] ${
+                            isSelected
+                              ? 'bg-accent/15 dark:bg-accent/20 border-accent shadow-xs ring-1 ring-accent'
+                              : 'bg-canvas-soft dark:bg-surface-sunk text-ink-muted dark:text-ink-muted border-line dark:border-line-strong hover:bg-accent-tint-hover dark:hover:bg-surface-hover'
+                          }`}
+                        >
+                          <div>
+                            <div className="text-xs font-bold text-ink dark:text-ink">{loc.nativeName}</div>
+                            <div className="text-[11px] text-ink-muted dark:text-ink-muted mt-0.5">
+                              {loc.directionLabel}
+                            </div>
+                          </div>
+                          {isSelected && (
+                            <div className="w-6 h-6 rounded-full bg-accent text-accent-fg flex items-center justify-center shrink-0">
+                              <Check className="w-3.5 h-3.5 stroke-[3]" />
+                            </div>
+                          )}
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
 
                 {/* Visual Theme */}
-                <div id="section-settings-theme" className="pt-6 border-t border-[#DCEAD4]/75 dark:border-[#263722] space-y-3">
+                <div id="section-settings-theme" className="pt-6 border-t border-line/75 dark:border-line space-y-3">
                   <div>
-                    <h4 className="text-sm font-bold text-[#151E14] dark:text-[#E8F2E4]">
+                    <h4 className="text-sm font-bold text-ink dark:text-ink">
                       {t('settings.themeSection', 'Visual Theme')}
                     </h4>
-                    <p className="text-xs text-[#485B44] dark:text-[#9EB598] mt-0.5">
-                      {t('settings.themeDesc', 'Eye-safe Forest Dark or Gentle Light')}
-                    </p>
+                    {!hideExtraInfo && (
+                      <p className="text-xs text-ink-muted dark:text-ink-muted mt-0.5">
+                        {t('settings.themeDesc', 'Eye-safe Forest Dark or Gentle Light')}
+                      </p>
+                    )}
                   </div>
 
                   <div className="grid grid-cols-2 gap-3">
@@ -1284,8 +1503,8 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                       }}
                       className={`min-h-[48px] py-3 px-4 rounded-2xl text-xs font-bold flex items-center justify-center gap-2 border transition-all cursor-pointer ${
                         draftPrefs.theme === 'dark'
-                          ? 'bg-[#80D141] text-[#0F2600] border-[#80D141] shadow-xs'
-                          : 'bg-[#F7FAF4] dark:bg-[#1C2919] text-[#485B44] dark:text-[#9EB598] border-[#DCEAD4] dark:border-[#2A3E26] hover:bg-[#E2F5D1] dark:hover:bg-[#243620]'
+                          ? 'bg-accent text-accent-fg border-accent shadow-xs'
+                          : 'bg-canvas-soft dark:bg-surface-sunk text-ink-muted dark:text-ink-muted border-line dark:border-line-strong hover:bg-accent-tint-hover dark:hover:bg-surface-hover'
                       }`}
                     >
                       <Moon className="w-4 h-4" />
@@ -1301,8 +1520,8 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                       }}
                       className={`min-h-[48px] py-3 px-4 rounded-2xl text-xs font-bold flex items-center justify-center gap-2 border transition-all cursor-pointer ${
                         draftPrefs.theme === 'light'
-                          ? 'bg-[#80D141] text-[#0F2600] border-[#80D141] shadow-xs'
-                          : 'bg-[#F7FAF4] dark:bg-[#1C2919] text-[#485B44] dark:text-[#9EB598] border-[#DCEAD4] dark:border-[#2A3E26] hover:bg-[#E2F5D1] dark:hover:bg-[#243620]'
+                          ? 'bg-accent text-accent-fg border-accent shadow-xs'
+                          : 'bg-canvas-soft dark:bg-surface-sunk text-ink-muted dark:text-ink-muted border-line dark:border-line-strong hover:bg-accent-tint-hover dark:hover:bg-surface-hover'
                       }`}
                     >
                       <Sun className="w-4 h-4" />
@@ -1311,20 +1530,171 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                   </div>
                 </div>
 
+                {/* Accent Color */}
+                {(() => {
+                  const currentAccent = sanitizeHexColor(draftPrefs.accentColor, DEFAULT_ACCENT_COLOR);
+                  const isCustomSelected = !ACCENT_COLOR_PRESETS.some(
+                    (p) => p.hex.toUpperCase() === currentAccent.toUpperCase()
+                  );
+                  return (
+                    <div id="section-settings-accent" className="pt-6 border-t border-line/75 dark:border-line space-y-3.5">
+                      <div className="flex items-start justify-between gap-3 flex-wrap">
+                        <div>
+                          <h4 className="text-sm font-bold text-ink dark:text-ink flex items-center gap-2">
+                            <Palette className="w-4 h-4 text-accent-text dark:text-accent" />
+                            <span>{t('settings.accentSection', 'Accent Color')}</span>
+                          </h4>
+                          {!hideExtraInfo && (
+                            <p className="text-xs text-ink-muted dark:text-ink-muted mt-0.5">
+                              {t(
+                                'settings.accentDesc',
+                                'Applies to buttons, active tabs, and highlights in both Light & Dark themes'
+                              )}
+                            </p>
+                          )}
+                        </div>
+
+                        {currentAccent !== DEFAULT_ACCENT_COLOR && (
+                          <button
+                            id="btn-reset-accent-color"
+                            type="button"
+                            onClick={() => handleAccentColorChange(DEFAULT_ACCENT_COLOR)}
+                            className="min-h-[36px] px-3 py-1.5 rounded-xl text-[11px] font-bold bg-surface-muted dark:bg-surface-hover hover:bg-accent-tint-hover dark:hover:bg-line-strong text-accent-text dark:text-accent border border-line dark:border-line-strong flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
+                          >
+                            <RotateCcw className="w-3 h-3" />
+                            <span>{t('settings.accentReset', 'Reset to Green')}</span>
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+                        {ACCENT_COLOR_PRESETS.map((preset) => {
+                          const isSelected = currentAccent.toUpperCase() === preset.hex.toUpperCase();
+                          const label = t(preset.labelKey, preset.labelEn);
+                          return (
+                            <button
+                              key={preset.id}
+                              id={`btn-accent-preset-${preset.id}`}
+                              type="button"
+                              aria-pressed={isSelected}
+                              onClick={() => handleAccentColorChange(preset.hex)}
+                              className={`min-h-[46px] px-3 py-2 rounded-2xl border flex items-center gap-2.5 text-start transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+                                isSelected
+                                  ? 'bg-accent-tint border-accent ring-1 ring-accent shadow-xs'
+                                  : 'bg-canvas-soft dark:bg-surface-sunk border-line dark:border-line-strong hover:bg-accent-tint-hover/60 dark:hover:bg-surface-hover'
+                              }`}
+                            >
+                              <span
+                                className="w-6 h-6 rounded-full shrink-0 flex items-center justify-center shadow-2xs ring-1 ring-black/10 dark:ring-white/15"
+                                style={{ backgroundColor: preset.hex }}
+                              >
+                                {isSelected && (
+                                  <Check
+                                    className="w-3.5 h-3.5 stroke-[3]"
+                                    style={{ color: getAccentContrastText(preset.hex) }}
+                                  />
+                                )}
+                              </span>
+                              <span className="text-[11px] font-bold text-ink dark:text-ink truncate">
+                                {label}
+                              </span>
+                            </button>
+                          );
+                        })}
+
+                        {/* Custom Color Picker Tile */}
+                        <label
+                          id="label-accent-custom-picker"
+                          className={`min-h-[46px] px-3 py-2 rounded-2xl border flex items-center gap-2.5 text-start transition-all cursor-pointer focus-within:ring-2 focus-within:ring-accent ${
+                            isCustomSelected
+                              ? 'bg-accent-tint border-accent ring-1 ring-accent shadow-xs'
+                              : 'bg-canvas-soft dark:bg-surface-sunk border-line dark:border-line-strong hover:bg-accent-tint-hover/60 dark:hover:bg-surface-hover'
+                          }`}
+                        >
+                          <span
+                            className="relative w-6 h-6 rounded-full shrink-0 flex items-center justify-center shadow-2xs ring-1 ring-black/15 dark:ring-white/20 overflow-hidden"
+                            style={{ backgroundColor: currentAccent }}
+                          >
+                            <input
+                              id="input-accent-custom-color"
+                              type="color"
+                              aria-label={t('settings.accentCustom', 'Custom')}
+                              value={currentAccent}
+                              onChange={(e) => handleAccentColorChange(e.target.value, false)}
+                              className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                            />
+                            {isCustomSelected && (
+                              <Check
+                                className="w-3.5 h-3.5 stroke-[3] pointer-events-none"
+                                style={{ color: getAccentContrastText(currentAccent) }}
+                              />
+                            )}
+                          </span>
+                          <div className="min-w-0">
+                            <div className="text-[11px] font-bold text-ink dark:text-ink truncate">
+                              {t('settings.accentCustom', 'Custom')}
+                            </div>
+                            <div className="text-[10px] font-mono tabular-nums text-ink-muted dark:text-ink-muted truncate">
+                              {currentAccent}
+                            </div>
+                          </div>
+                        </label>
+                      </div>
+                    </div>
+                  );
+                })()}
+
+                {/* Compact Interface / Hide Extra Info */}
+                <div id="section-settings-interface" className="pt-6 border-t border-line/75 dark:border-line space-y-3">
+                  <div className="flex items-center justify-between p-4 rounded-2xl bg-canvas-soft dark:bg-surface-sunk border border-line dark:border-line-strong gap-4">
+                    <div className="text-xs min-w-0">
+                      <div className="font-bold text-ink dark:text-ink flex items-center gap-2">
+                        <EyeOff className="w-4 h-4 text-accent-text dark:text-accent shrink-0" />
+                        <span>{t('settings.hideExtraInfo', 'Hide extra tips & descriptions')}</span>
+                      </div>
+                      {!hideExtraInfo && (
+                        <div className="text-ink-muted dark:text-ink-muted text-[11px] mt-1 leading-relaxed">
+                          {t(
+                            'settings.hideExtraInfoSub',
+                            'Conceal helper subtitles, how-to guides, and onboarding hints once you already know the app'
+                          )}
+                        </div>
+                      )}
+                    </div>
+                    <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                      <input
+                        id="toggle-hide-extra-info"
+                        type="checkbox"
+                        checked={draftPrefs.hideExtraInfo ?? false}
+                        onChange={(e) => {
+                          const nextVal = e.target.checked;
+                          setDraftPrefs((prev) => ({ ...prev, hideExtraInfo: nextVal }));
+                          onUpdatePrefs({ hideExtraInfo: nextVal });
+                          soundEngine.playPop();
+                        }}
+                        className="sr-only peer"
+                      />
+                      <div className="w-10 h-5.5 bg-gray-300 dark:bg-gray-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full rtl:peer-checked:after:-translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] rtl:after:left-auto rtl:after:right-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4.5 after:w-4.5 after:transition-all peer-checked:bg-accent"></div>
+                    </label>
+                  </div>
+                </div>
+
                 {/* Install Application (PWA) */}
-                <div id="section-settings-install" className="pt-6 border-t border-[#DCEAD4]/75 dark:border-[#263722] space-y-3">
+                <div id="section-settings-install" className="pt-6 border-t border-line/75 dark:border-line space-y-3">
                   <div className="flex items-start justify-between gap-3 flex-wrap">
                     <div>
-                      <h4 className="text-sm font-bold text-[#151E14] dark:text-[#E8F2E4] flex items-center gap-2">
-                        <Smartphone className="w-4 h-4 text-[#3B7E10] dark:text-[#80D141]" />
+                      <h4 className="text-sm font-bold text-ink dark:text-ink flex items-center gap-2">
+                        <Smartphone className="w-4 h-4 text-accent-text dark:text-accent" />
                         <span>{t('settings.installAppSection', 'Install Application')}</span>
                       </h4>
-                      <p className="text-xs text-[#485B44] dark:text-[#9EB598] mt-0.5 leading-relaxed">
-                        {t(
-                          'settings.installAppDesc',
-                          'Install Lerni as a native app on your phone, tablet, or desktop for instant access and distraction-free offline use.'
-                        )}
-                      </p>
+                      {!hideExtraInfo && (
+                        <p className="text-xs text-ink-muted dark:text-ink-muted mt-0.5 leading-relaxed">
+                          {t(
+                            'settings.installAppDesc',
+                            'Install Lerni as a native app on your phone, tablet, or desktop for instant access and distraction-free offline use.'
+                          )}
+                        </p>
+                      )}
                     </div>
                   </div>
 
@@ -1333,29 +1703,33 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                       <CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
                       <div>
                         <div className="font-bold text-sm text-emerald-950 dark:text-emerald-100">
-                          {isDraftFa ? 'برنامه نصب شده و آماده استفاده است' : 'Application Installed & Running'}
+                          {t('settings.installedStatusTitle', 'Application Installed & Running')}
                         </div>
-                        <div className="text-[11px] opacity-80 mt-0.5">
-                          {t(
-                            'settings.appInstalledDesc',
-                            'Lerni is running as an installed standalone application on this device.'
-                          )}
-                        </div>
+                        {!hideExtraInfo && (
+                          <div className="text-[11px] opacity-80 mt-0.5">
+                            {t(
+                              'settings.appInstalledDesc',
+                              'Lerni is running as an installed standalone application on this device.'
+                            )}
+                          </div>
+                        )}
                       </div>
                     </div>
                   ) : (
                     <div className="space-y-3">
-                      <div className="p-4 rounded-2xl bg-[#F7FAF4] dark:bg-[#1C2919] border border-[#DCEAD4] dark:border-[#2A3E26] flex items-center justify-between gap-3 flex-wrap">
+                      <div className="p-4 rounded-2xl bg-canvas-soft dark:bg-surface-sunk border border-line dark:border-line-strong flex items-center justify-between gap-3 flex-wrap">
                         <div className="min-w-0">
-                          <div className="text-xs font-bold text-[#151E14] dark:text-[#E8F2E4]">
-                            {isDraftFa ? 'افزودن به صفحه اصلی و برنامه‌ها' : 'Add to Home Screen & Apps'}
+                          <div className="text-xs font-bold text-ink dark:text-ink">
+                            {t('settings.addToHomeTitle', 'Add to Home Screen & Apps')}
                           </div>
-                          <div className="text-[11px] text-[#485B44] dark:text-[#9EB598] mt-0.5">
-                            {t(
-                              'settings.installReadyDesc',
-                              'Tap the button below to add Lerni to your home screen or desktop application launcher.'
-                            )}
-                          </div>
+                          {!hideExtraInfo && (
+                            <div className="text-[11px] text-ink-muted dark:text-ink-muted mt-0.5">
+                              {t(
+                                'settings.installReadyDesc',
+                                'Tap the button below to add Lerni to your home screen or desktop application launcher.'
+                              )}
+                            </div>
+                          )}
                         </div>
 
                         <button
@@ -1363,7 +1737,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                           id="btn-settings-install-app-main"
                           onClick={promptInstall}
                           disabled={isInstalling || (!canInstall && !isIos)}
-                          className="min-h-[40px] px-5 py-2.5 rounded-xl bg-[#80D141] hover:bg-[#72BF36] disabled:opacity-50 text-[#0F2600] text-xs font-bold shadow-xs flex items-center gap-2 transition-all cursor-pointer active:scale-95 shrink-0"
+                          className="min-h-[40px] px-5 py-2.5 rounded-xl bg-accent hover:bg-accent-hover disabled:opacity-50 text-accent-fg text-xs font-bold shadow-xs flex items-center gap-2 transition-colors duration-150 ease-out cursor-pointer shrink-0"
                         >
                           <Download className="w-4 h-4 stroke-[2.5]" />
                           <span>
@@ -1372,10 +1746,10 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                         </button>
                       </div>
 
-                      {isIos ? (
-                        <p className="text-[11px] text-[#485B44] dark:text-[#9EB598] leading-relaxed">
-                          <span className="font-bold text-[#151E14] dark:text-[#E8F2E4]">
-                            {isDraftFa ? 'راهنمای نصب در آیفون و آی‌پد (iOS): ' : 'Installation on iOS (iPhone / iPad): '}
+                      {!hideExtraInfo && (isIos ? (
+                        <p className="text-[11px] text-ink-muted dark:text-ink-muted leading-relaxed">
+                          <span className="font-bold text-ink dark:text-ink">
+                            {t('settings.iosInstallPrefix', 'Installation on iOS (iPhone / iPad): ')}
                           </span>
                           {t(
                             'settings.installManualIos',
@@ -1383,16 +1757,16 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                           )}
                         </p>
                       ) : !canInstall ? (
-                        <p className="text-[11px] text-[#485B44] dark:text-[#9EB598] leading-relaxed">
-                          <span className="font-bold text-[#151E14] dark:text-[#E8F2E4]">
-                            {isDraftFa ? 'نصب دستی از طریق مرورگر: ' : 'Manual Browser Installation: '}
+                        <p className="text-[11px] text-ink-muted dark:text-ink-muted leading-relaxed">
+                          <span className="font-bold text-ink dark:text-ink">
+                            {t('settings.manualInstallPrefix', 'Manual Browser Installation: ')}
                           </span>
                           {t(
                             'settings.installManualGeneral',
                             'To install Lerni: Open your browser menu (⋮ or ⋯) and select "Install Lerni" or "Add to Home screen".'
                           )}
                         </p>
-                      ) : null}
+                      ) : null)}
                     </div>
                   )}
                 </div>
@@ -1400,20 +1774,22 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                 {/* App Version Indicator */}
                 <div
                   id="section-settings-version"
-                  className="pt-6 border-t border-[#DCEAD4]/75 dark:border-[#263722] flex items-center justify-between gap-4"
+                  className="pt-6 border-t border-line/75 dark:border-line flex items-center justify-between gap-4"
                 >
                   <div>
-                    <h4 className="text-sm font-bold text-[#151E14] dark:text-[#E8F2E4]">
+                    <h4 className="text-sm font-bold text-ink dark:text-ink">
                       {t('settings.versionSection', 'App Version')}
                     </h4>
-                    <p className="text-xs text-[#485B44] dark:text-[#9EB598] mt-0.5">
-                      {t('settings.versionDesc', 'Current application release')}
-                    </p>
+                    {!hideExtraInfo && (
+                      <p className="text-xs text-ink-muted dark:text-ink-muted mt-0.5">
+                        {t('settings.versionDesc', 'Current application release')}
+                      </p>
+                    )}
                   </div>
                   <span
                     id="settings-app-version"
                     dir="ltr"
-                    className="font-mono text-sm font-bold tabular-nums text-[#151E14] dark:text-[#E8F2E4] shrink-0"
+                    className="font-mono text-sm font-bold tabular-nums text-ink dark:text-ink shrink-0"
                   >
                     1.0.0
                   </span>
@@ -1428,360 +1804,415 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
               <div className="space-y-7">
                 {/* Provider & Key Config */}
                 <div id="section-settings-ai" className="space-y-4">
-                  <div>
-                    <h4 className="text-sm font-bold text-[#151E14] dark:text-[#E8F2E4]">
-                      {t('settings.aiProviderSection', 'AI Provider & API Key')}
-                    </h4>
-                    <p className="text-xs text-[#485B44] dark:text-[#9EB598] mt-0.5">
-                      {t('settings.aiProviderDesc', 'Configure OpenRouter or any custom OpenAI-compatible API')}
-                    </p>
+                  <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                    <div className="min-w-0">
+                      <h4 className="text-sm font-bold text-ink dark:text-ink">
+                        {t('settings.aiProviderSection', 'AI Provider & API Key')}
+                      </h4>
+                      {!hideExtraInfo && (
+                        <p className="text-xs text-ink-muted dark:text-ink-muted mt-0.5">
+                          {aiSetupMode === 'basic'
+                            ? t('settings.aiBasicDesc', 'Pick a provider, enter your API key, and test the connection')
+                            : t(
+                                'settings.aiAdvancedDesc',
+                                'Connect any custom OpenAI-compatible endpoint, set a model, and test prompts'
+                              )}
+                        </p>
+                      )}
+                    </div>
+
+                    {/* Basic vs Advanced Mode Segmented Switch */}
+                    <div
+                      role="tablist"
+                      aria-label={t('settings.aiProviderSection', 'AI Provider & API Key')}
+                      className="inline-flex items-center p-1 rounded-xl bg-surface-muted dark:bg-surface-sunk border border-line dark:border-line-strong shrink-0 self-start sm:self-auto"
+                    >
+                      <button
+                        id="btn-ai-mode-basic"
+                        type="button"
+                        role="tab"
+                        aria-selected={aiSetupMode === 'basic'}
+                        onClick={() => handleAiSetupModeChange('basic')}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors duration-150 ease-out cursor-pointer min-h-[34px] ${
+                          aiSetupMode === 'basic'
+                            ? 'bg-white dark:bg-line-strong text-ink dark:text-ink shadow-2xs ring-1 ring-accent/60'
+                            : 'text-ink-muted dark:text-ink-muted hover:text-ink dark:hover:text-ink'
+                        }`}
+                      >
+                        {t('settings.aiModeBasic', 'Basic')}
+                      </button>
+                      <button
+                        id="btn-ai-mode-advanced"
+                        type="button"
+                        role="tab"
+                        aria-selected={aiSetupMode === 'advanced'}
+                        onClick={() => handleAiSetupModeChange('advanced')}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors duration-150 ease-out cursor-pointer min-h-[34px] ${
+                          aiSetupMode === 'advanced'
+                            ? 'bg-white dark:bg-line-strong text-ink dark:text-ink shadow-2xs ring-1 ring-accent/60'
+                            : 'text-ink-muted dark:text-ink-muted hover:text-ink dark:hover:text-ink'
+                        }`}
+                      >
+                        {t('settings.aiModeAdvanced', 'Advanced')}
+                      </button>
+                    </div>
                   </div>
 
-                  {/* AI Provider Selector Tabs */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    <button
-                      id="btn-provider-openrouter"
-                      type="button"
-                      onClick={() => handleProviderChange('openrouter')}
-                      className={`p-3 rounded-2xl flex items-center justify-between border transition-all text-start cursor-pointer min-h-[56px] ${
-                        selectedProvider === 'openrouter'
-                          ? 'bg-[#80D141]/15 dark:bg-[#80D141]/20 border-[#80D141] shadow-xs ring-1 ring-[#80D141]'
-                          : 'bg-[#F7FAF4] dark:bg-[#1C2919] text-[#485B44] dark:text-[#9EB598] border-[#DCEAD4] dark:border-[#2A3E26] hover:bg-[#E2F5D1] dark:hover:bg-[#243620]'
-                      }`}
-                    >
-                      <div className="min-w-0">
-                        <div className="text-xs font-bold text-[#151E14] dark:text-[#E8F2E4] truncate">
-                          {t('settings.providerOpenRouter', 'OpenRouter')}
-                        </div>
-                        <div className="text-[11px] text-[#485B44] dark:text-[#9EB598] truncate">
-                          {isDraftFa ? 'دسترسی به تمام مدل‌های هوش مصنوعی' : 'Multi-model AI router'}
-                        </div>
-                      </div>
-                      {selectedProvider === 'openrouter' && (
-                        <div className="w-5 h-5 rounded-full bg-[#80D141] text-[#0F2600] flex items-center justify-center shrink-0">
-                          <Check className="w-3 h-3 stroke-[3]" />
-                        </div>
-                      )}
-                    </button>
-
-                    <button
-                      id="btn-provider-custom"
-                      type="button"
-                      onClick={() => handleProviderChange('custom')}
-                      className={`p-3 rounded-2xl flex items-center justify-between border transition-all text-start cursor-pointer min-h-[56px] ${
-                        selectedProvider === 'custom'
-                          ? 'bg-[#80D141]/15 dark:bg-[#80D141]/20 border-[#80D141] shadow-xs ring-1 ring-[#80D141]'
-                          : 'bg-[#F7FAF4] dark:bg-[#1C2919] text-[#485B44] dark:text-[#9EB598] border-[#DCEAD4] dark:border-[#2A3E26] hover:bg-[#E2F5D1] dark:hover:bg-[#243620]'
-                      }`}
-                    >
-                      <div className="min-w-0">
-                        <div className="text-xs font-bold text-[#151E14] dark:text-[#E8F2E4] truncate">
-                          {t('settings.providerCustom', 'Custom (OpenAI)')}
-                        </div>
-                        <div className="text-[11px] text-[#485B44] dark:text-[#9EB598] truncate">
-                          {isDraftFa ? 'اتصال به Ollama، Groq و...' : 'Ollama, Groq, DeepSeek, etc.'}
-                        </div>
-                      </div>
-                      {selectedProvider === 'custom' && (
-                        <div className="w-5 h-5 rounded-full bg-[#80D141] text-[#0F2600] flex items-center justify-center shrink-0">
-                          <Check className="w-3 h-3 stroke-[3]" />
-                        </div>
-                      )}
-                    </button>
-                  </div>
-
-                  {/* Active Provider Key & Model Configuration */}
-                  <div className="p-4 rounded-2xl bg-[#F7FAF4] dark:bg-[#1C2919] border border-[#DCEAD4] dark:border-[#2A3E26] space-y-3">
-                    {selectedProvider === 'openrouter' ? (
-                      <div className="space-y-3">
-                        <div className="flex items-center justify-between">
-                          <label className="text-xs font-bold text-[#151E14] dark:text-[#E8F2E4] flex items-center gap-1.5">
-                            <Key className="w-3.5 h-3.5 text-[#80D141]" />
-                            <span>{t('settings.openRouterApiKey', 'OpenRouter API Key')}</span>
-                          </label>
-
-                          {(draftPrefs.openRouterApiKey || openRouterKeyInput) && (
-                            <button
-                              type="button"
-                              onClick={handleClearKey}
-                              className="text-xs text-[#B3261E] dark:text-[#F2B8B5] hover:underline font-medium cursor-pointer"
+                  <AnimatePresence mode="wait">
+                    {aiSetupMode === 'basic' ? (
+                      <motion.div
+                        key="ai-mode-basic"
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: 1 }}
+                        exit={{ opacity: 0 }}
+                        transition={draftPrefs.reduceMotion || osPrefersReducedMotion ? { duration: 0 } : FAST_FADE}
+                        className="space-y-4"
+                      >
+                        {/* Step 1 & 2: Drop-down Provider Selection + API Key & Test */}
+                        <div className="p-4 rounded-2xl bg-canvas-soft dark:bg-surface-sunk border border-line dark:border-line-strong space-y-4">
+                          <div className="space-y-1.5">
+                            <label
+                              htmlFor="select-basic-ai-provider"
+                              className="text-xs font-bold text-ink dark:text-ink block"
                             >
-                              {isDraftFa ? 'پاک کردن کلید' : 'Clear key'}
-                            </button>
-                          )}
-                        </div>
-
-                        <form onSubmit={handleSaveCustomKey} className="space-y-3">
-                          <div className="relative flex items-center">
-                            <input
-                              type={showKey ? 'text' : 'password'}
-                              value={openRouterKeyInput}
-                              onChange={(e) => setOpenRouterKeyInput(e.target.value)}
-                              placeholder={
-                                isDraftFa
-                                  ? 'کلید OpenRouter خود (sk-or-v1-...) را وارد کنید'
-                                  : 'Paste your OpenRouter key (sk-or-v1-...)'
-                              }
-                              className="w-full pl-3.5 pr-12 py-2.5 rounded-xl bg-white dark:bg-[#22301F] border border-[#DCEAD4] dark:border-[#2E402B] text-xs font-mono text-[#151E14] dark:text-[#E8F2E4] placeholder:font-sans placeholder:text-[#79747E] dark:placeholder:text-[#8D9E8A] focus:outline-none focus:ring-2 focus:ring-[#80D141]"
-                            />
-                            <button
-                              type="button"
-                              onClick={() => setShowKey(!showKey)}
-                              className="absolute right-2.5 p-1.5 rounded-lg text-[#79747E] hover:text-[#151E14] dark:hover:text-[#E8F2E4] transition-colors cursor-pointer"
-                              title={showKey ? 'Hide key' : 'Show key'}
-                            >
-                              {showKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                            </button>
-                          </div>
-
-                          <div className="space-y-2">
-                            <div className="flex items-center justify-between flex-wrap gap-1.5">
-                              <label className="text-xs font-bold text-[#151E14] dark:text-[#E8F2E4] block">
-                                {t('settings.openRouterModel', 'OpenRouter Model')}
-                              </label>
-                              <a
-                                href="https://openrouter.ai/models?variant=free&output_modalities=text"
-                                target="_blank"
-                                rel="noreferrer"
-                                className="text-[11px] text-[#3B7E10] dark:text-[#80D141] hover:underline font-bold inline-flex items-center gap-1"
-                              >
-                                <span>{t('settings.openRouterFreeModelsLink', 'Browse Free Text Models')}</span>
-                                <ExternalLink className="w-3 h-3" />
-                              </a>
-                            </div>
-
-                            <div className="flex flex-wrap gap-1.5">
-                              {OPENROUTER_MODEL_PRESETS.map((preset) => {
-                                const isSelected = openRouterModelInput === preset.id;
-                                return (
-                                  <button
-                                    key={preset.id}
-                                    type="button"
-                                    onClick={() => {
-                                      soundEngine.playPop();
-                                      setOpenRouterModelInput(preset.id);
-                                    }}
-                                    className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer border ${
-                                      isSelected
-                                        ? 'bg-[#E8F8D8] dark:bg-[#1E3800] border-[#80D141] text-[#1C3700] dark:text-[#80D141] font-bold shadow-2xs'
-                                        : 'bg-white dark:bg-[#202E1E] hover:bg-[#EDF6E8] dark:hover:bg-[#283A24] border-[#DCEAD4] dark:border-[#2E4229] text-[#3B4E37] dark:text-[#C5DDC0]'
-                                    }`}
-                                    title={preset.id}
-                                  >
-                                    {preset.name}
-                                  </button>
-                                );
-                              })}
-                            </div>
-
-                            <input
-                              type="text"
-                              value={openRouterModelInput}
-                              onChange={(e) => setOpenRouterModelInput(e.target.value)}
-                              placeholder="nvidia/nemotron-3.5-lightning:free"
-                              className="w-full px-3.5 py-2.5 rounded-xl bg-white dark:bg-[#22301F] border border-[#DCEAD4] dark:border-[#2E402B] text-xs font-mono text-[#151E14] dark:text-[#E8F2E4] focus:outline-none focus:ring-2 focus:ring-[#80D141]"
-                            />
-                            <p className="text-[11px] text-[#485B44] dark:text-[#9EB598]">
-                              {t('settings.openRouterFreeModelsHint', 'OpenRouter offers free models ending with :free (e.g., nvidia/nemotron-3.5-lightning:free)')}
-                            </p>
-                          </div>
-
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <button
-                              type="submit"
-                              disabled={
-                                !openRouterKeyInput.trim() ||
-                                (openRouterKeyInput === (draftPrefs.openRouterApiKey || '') &&
-                                  openRouterModelInput === (draftPrefs.openRouterModel || DEFAULT_OPENROUTER_MODEL))
-                              }
-                              className="min-h-[40px] px-4 py-2 rounded-xl bg-[#80D141] hover:bg-[#72BF36] disabled:opacity-40 text-[#0F2600] text-xs font-bold shadow-xs transition-all cursor-pointer"
-                            >
-                              {t('settings.saveKey', 'Save API Key')}
-                            </button>
-
-                            <button
-                              type="button"
-                              onClick={handleTestConnection}
-                              disabled={testingKey || (!openRouterKeyInput.trim() && !draftPrefs.openRouterApiKey)}
-                              className="min-h-[40px] px-3.5 py-2 rounded-xl bg-white dark:bg-[#263722] hover:bg-[#E2F2D9] dark:hover:bg-[#2E4229] disabled:opacity-40 text-[#3B4E37] dark:text-[#B6CCB0] text-xs font-bold border border-[#DCEAD4] dark:border-[#33482E] transition-all flex items-center gap-1.5 cursor-pointer"
-                            >
-                              {testingKey ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ShieldCheck className="w-3.5 h-3.5" />}
-                              <span>{t('settings.testKey', 'Test Connection')}</span>
-                            </button>
-                          </div>
-                        </form>
-
-                        <div className="flex items-center justify-between text-[11px] pt-1 flex-wrap gap-2">
-                          <span className="text-[#485B44] dark:text-[#9EB598]">
-                            {isDraftFa ? 'ذخیره‌شده محلی در مرورگر' : 'Stored locally in your browser'}
-                          </span>
-                          <a
-                            href="https://openrouter.ai/keys"
-                            target="_blank"
-                            rel="noreferrer"
-                            className="text-[#3B7E10] dark:text-[#80D141] hover:underline font-bold flex items-center gap-1"
-                          >
-                            <span>{isDraftFa ? 'دریافت کلید از OpenRouter.ai' : 'Get API key from OpenRouter.ai'}</span>
-                            <ExternalLink className="w-3 h-3" />
-                          </a>
-                        </div>
-                      </div>
-                    ) : (
-                      <div className="space-y-3.5">
-                        <div className="flex items-center justify-between">
-                          <label className="text-xs font-bold text-[#151E14] dark:text-[#E8F2E4] flex items-center gap-1.5">
-                            <Cpu className="w-3.5 h-3.5 text-[#80D141]" />
-                            <span>{t('settings.providerCustom', 'Custom OpenAI-Compatible API')}</span>
-                          </label>
-
-                          {(draftPrefs.customOpenAiApiKey ||
-                            customKeyInput ||
-                            customBaseUrlInput ||
-                            customModelInput ||
-                            customApiVersionInput) && (
-                            <button
-                              type="button"
-                              onClick={handleClearKey}
-                              className="text-xs text-[#B3261E] dark:text-[#F2B8B5] hover:underline font-medium cursor-pointer"
-                            >
-                              {isDraftFa ? 'پاک کردن تنظیمات' : 'Clear configuration'}
-                            </button>
-                          )}
-                        </div>
-
-                        <form onSubmit={handleSaveCustomKey} className="space-y-3">
-                          <div className="space-y-1">
-                            <div className="flex items-center justify-between flex-wrap gap-1">
-                              <label className="text-xs font-bold text-[#151E14] dark:text-[#E8F2E4] flex items-center gap-1.5">
-                                <Server className="w-3.5 h-3.5 text-[#80D141]" />
-                                <span>{t('settings.customEndpointLabel', 'API Base URL / Endpoint')}</span>
-                              </label>
-                              {customBaseUrlInput && (
-                                <span className="text-[11px] font-medium text-[#3B7E10] dark:text-[#80D141]">
-                                  {isLocalEndpoint(customBaseUrlInput)
-                                    ? isDraftFa
-                                      ? 'سرویس محلی (بدون نیاز به کلید)'
-                                      : 'Local server (no key needed)'
-                                    : isDraftFa
-                                    ? 'پایانه ابری (نیاز به کلید Bearer)'
-                                    : 'Cloud endpoint (Bearer key required)'}
-                                </span>
-                              )}
-                            </div>
-
-                            <input
-                              type="text"
-                              value={customBaseUrlInput}
-                              onChange={(e) => setCustomBaseUrlInput(e.target.value)}
-                              placeholder="https://api.openai.com/v1"
-                              className="w-full px-3.5 py-2.5 rounded-xl bg-white dark:bg-[#22301F] border border-[#DCEAD4] dark:border-[#2E402B] text-xs font-mono text-[#151E14] dark:text-[#E8F2E4] placeholder:font-sans placeholder:text-[#79747E] dark:placeholder:text-[#8D9E8A] focus:outline-none focus:ring-2 focus:ring-[#80D141]"
-                            />
-                            <p className="text-[11px] text-[#485B44] dark:text-[#9EB598]">
-                              {t('settings.customEndpointHint', 'Works with any OpenAI-compatible /chat/completions endpoint (local or cloud).')}
-                            </p>
-                          </div>
-
-                          <div className="space-y-1">
-                            <div className="flex items-center justify-between">
-                              <label className="text-xs font-bold text-[#151E14] dark:text-[#E8F2E4] flex items-center gap-1.5">
-                                <Key className="w-3.5 h-3.5 text-[#80D141]" />
-                                <span>{t('settings.customApiKeyLabel', 'API Key (Optional for Local)')}</span>
-                              </label>
-                              {customBaseUrlInput && isLocalEndpoint(customBaseUrlInput) && (
-                                <span className="text-[11px] text-[#556D50] dark:text-[#8EA887]">
-                                  {isDraftFa ? 'اختیاری برای سرورهای محلی' : 'Optional for local servers'}
-                                </span>
-                              )}
-                            </div>
-
+                              {t('settings.basicStepProvider', '1. Choose AI Provider')}
+                            </label>
                             <div className="relative flex items-center">
-                              <input
-                                type={showKey ? 'text' : 'password'}
-                                value={customKeyInput}
-                                onChange={(e) => setCustomKeyInput(e.target.value)}
-                                placeholder={
-                                  customBaseUrlInput && isLocalEndpoint(customBaseUrlInput)
-                                    ? isDraftFa
-                                      ? 'اختیاری برای سرورهای محلی'
-                                      : 'Optional for local servers'
-                                    : isDraftFa
-                                    ? 'کلید API را وارد کنید (Bearer token)'
-                                    : 'Paste API Key (Bearer token)'
-                                }
-                                className="w-full pl-3.5 pr-12 py-2.5 rounded-xl bg-white dark:bg-[#22301F] border border-[#DCEAD4] dark:border-[#2E402B] text-xs font-mono text-[#151E14] dark:text-[#E8F2E4] placeholder:font-sans placeholder:text-[#79747E] dark:placeholder:text-[#8D9E8A] focus:outline-none focus:ring-2 focus:ring-[#80D141]"
-                              />
+                              <select
+                                id="select-basic-ai-provider"
+                                value={activeBasicProviderId || ''}
+                                onChange={(e) => {
+                                  const picked = visibleBasicPresets.find((p) => p.id === e.target.value);
+                                  if (picked) handleSelectBasicProvider(picked);
+                                }}
+                                className="w-full appearance-none ps-3.5 pe-10 py-2.5 min-h-[44px] rounded-xl bg-white dark:bg-surface-hover border border-line dark:border-line-strong text-xs font-bold text-ink dark:text-ink focus:outline-none focus:ring-2 focus:ring-accent cursor-pointer"
+                              >
+                                {!activeBasicProviderId && (
+                                  <option value="" disabled>
+                                    {t('settings.selectProviderPlaceholder', 'Select a provider...')}
+                                  </option>
+                                )}
+                                {visibleBasicPresets.map((preset) => (
+                                  <option key={preset.id} value={preset.id}>
+                                    {t(preset.nameKey, preset.defaultName)}
+                                  </option>
+                                ))}
+                              </select>
+                              <ChevronDown className="w-4 h-4 text-ink-muted dark:text-ink-muted pointer-events-none absolute end-3" />
+                            </div>
+                            {activeBasicPreset && !hideExtraInfo && (
+                              <p className="text-[11px] text-ink-muted dark:text-ink-muted">
+                                {t(activeBasicPreset.hintKey, activeBasicPreset.defaultHint)}
+                              </p>
+                            )}
+                          </div>
+
+                          {activeBasicPreset ? (
+                            <div className="pt-3.5 border-t border-line/75 dark:border-line-strong space-y-3.5">
+                              <div className="flex items-center justify-between gap-2">
+                                <label
+                                  htmlFor="input-basic-api-key"
+                                  className="text-xs font-bold text-ink dark:text-ink flex items-center gap-1.5"
+                                >
+                                  <Key className="w-3.5 h-3.5 text-accent" />
+                                  <span>
+                                    {t('settings.basicStepKey', '2. Enter API Key')} (
+                                    {t(activeBasicPreset.nameKey, activeBasicPreset.defaultName)})
+                                  </span>
+                                </label>
+
+                                {basicKeyValue && (
+                                  <button
+                                    type="button"
+                                    onClick={handleClearKey}
+                                    className="text-xs text-[#B3261E] dark:text-[#F2B8B5] hover:underline font-medium cursor-pointer"
+                                  >
+                                    {t('settings.clearKey', 'Clear key')}
+                                  </button>
+                                )}
+                              </div>
+
+                              <div className="relative flex items-center">
+                                <input
+                                  id="input-basic-api-key"
+                                  type={showKey ? 'text' : 'password'}
+                                  dir="ltr"
+                                  value={basicKeyValue}
+                                  onChange={(e) => {
+                                    const val = e.target.value;
+                                    setTestResult(null);
+                                    if (activeBasicPreset.aiProvider === 'openrouter') {
+                                      setOpenRouterKeyInput(val);
+                                    } else {
+                                      setCustomKeyInput(val);
+                                    }
+                                  }}
+                                  placeholder={activeBasicPreset.keyPlaceholder}
+                                  className="w-full pl-3.5 pr-12 py-2.5 rounded-xl bg-white dark:bg-surface-hover border border-line dark:border-line-strong text-xs font-mono text-left text-ink dark:text-ink placeholder:text-[#79747E] dark:placeholder:text-ink-soft focus:outline-none focus:ring-2 focus:ring-accent"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => setShowKey(!showKey)}
+                                  className="absolute right-2.5 p-1.5 rounded-lg text-ink-muted dark:text-ink-muted hover:text-ink dark:hover:text-ink transition-colors cursor-pointer"
+                                  title={showKey ? 'Hide key' : 'Show key'}
+                                >
+                                  {showKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                                </button>
+                              </div>
+
+                              <div>
+                                <button
+                                  id="btn-basic-test-connection"
+                                  type="button"
+                                  onClick={handleTestConnection}
+                                  disabled={testingKey || !basicKeyValue.trim()}
+                                  className="min-h-[42px] px-4 py-2.5 rounded-xl bg-accent hover:bg-accent-hover disabled:opacity-40 text-accent-fg text-xs font-bold shadow-xs transition-colors duration-150 ease-out flex items-center gap-2 cursor-pointer"
+                                >
+                                  {testingKey ? (
+                                    <Hourglass className="w-4 h-4 opacity-80" />
+                                  ) : (
+                                    <ShieldCheck className="w-4 h-4" />
+                                  )}
+                                  <span>{t('settings.testKey', 'Test Connection')}</span>
+                                </button>
+                              </div>
+
+                              <div className="flex items-center justify-between text-[11px] pt-1 flex-wrap gap-2">
+                                {!hideExtraInfo && (
+                                  <span className="text-ink-muted dark:text-ink-muted">
+                                    {t('settings.storedLocally', 'Stored locally in your browser')}
+                                  </span>
+                                )}
+                                <a
+                                  href={activeBasicPreset.keyUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="text-accent-text dark:text-accent hover:underline font-bold flex items-center gap-1"
+                                >
+                                  <span>
+                                    {t('settings.getApiKeyFrom', 'Get API key from {name}').replace(
+                                      '{name}',
+                                      activeBasicPreset.keySourceName
+                                    )}
+                                  </span>
+                                  <ExternalLink className="w-3 h-3" />
+                                </a>
+                              </div>
+                            </div>
+                          ) : (
+                            <div className="pt-3.5 border-t border-line/75 dark:border-line-strong flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                              <div className="flex items-start gap-2.5">
+                                <Server className="w-4 h-4 text-accent shrink-0 mt-0.5" />
+                                <p className="text-xs text-ink-muted dark:text-ink-muted leading-relaxed">
+                                  {t(
+                                    'settings.basicCustomActiveNotice',
+                                    'A custom endpoint is currently configured. Pick a provider above to switch, or open Advanced mode to edit it.'
+                                  )}
+                                </p>
+                              </div>
                               <button
                                 type="button"
-                                onClick={() => setShowKey(!showKey)}
-                                className="absolute right-2.5 p-1.5 rounded-lg text-[#79747E] hover:text-[#151E14] dark:hover:text-[#E8F2E4] transition-colors cursor-pointer"
-                                title={showKey ? 'Hide key' : 'Show key'}
+                                onClick={() => handleAiSetupModeChange('advanced')}
+                                className="min-h-[38px] px-3.5 py-2 rounded-xl bg-white dark:bg-line hover:bg-surface-hover dark:hover:bg-line-strong text-ink dark:text-ink text-xs font-bold border border-line dark:border-line-strong transition-colors cursor-pointer shrink-0 self-start sm:self-auto"
                               >
-                                {showKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                                {t('settings.switchToAdvanced', 'Open Advanced Mode')}
                               </button>
                             </div>
+                          )}
+                        </div>
+                      </motion.div>
+                    ) : (
+                      <motion.div
+                        key="ai-mode-advanced"
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: 1 }}
+                        exit={{ opacity: 0 }}
+                        transition={draftPrefs.reduceMotion || osPrefersReducedMotion ? { duration: 0 } : FAST_FADE}
+                        className="space-y-4"
+                      >
+                        {/* Custom OpenAI-Compatible API Configuration */}
+                        <div className="p-4 rounded-2xl bg-canvas-soft dark:bg-surface-sunk border border-line dark:border-line-strong space-y-3.5">
+                          <div className="flex items-center justify-between">
+                            <label className="text-xs font-bold text-ink dark:text-ink flex items-center gap-1.5">
+                              <Cpu className="w-3.5 h-3.5 text-accent" />
+                              <span>{t('settings.providerCustom', 'Custom OpenAI-Compatible API')}</span>
+                            </label>
+
+                            {(draftPrefs.customOpenAiApiKey ||
+                              customKeyInput ||
+                              customBaseUrlInput ||
+                              customModelInput ||
+                              customApiVersionInput) && (
+                              <button
+                                type="button"
+                                onClick={handleClearKey}
+                                className="text-xs text-[#B3261E] dark:text-[#F2B8B5] hover:underline font-medium cursor-pointer"
+                              >
+                                {t('settings.clearConfig', 'Clear configuration')}
+                              </button>
+                            )}
                           </div>
 
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <form onSubmit={handleSaveCustomKey} className="space-y-3">
                             <div className="space-y-1">
-                              <label className="text-xs font-bold text-[#151E14] dark:text-[#E8F2E4] flex items-center gap-1.5">
-                                <Zap className="w-3.5 h-3.5 text-[#80D141]" />
-                                <span>{t('settings.customModelLabel', 'Model Name / ID')}</span>
-                              </label>
+                              <div className="flex items-center justify-between flex-wrap gap-1">
+                                <label className="text-xs font-bold text-ink dark:text-ink flex items-center gap-1.5">
+                                  <Server className="w-3.5 h-3.5 text-accent" />
+                                  <span>{t('settings.customEndpointLabel', 'API Base URL / Endpoint')}</span>
+                                </label>
+                                {customBaseUrlInput && (
+                                  <span className="text-[11px] font-medium text-accent-text dark:text-accent">
+                                    {isLocalEndpoint(customBaseUrlInput)
+                                      ? t('settings.localServerHint', 'Local server (no key needed)')
+                                      : t('settings.cloudEndpointHint', 'Cloud endpoint (Bearer key required)')}
+                                  </span>
+                                )}
+                              </div>
+
                               <input
                                 type="text"
-                                value={customModelInput}
-                                onChange={(e) => setCustomModelInput(e.target.value)}
-                                placeholder="e.g. gpt-4o, llama3.3, deepseek-chat"
-                                className="w-full px-3.5 py-2.5 rounded-xl bg-white dark:bg-[#22301F] border border-[#DCEAD4] dark:border-[#2E402B] text-xs font-mono text-[#151E14] dark:text-[#E8F2E4] placeholder:font-sans placeholder:text-[#79747E] dark:placeholder:text-[#8D9E8A] focus:outline-none focus:ring-2 focus:ring-[#80D141]"
+                                dir="ltr"
+                                value={customBaseUrlInput}
+                                onChange={(e) => {
+                                  setCustomBaseUrlInput(e.target.value);
+                                  setDraftPrefs((prev) =>
+                                    prev.aiProvider === 'custom' ? prev : { ...prev, aiProvider: 'custom' }
+                                  );
+                                }}
+                                placeholder="https://api.openai.com/v1"
+                                className="w-full px-3.5 py-2.5 rounded-xl bg-white dark:bg-surface-hover border border-line dark:border-line-strong text-xs font-mono text-left text-ink dark:text-ink placeholder:font-sans placeholder:text-[#79747E] dark:placeholder:text-ink-soft focus:outline-none focus:ring-2 focus:ring-accent"
                               />
+                              {!hideExtraInfo && (
+                                <p className="text-[11px] text-ink-muted dark:text-ink-muted">
+                                  {t(
+                                    'settings.customEndpointHint',
+                                    'Works with any OpenAI-compatible /chat/completions endpoint (local or cloud).'
+                                  )}
+                                </p>
+                              )}
                             </div>
 
                             <div className="space-y-1">
-                              <label className="text-xs font-bold text-[#151E14] dark:text-[#E8F2E4] flex items-center gap-1.5">
-                                <Sliders className="w-3.5 h-3.5 text-[#80D141]" />
-                                <span>{t('settings.customApiVersionLabel', 'API Version (Optional)')}</span>
-                              </label>
-                              <input
-                                type="text"
-                                value={customApiVersionInput}
-                                onChange={(e) => setCustomApiVersionInput(e.target.value)}
-                                placeholder="e.g. 2024-02-15-preview (Azure)"
-                                className="w-full px-3.5 py-2.5 rounded-xl bg-white dark:bg-[#22301F] border border-[#DCEAD4] dark:border-[#2E402B] text-xs font-mono text-[#151E14] dark:text-[#E8F2E4] placeholder:font-sans placeholder:text-[#79747E] dark:placeholder:text-[#8D9E8A] focus:outline-none focus:ring-2 focus:ring-[#80D141]"
-                              />
+                              <div className="flex items-center justify-between">
+                                <label className="text-xs font-bold text-ink dark:text-ink flex items-center gap-1.5">
+                                  <Key className="w-3.5 h-3.5 text-accent" />
+                                  <span>{t('settings.customApiKeyLabel', 'API Key (Optional for Local)')}</span>
+                                </label>
+                                {!hideExtraInfo && customBaseUrlInput && isLocalEndpoint(customBaseUrlInput) && (
+                                  <span className="text-[11px] text-ink-muted dark:text-ink-soft">
+                                    {t('settings.optionalLocalHint', 'Optional for local servers')}
+                                  </span>
+                                )}
+                              </div>
+
+                              <div className="relative flex items-center">
+                                <input
+                                  type={showKey ? 'text' : 'password'}
+                                  dir="ltr"
+                                  value={customKeyInput}
+                                  onChange={(e) => {
+                                    setCustomKeyInput(e.target.value);
+                                    setDraftPrefs((prev) =>
+                                      prev.aiProvider === 'custom' ? prev : { ...prev, aiProvider: 'custom' }
+                                    );
+                                  }}
+                                  placeholder={
+                                    customBaseUrlInput && isLocalEndpoint(customBaseUrlInput)
+                                      ? t('settings.optionalLocalHint', 'Optional for local servers')
+                                      : t('settings.pasteApiKeyPlaceholder', 'Paste API Key (Bearer token)')
+                                  }
+                                  className="w-full pl-3.5 pr-12 py-2.5 rounded-xl bg-white dark:bg-surface-hover border border-line dark:border-line-strong text-xs font-mono text-left text-ink dark:text-ink placeholder:font-sans placeholder:text-[#79747E] dark:placeholder:text-ink-soft focus:outline-none focus:ring-2 focus:ring-accent"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => setShowKey(!showKey)}
+                                  className="absolute right-2.5 p-1.5 rounded-lg text-ink-muted dark:text-ink-muted hover:text-ink dark:hover:text-ink transition-colors cursor-pointer"
+                                  title={showKey ? 'Hide key' : 'Show key'}
+                                >
+                                  {showKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                                </button>
+                              </div>
                             </div>
-                          </div>
 
-                          <div className="flex items-center gap-2 pt-1 flex-wrap">
-                            <button
-                              type="submit"
-                              className="min-h-[40px] px-4 py-2 rounded-xl bg-[#80D141] hover:bg-[#72BF36] text-[#0F2600] text-xs font-bold shadow-xs transition-all cursor-pointer"
-                            >
-                              {t('settings.saveKey', 'Save Configuration')}
-                            </button>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                              <div className="space-y-1">
+                                <label className="text-xs font-bold text-ink dark:text-ink flex items-center gap-1.5">
+                                  <Zap className="w-3.5 h-3.5 text-accent" />
+                                  <span>{t('settings.customModelLabel', 'Model Name / ID')}</span>
+                                </label>
+                                <input
+                                  type="text"
+                                  dir="ltr"
+                                  value={customModelInput}
+                                  onChange={(e) => {
+                                    setCustomModelInput(e.target.value);
+                                    setDraftPrefs((prev) =>
+                                      prev.aiProvider === 'custom' ? prev : { ...prev, aiProvider: 'custom' }
+                                    );
+                                  }}
+                                  placeholder="e.g. gpt-4o, llama3.3, deepseek-chat"
+                                  className="w-full px-3.5 py-2.5 rounded-xl bg-white dark:bg-surface-hover border border-line dark:border-line-strong text-xs font-mono text-left text-ink dark:text-ink placeholder:font-sans placeholder:text-[#79747E] dark:placeholder:text-ink-soft focus:outline-none focus:ring-2 focus:ring-accent"
+                                />
+                              </div>
 
-                            <button
-                              type="button"
-                              onClick={handleTestConnection}
-                              disabled={testingKey}
-                              className="min-h-[40px] px-3.5 py-2 rounded-xl bg-white dark:bg-[#263722] hover:bg-[#E2F2D9] dark:hover:bg-[#2E4229] disabled:opacity-40 text-[#3B4E37] dark:text-[#B6CCB0] text-xs font-bold border border-[#DCEAD4] dark:border-[#33482E] transition-all flex items-center gap-1.5 cursor-pointer"
-                            >
-                              {testingKey ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ShieldCheck className="w-3.5 h-3.5" />}
-                              <span>{t('settings.testKey', 'Test Connection')}</span>
-                            </button>
-                          </div>
-                        </form>
-                      </div>
+                              <div className="space-y-1">
+                                <label className="text-xs font-bold text-ink dark:text-ink flex items-center gap-1.5">
+                                  <Sliders className="w-3.5 h-3.5 text-accent" />
+                                  <span>{t('settings.customApiVersionLabel', 'API Version (Optional)')}</span>
+                                </label>
+                                <input
+                                  type="text"
+                                  dir="ltr"
+                                  value={customApiVersionInput}
+                                  onChange={(e) => {
+                                    setCustomApiVersionInput(e.target.value);
+                                    setDraftPrefs((prev) =>
+                                      prev.aiProvider === 'custom' ? prev : { ...prev, aiProvider: 'custom' }
+                                    );
+                                  }}
+                                  placeholder="e.g. 2024-02-15-preview (Azure)"
+                                  className="w-full px-3.5 py-2.5 rounded-xl bg-white dark:bg-surface-hover border border-line dark:border-line-strong text-xs font-mono text-left text-ink dark:text-ink placeholder:font-sans placeholder:text-[#79747E] dark:placeholder:text-ink-soft focus:outline-none focus:ring-2 focus:ring-accent"
+                                />
+                              </div>
+                            </div>
+
+                            <div className="flex items-center gap-2 pt-1 flex-wrap">
+                              <button
+                                type="submit"
+                                className="min-h-[40px] px-4 py-2 rounded-xl bg-accent hover:bg-accent-hover text-accent-fg text-xs font-bold shadow-xs transition-colors duration-150 ease-out cursor-pointer"
+                              >
+                                {t('settings.saveKey', 'Save Configuration')}
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={handleTestConnection}
+                                disabled={testingKey}
+                                className="min-h-[40px] px-3.5 py-2 rounded-xl bg-white dark:bg-surface-muted hover:bg-surface-hover dark:hover:bg-surface-hover disabled:opacity-40 text-ink dark:text-ink text-xs font-bold border border-line-strong dark:border-line-strong transition-colors duration-150 ease-out flex items-center gap-1.5 cursor-pointer"
+                              >
+                                {testingKey ? (
+                                  <Hourglass className="w-3.5 h-3.5 opacity-80" />
+                                ) : (
+                                  <ShieldCheck className="w-3.5 h-3.5" />
+                                )}
+                                <span>{t('settings.testKey', 'Test Connection')}</span>
+                              </button>
+                            </div>
+                          </form>
+                        </div>
+                      </motion.div>
                     )}
-                  </div>
+                  </AnimatePresence>
 
                   {/* Test Result Feedback Banners */}
                   <AnimatePresence>
                     {keySavedMessage && (
                       <motion.div
-                        initial={{ opacity: 0, y: -6 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        exit={{ opacity: 0, y: -6 }}
-                        className="p-3 rounded-xl bg-[#E8F8D8] dark:bg-[#1E3800] border border-[#80D141]/50 text-xs font-bold text-[#1C3700] dark:text-[#80D141] flex items-center gap-2"
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: 1 }}
+                        exit={{ opacity: 0 }}
+                        transition={FAST_FADE}
+                        className="p-3 rounded-xl bg-accent-tint dark:bg-accent-tint border border-accent/50 text-xs font-bold text-accent-text-strong dark:text-accent flex items-center gap-2"
                       >
                         <CheckCircle2 className="w-4 h-4 shrink-0" />
                         <span>{keySavedMessage}</span>
@@ -1790,29 +2221,26 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
 
                     {testResult && (
                       <motion.div
-                        initial={{ opacity: 0, y: -6 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        exit={{ opacity: 0, y: -6 }}
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: 1 }}
+                        exit={{ opacity: 0 }}
+                        transition={FAST_FADE}
                         className={`p-3 rounded-xl border text-xs font-medium flex items-start gap-2 ${
                           testResult.success
-                            ? 'bg-[#E8F8D8] dark:bg-[#1E3800] border-[#80D141]/50 text-[#1C3700] dark:text-[#80D141]'
+                            ? 'bg-accent-tint dark:bg-accent-tint border-accent/50 text-accent-text-strong dark:text-accent'
                             : 'bg-red-50 dark:bg-red-950/60 border-red-200 dark:border-red-900/60 text-red-800 dark:text-red-300'
                         }`}
                       >
                         {testResult.success ? (
-                          <ShieldCheck className="w-4 h-4 shrink-0 text-[#80D141] mt-0.5" />
+                          <ShieldCheck className="w-4 h-4 shrink-0 text-accent mt-0.5" />
                         ) : (
                           <AlertCircle className="w-4 h-4 shrink-0 text-red-600 dark:text-red-400 mt-0.5" />
                         )}
                         <div className="flex-1">
                           <span className="font-bold">
                             {testResult.success
-                              ? isDraftFa
-                                ? 'اتصال موفق: '
-                                : 'Connection Verified: '
-                              : isDraftFa
-                              ? 'خطا در اتصال: '
-                              : 'Connection Issue: '}
+                              ? t('settings.connectionVerifiedPrefix', 'Connection Verified: ')
+                              : t('settings.connectionIssuePrefix', 'Connection Issue: ')}
                           </span>
                           <span>{testResult.message}</span>
                         </div>
@@ -1827,218 +2255,226 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                     )}
                   </AnimatePresence>
 
-                  {/* Interactive API Key Tester & Single-Turn Query Playground */}
-                  <div
-                    id="section-api-test-playground"
-                    className="p-4 sm:p-5 rounded-2xl bg-[#F7FAF4] dark:bg-[#1C2919] border border-[#DCEAD4] dark:border-[#2A3E26] space-y-3.5"
-                  >
-                    <div className="flex items-start gap-2.5">
-                      <div className="w-8 h-8 rounded-xl bg-[#E8F8D8] dark:bg-[#20361C] border border-[#80D141]/50 flex items-center justify-center text-[#234A00] dark:text-[#80D141] shrink-0">
-                        <Terminal className="w-4 h-4 stroke-[2.5]" />
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <h4 className="text-xs sm:text-sm font-bold text-[#151E14] dark:text-[#E8F2E4]">
-                          {t('settings.testPlaygroundTitle', 'API Key Tester & Query Playground')}
-                        </h4>
-                        <p className="text-[11px] text-[#485B44] dark:text-[#9EB598] mt-0.5">
-                          {t(
-                            'settings.testPlaygroundDesc',
-                            'Send a single-turn prompt to verify your API key and chosen model respond accurately in real time.'
-                          )}
-                        </p>
-                      </div>
-                    </div>
-
-                    {/* Quick Sample Prompts */}
-                    <div className="space-y-1.5">
-                      <span className="text-[11px] font-semibold text-[#485B44] dark:text-[#9EB598]">
-                        {t('settings.samplePrompts', 'Quick Examples')}
-                      </span>
-                      <div className="flex flex-wrap gap-1.5">
-                        {[
-                          t('settings.samplePrompt1', "What's your name and model version?"),
-                          t('settings.samplePrompt2', 'Give 1 micro-step to start when overwhelmed (under 15 words).'),
-                          t('settings.samplePrompt3', 'Give 1 practical tip to break task paralysis (under 15 words).'),
-                        ].map((sampleQ) => (
-                          <button
-                            key={sampleQ}
-                            type="button"
-                            onClick={() => {
-                              setTestPromptInput(sampleQ);
-                              handleSendTestPrompt(sampleQ);
-                            }}
-                            disabled={testingPrompt}
-                            className="px-2.5 py-1.5 rounded-xl text-[11px] font-medium bg-white dark:bg-[#243321] hover:bg-[#E8F8D8] dark:hover:bg-[#2C4028] text-[#3B4E37] dark:text-[#C5DDC0] border border-[#DCEAD4] dark:border-[#30442B] transition-colors cursor-pointer disabled:opacity-50 text-start"
-                          >
-                            {sampleQ}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    {/* Prompt Input & Send */}
-                    <form
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        handleSendTestPrompt();
-                      }}
-                      className="flex flex-col sm:flex-row gap-2"
+                  {/* Interactive API Key Tester & Single-Turn Query Playground (Advanced Mode) */}
+                  {aiSetupMode === 'advanced' && (
+                    <div
+                      id="section-api-test-playground"
+                      className="p-4 sm:p-5 rounded-2xl bg-canvas-soft dark:bg-surface-sunk border border-line dark:border-line-strong space-y-3.5"
                     >
-                      <input
-                        type="text"
-                        value={testPromptInput}
-                        onChange={(e) => setTestPromptInput(e.target.value)}
-                        placeholder={t(
-                          'settings.testPromptPlaceholder',
-                          'Type a prompt to test your API key (e.g., What is your model name?)...'
-                        )}
-                        className="w-full sm:flex-1 min-w-0 px-3.5 py-2.5 rounded-xl bg-white dark:bg-[#22301F] border border-[#DCEAD4] dark:border-[#2E402B] text-xs text-[#151E14] dark:text-[#E8F2E4] placeholder:text-[#79747E] dark:placeholder:text-[#8D9E8A] focus:outline-none focus:ring-2 focus:ring-[#80D141]"
-                      />
+                      <div className="flex items-start gap-2.5">
+                        <div className="w-8 h-8 rounded-xl bg-accent-tint dark:bg-accent-tint border border-accent/50 flex items-center justify-center text-accent-text-strong dark:text-accent shrink-0">
+                          <Terminal className="w-4 h-4 stroke-[2.5]" />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <h4 className="text-xs sm:text-sm font-bold text-ink dark:text-ink">
+                            {t('settings.testPlaygroundTitle', 'API Key Tester & Query Playground')}
+                          </h4>
+                          {!hideExtraInfo && (
+                            <p className="text-[11px] text-ink-muted dark:text-ink-muted mt-0.5">
+                              {t(
+                                'settings.testPlaygroundDesc',
+                                'Send a single-turn prompt to verify your API key and chosen model respond accurately in real time.'
+                              )}
+                            </p>
+                          )}
+                        </div>
+                      </div>
 
-                      <button
-                        type="submit"
-                        disabled={testingPrompt || !testPromptInput.trim()}
-                        className="w-full sm:w-auto min-h-[40px] px-4 py-2.5 rounded-xl bg-[#80D141] hover:bg-[#72BF36] disabled:opacity-40 text-[#0F2600] text-xs font-bold shadow-xs transition-all flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
-                      >
-                        {testingPrompt ? (
-                          <>
-                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                            <span>{t('settings.testingPrompt', 'Sending Query...')}</span>
-                          </>
-                        ) : (
-                          <>
-                            <Send className="w-3.5 h-3.5 stroke-[2.5] rtl:rotate-180" />
-                            <span>{t('settings.sendTestPrompt', 'Send Test Query')}</span>
-                          </>
-                        )}
-                      </button>
-                    </form>
-
-                    {/* Model Response Container */}
-                    <div className="space-y-1.5 pt-1">
-                      <div className="flex items-center justify-between text-xs font-bold text-[#151E14] dark:text-[#E8F2E4] flex-wrap gap-1.5">
-                        <span className="flex items-center gap-1.5">
-                          <MessageSquare className="w-3.5 h-3.5 text-[#80D141]" />
-                          <span>{t('settings.testResponseLabel', 'Model Response')}</span>
+                      {/* Quick Sample Prompts */}
+                      <div className="space-y-1.5">
+                        <span className="text-[11px] font-semibold text-ink-muted dark:text-ink-muted">
+                          {t('settings.samplePrompts', 'Quick Examples')}
                         </span>
-
-                        {promptTestResult && (
-                          <div className="flex items-center gap-3 text-[11px] font-medium text-[#485B44] dark:text-[#9EB598]">
-                            {promptTestResult.latencyMs > 0 && (
-                              <span className="font-mono tabular-nums">{promptTestResult.latencyMs}ms</span>
-                            )}
-
-                            {promptTestResult.response && (
-                              <button
-                                type="button"
-                                onClick={handleCopyTestResponse}
-                                className="hover:text-[#151E14] dark:hover:text-[#E8F2E4] flex items-center gap-1 cursor-pointer"
-                              >
-                                {copiedResponse ? (
-                                  <>
-                                    <Check className="w-3.5 h-3.5 text-emerald-600" />
-                                    <span className="text-emerald-600 dark:text-emerald-400 font-bold">
-                                      {t('settings.copiedResponse', 'Copied!')}
-                                    </span>
-                                  </>
-                                ) : (
-                                  <>
-                                    <Copy className="w-3.5 h-3.5" />
-                                    <span>{t('settings.copyResponse', 'Copy')}</span>
-                                  </>
-                                )}
-                              </button>
-                            )}
-
+                        <div className="flex flex-wrap gap-1.5">
+                          {[
+                            t('settings.samplePrompt1', "What's your name and model version?"),
+                            t('settings.samplePrompt2', 'Give 1 micro-step to start when overwhelmed (under 15 words).'),
+                            t('settings.samplePrompt3', 'Give 1 practical tip to break task paralysis (under 15 words).'),
+                          ].map((sampleQ) => (
                             <button
+                              key={sampleQ}
                               type="button"
                               onClick={() => {
-                                setPromptTestResult(null);
-                                setTestPromptInput('');
+                                setTestPromptInput(sampleQ);
+                                handleSendTestPrompt(sampleQ);
                               }}
-                              className="text-[#79747E] hover:text-[#B3261E] dark:hover:text-[#F2B8B5] transition-colors cursor-pointer"
+                              disabled={testingPrompt}
+                              className="px-2.5 py-1.5 rounded-xl text-[11px] font-medium bg-white dark:bg-surface-hover hover:bg-accent-tint dark:hover:bg-line-strong text-ink-muted dark:text-accent-ink-badge border border-line dark:border-line-strong transition-colors cursor-pointer disabled:opacity-50 text-start"
                             >
-                              {t('settings.clearResponse', 'Clear')}
+                              {sampleQ}
                             </button>
-                          </div>
-                        )}
+                          ))}
+                        </div>
                       </div>
 
-                      <div
-                        id="api-test-output-box"
-                        className={`p-3.5 rounded-xl border text-xs leading-relaxed transition-colors min-h-[72px] flex flex-col justify-center ${
-                          testingPrompt
-                            ? 'bg-white dark:bg-[#202E1D] border-[#80D141]/50 text-[#485B44] dark:text-[#9EB598]'
-                            : promptTestResult?.success
-                            ? 'bg-white dark:bg-[#1E2D1B] border-[#80D141]/50 text-[#151E14] dark:text-[#E8F2E4] shadow-2xs'
-                            : promptTestResult?.error
-                            ? 'bg-red-50/70 dark:bg-red-950/40 border-red-200 dark:border-red-900/50 text-red-900 dark:text-red-300'
-                            : 'bg-white/60 dark:bg-[#202E1D]/50 border-dashed border-[#DCEAD4] dark:border-[#2C3E27] text-[#79747E] dark:text-[#8D9E8A]'
-                        }`}
+                      {/* Prompt Input & Send */}
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          handleSendTestPrompt();
+                        }}
+                        className="flex flex-col sm:flex-row gap-2"
                       >
-                        {testingPrompt ? (
-                          <div className="flex items-center gap-2 text-xs font-medium text-[#3B4E37] dark:text-[#A7C59E]">
-                            <Loader2 className="w-4 h-4 animate-spin text-[#80D141]" />
-                            <span>
-                              {isDraftFa
-                                ? `در حال ارسال پرسش به ${selectedProvider === 'custom' ? 'API سفارشی' : 'OpenRouter'}...`
-                                : `Querying ${selectedProvider === 'custom' ? 'Custom API' : 'OpenRouter'} (${
-                                    selectedProvider === 'custom'
-                                      ? customModelInput || DEFAULT_CUSTOM_OPENAI_MODEL
-                                      : openRouterModelInput || DEFAULT_OPENROUTER_MODEL
-                                  })...`}
-                            </span>
-                          </div>
-                        ) : promptTestResult?.success ? (
-                          <div className="space-y-1.5">
-                            <div className="flex items-center gap-1.5 text-[11px] font-bold text-emerald-700 dark:text-emerald-400">
-                              <CheckCircle2 className="w-3.5 h-3.5" />
-                              <span>{promptTestResult.model}</span>
-                              <span className="text-[#79747E] dark:text-[#8D9E8A] font-normal font-mono tabular-nums">
-                                · {promptTestResult.timestamp}
+                        <input
+                          type="text"
+                          value={testPromptInput}
+                          onChange={(e) => setTestPromptInput(e.target.value)}
+                          placeholder={t(
+                            'settings.testPromptPlaceholder',
+                            'Type a prompt to test your API key (e.g., What is your model name?)...'
+                          )}
+                          className="w-full sm:flex-1 min-w-0 px-3.5 py-2.5 rounded-xl bg-white dark:bg-surface-hover border border-line dark:border-line-strong text-xs text-ink dark:text-ink placeholder:text-[#79747E] dark:placeholder:text-ink-soft focus:outline-none focus:ring-2 focus:ring-accent"
+                        />
+
+                        <button
+                          type="submit"
+                          disabled={testingPrompt || !testPromptInput.trim()}
+                          className="w-full sm:w-auto min-h-[40px] px-4 py-2.5 rounded-xl bg-accent hover:bg-accent-hover disabled:opacity-40 text-accent-fg text-xs font-bold shadow-xs transition-colors duration-150 ease-out flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
+                        >
+                          {testingPrompt ? (
+                            <>
+                              <Hourglass className="w-3.5 h-3.5 opacity-80" />
+                              <span>{t('settings.testingPrompt', 'Sending Query...')}</span>
+                            </>
+                          ) : (
+                            <>
+                              <Send className="w-3.5 h-3.5 stroke-[2.5] rtl:rotate-180" />
+                              <span>{t('settings.sendTestPrompt', 'Send Test Query')}</span>
+                            </>
+                          )}
+                        </button>
+                      </form>
+
+                      {/* Model Response Container */}
+                      <div className="space-y-1.5 pt-1">
+                        <div className="flex items-center justify-between text-xs font-bold text-ink dark:text-ink flex-wrap gap-1.5">
+                          <span className="flex items-center gap-1.5">
+                            <MessageSquare className="w-3.5 h-3.5 text-accent" />
+                            <span>{t('settings.testResponseLabel', 'Model Response')}</span>
+                          </span>
+
+                          {promptTestResult && (
+                            <div className="flex items-center gap-3 text-[11px] font-medium text-ink-muted dark:text-ink-muted">
+                              {promptTestResult.latencyMs > 0 && (
+                                <span className="font-mono tabular-nums">{promptTestResult.latencyMs}ms</span>
+                              )}
+
+                              {promptTestResult.response && (
+                                <button
+                                  type="button"
+                                  onClick={handleCopyTestResponse}
+                                  className="hover:text-ink dark:hover:text-ink flex items-center gap-1 cursor-pointer"
+                                >
+                                  {copiedResponse ? (
+                                    <>
+                                      <Check className="w-3.5 h-3.5 text-emerald-600" />
+                                      <span className="text-emerald-600 dark:text-emerald-400 font-bold">
+                                        {t('settings.copiedResponse', 'Copied!')}
+                                      </span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Copy className="w-3.5 h-3.5" />
+                                      <span>{t('settings.copyResponse', 'Copy')}</span>
+                                    </>
+                                  )}
+                                </button>
+                              )}
+
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setPromptTestResult(null);
+                                  setTestPromptInput('');
+                                }}
+                                className="text-ink-muted dark:text-ink-muted hover:text-[#B3261E] dark:hover:text-[#F2B8B5] transition-colors cursor-pointer"
+                              >
+                                {t('settings.clearResponse', 'Clear')}
+                              </button>
+                            </div>
+                          )}
+                        </div>
+
+                        <div
+                          id="api-test-output-box"
+                          className={`p-3.5 rounded-xl border text-xs leading-relaxed transition-colors min-h-[72px] flex flex-col justify-center ${
+                            testingPrompt
+                              ? 'bg-white dark:bg-surface-muted border-accent/50 text-ink-muted dark:text-ink-muted'
+                              : promptTestResult?.success
+                              ? 'bg-white dark:bg-surface-sunk border-accent/50 text-ink dark:text-ink shadow-2xs'
+                              : promptTestResult?.error
+                              ? 'bg-red-50/70 dark:bg-red-950/40 border-red-200 dark:border-red-900/50 text-red-900 dark:text-red-300'
+                              : 'bg-white/60 dark:bg-surface-muted/50 border-dashed border-line dark:border-line-strong text-ink-muted dark:text-ink-soft'
+                          }`}
+                        >
+                          {testingPrompt ? (
+                            <div className="flex items-center gap-2 text-xs font-medium text-ink-muted dark:text-accent-ink-badge">
+                              <Hourglass className="w-4 h-4 opacity-80 text-accent" />
+                              <span>
+                                {t('settings.queryingCustomApi', 'Querying Custom API ({model})...').replace(
+                                  '{model}',
+                                  customModelInput || DEFAULT_CUSTOM_OPENAI_MODEL
+                                )}
                               </span>
                             </div>
-                            <div className="whitespace-pre-wrap font-sans text-xs text-[#151E14] dark:text-[#E8F2E4] selection:bg-[#80D141]/30">
-                              {promptTestResult.response}
+                          ) : promptTestResult?.success ? (
+                            <div className="space-y-1.5">
+                              <div className="flex items-center gap-1.5 text-[11px] font-bold text-emerald-700 dark:text-emerald-400">
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                                <span>{promptTestResult.model}</span>
+                                <span className="text-ink-muted dark:text-ink-soft font-normal font-mono tabular-nums">
+                                  · {promptTestResult.timestamp}
+                                </span>
+                              </div>
+                              <div className="whitespace-pre-wrap font-sans text-xs text-ink dark:text-ink selection:bg-accent/30">
+                                {promptTestResult.response}
+                              </div>
                             </div>
-                          </div>
-                        ) : promptTestResult?.error ? (
-                          <div className="space-y-1">
-                            <div className="flex items-center gap-1.5 text-[11px] font-bold text-red-700 dark:text-red-400">
-                              <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                              <span>{isDraftFa ? 'خطا در اجرای پرسش' : 'Query Failed'}</span>
+                          ) : promptTestResult?.error ? (
+                            <div className="space-y-1">
+                              <div className="flex items-center gap-1.5 text-[11px] font-bold text-red-700 dark:text-red-400">
+                                <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                                <span>{t('settings.queryFailed', 'Query Failed')}</span>
+                              </div>
+                              <p className="text-xs text-red-800 dark:text-red-300">{promptTestResult.error}</p>
                             </div>
-                            <p className="text-xs text-red-800 dark:text-red-300">{promptTestResult.error}</p>
-                          </div>
-                        ) : (
-                          <div className="text-[11px] text-[#79747E] dark:text-[#8D9E8A] italic">
-                            {t('settings.noResponseYet', 'Type a prompt above or pick a quick example to test your API key response.')}
-                          </div>
+                          ) : (
+                            <div className="text-[11px] text-ink-muted dark:text-ink-soft italic">
+                              {t(
+                                'settings.noResponseYet',
+                                'Type a prompt above or pick a quick example to test your API key response.'
+                              )}
+                            </div>
+                          )}
+                        </div>
+
+                        {!hideExtraInfo && (
+                          <p className="text-[11px] text-ink-muted dark:text-ink-soft pt-0.5">
+                            {t(
+                              'settings.isolatedContextHint',
+                              'All queries are completely independent single-turn calls (zero conversation context or history retained).'
+                            )}
+                          </p>
                         )}
                       </div>
-
-                      <p className="text-[11px] text-[#556950] dark:text-[#8DA589] pt-0.5">
-                        {t(
-                          'settings.isolatedContextHint',
-                          'All queries are completely independent single-turn calls (zero conversation context or history retained).'
-                        )}
-                      </p>
                     </div>
-                  </div>
+                  )}
                 </div>
 
                 {/* Smart Planner Custom Instructions */}
                 <div
                   id="section-settings-planner-instructions"
-                  className="pt-6 border-t border-[#DCEAD4]/75 dark:border-[#263722] space-y-3"
+                  className="pt-6 border-t border-line/75 dark:border-line space-y-3"
                 >
                   <div>
-                    <h4 className="text-sm font-bold text-[#151E14] dark:text-[#E8F2E4]">
+                    <h4 className="text-sm font-bold text-ink dark:text-ink">
                       {t('settings.plannerInstructionsSection', 'Smart Planner Custom Instructions')}
                     </h4>
-                    <p className="text-xs text-[#485B44] dark:text-[#9EB598] mt-0.5">
-                      {t('settings.plannerInstructionsDesc', 'Persistent rules & preferences for how AI structures your daily schedules')}
-                    </p>
+                    {!hideExtraInfo && (
+                      <p className="text-xs text-ink-muted dark:text-ink-muted mt-0.5">
+                        {t('settings.plannerInstructionsDesc', 'Persistent rules & preferences for how AI structures your daily schedules')}
+                      </p>
+                    )}
                   </div>
 
                   <form onSubmit={handleSavePlannerInstructions} className="space-y-3">
@@ -2050,17 +2486,17 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                         'e.g., Never schedule deep work after 4 PM; Always add 15min rest after meetings; Group errands together in the morning...'
                       )}
                       rows={4}
-                      className="w-full p-3.5 rounded-2xl bg-[#F7FAF4] dark:bg-[#1C2919] border border-[#DCEAD4] dark:border-[#2A3E26] text-xs text-[#151E14] dark:text-[#E8F2E4] placeholder:text-[#79747E] dark:placeholder:text-[#7D917A] focus:outline-none focus:ring-2 focus:ring-[#80D141] resize-none transition-all leading-relaxed"
+                      className="w-full p-3.5 rounded-2xl bg-canvas-soft dark:bg-surface-sunk border border-line dark:border-line-strong text-xs text-ink dark:text-ink placeholder:text-[#79747E] dark:placeholder:text-ink-soft focus:outline-none focus:ring-2 focus:ring-accent resize-none transition-all leading-relaxed"
                     />
 
                     <div className="flex flex-wrap gap-1.5 items-center">
-                      <span className="text-[11px] font-semibold text-[#485B44] dark:text-[#9EB598]">
-                        {isDraftFa ? 'پیشنهادهای سریع:' : 'Quick ideas:'}
+                      <span className="text-[11px] font-semibold text-ink-muted dark:text-ink-muted">
+                        {t('settings.quickIdeasLabel', 'Quick ideas:')}
                       </span>
                       {[
-                        isDraftFa ? 'بعد از ساعت ۵ عصر کار سنگین نگذار' : 'No heavy work after 5 PM',
-                        isDraftFa ? 'بعد از هر کار فکری ۱۰ دقیقه استراحت بده' : '10min buffer between focus blocks',
-                        isDraftFa ? 'کارهای حرکتی را اول صبح قرار بده' : 'Put physical tasks in morning',
+                        t('settings.quickIdea1', 'No heavy work after 5 PM'),
+                        t('settings.quickIdea2', '10min buffer between focus blocks'),
+                        t('settings.quickIdea3', 'Put physical tasks in morning'),
                       ].map((idea) => (
                         <button
                           key={idea}
@@ -2072,7 +2508,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                               return trimmed ? `${trimmed}\n${idea}` : idea;
                             });
                           }}
-                          className="text-[11px] px-2.5 py-1 rounded-lg bg-[#EDF6E8] dark:bg-[#1E2B1A] hover:bg-[#E2F2D9] text-[#2F6B12] dark:text-[#9DD97A] border border-[#DCEAD4] dark:border-[#2C4027] font-medium transition-colors cursor-pointer"
+                          className="text-[11px] px-2.5 py-1 rounded-lg bg-surface-muted dark:bg-surface-sunk hover:bg-surface-hover text-accent-text dark:text-accent-soft-bright border border-line dark:border-line-strong font-medium transition-colors cursor-pointer"
                         >
                           {idea}
                         </button>
@@ -2084,7 +2520,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                         <button
                           type="submit"
                           disabled={plannerInstructionsInput.trim() === (draftPrefs.plannerCustomInstructions || '')}
-                          className="min-h-[40px] px-4 py-2 rounded-xl bg-[#80D141] hover:bg-[#72BF36] disabled:opacity-40 text-[#0F2600] text-xs font-bold shadow-xs transition-all flex items-center gap-1.5 cursor-pointer"
+                          className="min-h-[40px] px-4 py-2 rounded-xl bg-accent hover:bg-accent-hover disabled:opacity-40 text-accent-fg text-xs font-bold shadow-xs transition-all flex items-center gap-1.5 cursor-pointer"
                         >
                           <Save className="w-3.5 h-3.5" />
                           <span>{t('settings.saveInstructions', 'Save Instructions')}</span>
@@ -2094,26 +2530,29 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                           <button
                             type="button"
                             onClick={handleClearPlannerInstructions}
-                            className="min-h-[40px] px-3 py-2 rounded-xl bg-white dark:bg-[#22301F] text-[#B3261E] dark:text-[#F2B8B5] hover:bg-[#FFEAEA] dark:hover:bg-[#3B1C1A] text-xs font-bold border border-[#DCEAD4] dark:border-[#33482E] transition-all cursor-pointer"
+                            className="min-h-[40px] px-3 py-2 rounded-xl bg-white dark:bg-surface-hover text-[#B3261E] dark:text-[#F2B8B5] hover:bg-[#FFEAEA] dark:hover:bg-[#3B1C1A] text-xs font-bold border border-line dark:border-line-strong transition-all cursor-pointer"
                           >
-                            {isDraftFa ? 'پاک کردن' : 'Clear'}
+                            {t('settings.clearBtn', 'Clear')}
                           </button>
                         )}
                       </div>
 
-                      <span className="text-[11px] text-[#485B44] dark:text-[#9EB598]">
-                        {isDraftFa ? 'در تمام برنامه‌ریزی‌های هوشمند اعمال می‌شود' : 'Applied across all AI schedules'}
-                      </span>
+                      {!hideExtraInfo && (
+                        <span className="text-[11px] text-ink-muted dark:text-ink-muted">
+                          {t('settings.appliedAcrossSchedules', 'Applied across all AI schedules')}
+                        </span>
+                      )}
                     </div>
                   </form>
 
                   <AnimatePresence>
                     {instructionsSavedMessage && (
                       <motion.div
-                        initial={{ opacity: 0, y: -6 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        exit={{ opacity: 0, y: -6 }}
-                        className="p-2.5 rounded-xl bg-[#E8F8D8] dark:bg-[#1E3800] border border-[#80D141]/50 text-xs font-bold text-[#1C3700] dark:text-[#80D141] flex items-center gap-2"
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: 1 }}
+                        exit={{ opacity: 0 }}
+                        transition={FAST_FADE}
+                        className="p-2.5 rounded-xl bg-accent-tint dark:bg-accent-tint border border-accent/50 text-xs font-bold text-accent-text-strong dark:text-accent flex items-center gap-2"
                       >
                         <CheckCircle2 className="w-4 h-4 shrink-0" />
                         <span>{instructionsSavedMessage}</span>
@@ -2133,18 +2572,20 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                 <div id="section-settings-navigation" className="space-y-3">
                   <div className="flex items-center justify-between gap-3 flex-wrap">
                     <div>
-                      <h4 className="text-sm font-bold text-[#151E14] dark:text-[#E8F2E4]">
+                      <h4 className="text-sm font-bold text-ink dark:text-ink">
                         {t('settings.navOrderSection', 'Navigation Section Order')}
                       </h4>
-                      <p className="text-xs text-[#485B44] dark:text-[#9EB598] mt-0.5">
-                        {t('settings.navOrderDesc', 'Reorder tabs in the navigation bar')}
-                      </p>
+                      {!hideExtraInfo && (
+                        <p className="text-xs text-ink-muted dark:text-ink-muted mt-0.5">
+                          {t('settings.navOrderDesc', 'Reorder tabs in the navigation bar')}
+                        </p>
+                      )}
                     </div>
 
                     <button
                       type="button"
                       onClick={handleResetNavOrder}
-                      className="min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-bold text-[#3B7E10] dark:text-[#80D141] bg-[#EDF6E8] dark:bg-[#1E2B1A] hover:bg-[#E2F2D9] dark:hover:bg-[#283A23] border border-[#D8E8D0] dark:border-[#273722] flex items-center gap-1.5 transition-colors cursor-pointer"
+                      className="min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-bold text-accent-text dark:text-accent bg-surface-muted dark:bg-surface-sunk hover:bg-surface-hover dark:hover:bg-surface-hover border border-line dark:border-line flex items-center gap-1.5 transition-colors cursor-pointer"
                     >
                       <RotateCcw className="w-3.5 h-3.5" />
                       <span>{t('settings.resetNavOrder', 'Reset Order')}</span>
@@ -2159,25 +2600,23 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                       const isLast = index === currentNavOrder.length - 1;
 
                       return (
-                        <motion.div
+                        <div
                           key={secId}
-                          layout
-                          transition={{ type: 'spring', stiffness: 500, damping: 35 }}
-                          className="flex items-center justify-between p-3 sm:p-3.5 rounded-2xl bg-[#F7FAF4] dark:bg-[#1C2919] border border-[#DCEAD4] dark:border-[#2A3E26] hover:border-[#80D141]/60 transition-colors"
+                          className="flex items-center justify-between p-3 sm:p-3.5 rounded-2xl bg-canvas-soft dark:bg-surface-sunk border border-line dark:border-line-strong hover:border-accent/60 transition-colors duration-150 ease-out"
                         >
                           <div className="flex items-center gap-3 min-w-0">
-                            <span className="w-6 h-6 rounded-full bg-white dark:bg-[#263722] border border-[#DCEAD4] dark:border-[#344D2F] flex items-center justify-center text-xs font-bold tabular-nums text-[#485B44] dark:text-[#9EB598] shrink-0">
-                              {isDraftFa ? (index + 1).toLocaleString('fa-IR') : index + 1}
+                            <span className="w-6 h-6 rounded-full bg-white dark:bg-surface-muted border border-line dark:border-line-strong flex items-center justify-center text-xs font-bold tabular-nums text-ink-muted dark:text-ink-muted shrink-0">
+                              {localizeDigits(index + 1, selectedLanguage)}
                             </span>
 
-                            <div className="w-9 h-9 rounded-xl bg-[#E8F8D8] dark:bg-[#1E3800] text-[#1E4300] dark:text-[#80D141] flex items-center justify-center shrink-0">
+                            <div className="w-9 h-9 rounded-xl bg-accent-tint dark:bg-accent-tint text-accent-text dark:text-accent flex items-center justify-center shrink-0">
                               {icon}
                             </div>
 
                             <div className="min-w-0">
-                              <h5 className="font-bold text-sm text-[#151E14] dark:text-[#E8F2E4] truncate">{label}</h5>
+                              <h5 className="font-bold text-sm text-ink dark:text-ink truncate">{label}</h5>
                               {index >= 4 && (
-                                <p className="text-[11px] text-[#485B44] dark:text-[#9EB598] truncate">
+                                <p className="text-[11px] text-ink-muted dark:text-ink-muted truncate">
                                   {t('settings.navMoreSlotHint', 'Shown in More menu')}
                                 </p>
                               )}
@@ -2190,7 +2629,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                               onClick={() => handleMoveNavSection(index, 'up')}
                               disabled={isFirst}
                               aria-label={`Move ${label} Up`}
-                              className="min-w-[38px] min-h-[38px] flex items-center justify-center rounded-xl bg-white dark:bg-[#263722] border border-[#DCEAD4] dark:border-[#33482E] text-[#485B44] dark:text-[#9EB598] hover:text-[#151E14] dark:hover:text-[#E8F2E4] hover:bg-[#E2F2D9] dark:hover:bg-[#2E4229] disabled:opacity-30 disabled:pointer-events-none transition-all active:scale-90 cursor-pointer"
+                              className="min-w-[38px] min-h-[38px] flex items-center justify-center rounded-xl bg-white dark:bg-surface-muted border border-line-strong dark:border-line-strong text-ink dark:text-ink hover:bg-surface-hover dark:hover:bg-surface-hover disabled:opacity-30 disabled:pointer-events-none transition-colors duration-150 ease-out cursor-pointer"
                               title="Move Up"
                             >
                               <ArrowUp className="w-4 h-4 stroke-[2.5]" />
@@ -2201,34 +2640,36 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                               onClick={() => handleMoveNavSection(index, 'down')}
                               disabled={isLast}
                               aria-label={`Move ${label} Down`}
-                              className="min-w-[38px] min-h-[38px] flex items-center justify-center rounded-xl bg-white dark:bg-[#263722] border border-[#DCEAD4] dark:border-[#33482E] text-[#485B44] dark:text-[#9EB598] hover:text-[#151E14] dark:hover:text-[#E8F2E4] hover:bg-[#E2F2D9] dark:hover:bg-[#2E4229] disabled:opacity-30 disabled:pointer-events-none transition-all active:scale-90 cursor-pointer"
+                              className="min-w-[38px] min-h-[38px] flex items-center justify-center rounded-xl bg-white dark:bg-surface-muted border border-line-strong dark:border-line-strong text-ink dark:text-ink hover:bg-surface-hover dark:hover:bg-surface-hover disabled:opacity-30 disabled:pointer-events-none transition-colors duration-150 ease-out cursor-pointer"
                               title="Move Down"
                             >
                               <ArrowDown className="w-4 h-4 stroke-[2.5]" />
                             </button>
                           </div>
-                        </motion.div>
+                        </div>
                       );
                     })}
                   </div>
                 </div>
 
                 {/* Timer Tabs Order */}
-                <div id="section-settings-timer-tabs" className="pt-6 border-t border-[#DCEAD4]/75 dark:border-[#263722] space-y-3">
+                <div id="section-settings-timer-tabs" className="pt-6 border-t border-line/75 dark:border-line space-y-3">
                   <div className="flex items-center justify-between gap-3 flex-wrap">
                     <div>
-                      <h4 className="text-sm font-bold text-[#151E14] dark:text-[#E8F2E4]">
+                      <h4 className="text-sm font-bold text-ink dark:text-ink">
                         {t('settings.timerTabOrderSection', 'Timer Tabs Order')}
                       </h4>
-                      <p className="text-xs text-[#485B44] dark:text-[#9EB598] mt-0.5">
-                        {t('settings.timerTabOrderDesc', 'Reorder Focus and Tracker tabs in the Timer section')}
-                      </p>
+                      {!hideExtraInfo && (
+                        <p className="text-xs text-ink-muted dark:text-ink-muted mt-0.5">
+                          {t('settings.timerTabOrderDesc', 'Reorder Focus and Tracker tabs in the Timer section')}
+                        </p>
+                      )}
                     </div>
 
                     <button
                       type="button"
                       onClick={handleResetTimerTabOrder}
-                      className="min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-bold text-[#3B7E10] dark:text-[#80D141] bg-[#EDF6E8] dark:bg-[#1E2B1A] hover:bg-[#E2F2D9] dark:hover:bg-[#283A23] border border-[#D8E8D0] dark:border-[#273722] flex items-center gap-1.5 transition-colors cursor-pointer"
+                      className="min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-bold text-accent-text dark:text-accent bg-surface-muted dark:bg-surface-sunk hover:bg-surface-hover dark:hover:bg-surface-hover border border-line dark:border-line flex items-center gap-1.5 transition-colors cursor-pointer"
                     >
                       <RotateCcw className="w-3.5 h-3.5" />
                       <span>{t('settings.resetTimerTabOrder', 'Reset Tabs Order')}</span>
@@ -2245,24 +2686,24 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                       const isLast = index === currentFocusTabOrder.length - 1;
 
                       return (
-                        <motion.div
+                        <div
                           key={tabId}
-                          layout
-                          transition={{ type: 'spring', stiffness: 500, damping: 35 }}
-                          className="flex items-center justify-between p-3 sm:p-3.5 rounded-2xl bg-[#F7FAF4] dark:bg-[#1C2919] border border-[#DCEAD4] dark:border-[#2A3E26] hover:border-[#80D141]/60 transition-colors"
+                          className="flex items-center justify-between p-3 sm:p-3.5 rounded-2xl bg-canvas-soft dark:bg-surface-sunk border border-line dark:border-line-strong hover:border-accent/60 transition-colors duration-150 ease-out"
                         >
                           <div className="flex items-center gap-3 min-w-0">
-                            <span className="w-6 h-6 rounded-full bg-white dark:bg-[#263722] border border-[#DCEAD4] dark:border-[#344D2F] flex items-center justify-center text-xs font-bold tabular-nums text-[#485B44] dark:text-[#9EB598] shrink-0">
-                              {isDraftFa ? (index + 1).toLocaleString('fa-IR') : index + 1}
+                            <span className="w-6 h-6 rounded-full bg-white dark:bg-surface-muted border border-line dark:border-line-strong flex items-center justify-center text-xs font-bold tabular-nums text-ink-muted dark:text-ink-muted shrink-0">
+                              {localizeDigits(index + 1, selectedLanguage)}
                             </span>
 
-                            <div className="w-9 h-9 rounded-xl bg-[#E8F8D8] dark:bg-[#1E3800] text-[#1E4300] dark:text-[#80D141] flex items-center justify-center shrink-0">
+                            <div className="w-9 h-9 rounded-xl bg-accent-tint dark:bg-accent-tint text-accent-text dark:text-accent flex items-center justify-center shrink-0">
                               {icon}
                             </div>
 
                             <div className="min-w-0">
-                              <h5 className="font-bold text-sm text-[#151E14] dark:text-[#E8F2E4] truncate">{label}</h5>
-                              <p className="text-[11px] text-[#485B44] dark:text-[#9EB598] truncate hidden sm:block">{desc}</p>
+                              <h5 className="font-bold text-sm text-ink dark:text-ink truncate">{label}</h5>
+                              {!hideExtraInfo && (
+                                <p className="text-[11px] text-ink-muted dark:text-ink-muted truncate hidden sm:block">{desc}</p>
+                              )}
                             </div>
                           </div>
 
@@ -2272,7 +2713,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                               onClick={() => handleMoveTimerTab(index, 'up')}
                               disabled={isFirst}
                               aria-label={`Move ${label} Up`}
-                              className="min-w-[38px] min-h-[38px] flex items-center justify-center rounded-xl bg-white dark:bg-[#263722] border border-[#DCEAD4] dark:border-[#33482E] text-[#485B44] dark:text-[#9EB598] hover:text-[#151E14] dark:hover:text-[#E8F2E4] hover:bg-[#E2F2D9] dark:hover:bg-[#2E4229] disabled:opacity-30 disabled:pointer-events-none transition-all active:scale-90 cursor-pointer"
+                              className="min-w-[38px] min-h-[38px] flex items-center justify-center rounded-xl bg-white dark:bg-surface-muted border border-line-strong dark:border-line-strong text-ink dark:text-ink hover:bg-surface-hover dark:hover:bg-surface-hover disabled:opacity-30 disabled:pointer-events-none transition-colors duration-150 ease-out cursor-pointer"
                               title="Move Up"
                             >
                               <ArrowUp className="w-4 h-4 stroke-[2.5]" />
@@ -2283,31 +2724,33 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                               onClick={() => handleMoveTimerTab(index, 'down')}
                               disabled={isLast}
                               aria-label={`Move ${label} Down`}
-                              className="min-w-[38px] min-h-[38px] flex items-center justify-center rounded-xl bg-white dark:bg-[#263722] border border-[#DCEAD4] dark:border-[#33482E] text-[#485B44] dark:text-[#9EB598] hover:text-[#151E14] dark:hover:text-[#E8F2E4] hover:bg-[#E2F2D9] dark:hover:bg-[#2E4229] disabled:opacity-30 disabled:pointer-events-none transition-all active:scale-90 cursor-pointer"
+                              className="min-w-[38px] min-h-[38px] flex items-center justify-center rounded-xl bg-white dark:bg-surface-muted border border-line-strong dark:border-line-strong text-ink dark:text-ink hover:bg-surface-hover dark:hover:bg-surface-hover disabled:opacity-30 disabled:pointer-events-none transition-colors duration-150 ease-out cursor-pointer"
                               title="Move Down"
                             >
                               <ArrowDown className="w-4 h-4 stroke-[2.5]" />
                             </button>
                           </div>
-                        </motion.div>
+                        </div>
                       );
                     })}
                   </div>
                 </div>
 
                 {/* Focus Timer Presets Customization */}
-                <div className="pt-6 border-t border-[#DCEAD4]/75 dark:border-[#263722] space-y-3">
+                <div className="pt-6 border-t border-line/75 dark:border-line space-y-3">
                   <div className="flex items-center justify-between gap-3 flex-wrap">
                     <div>
-                      <h4 className="text-sm font-bold text-[#151E14] dark:text-[#E8F2E4]">
+                      <h4 className="text-sm font-bold text-ink dark:text-ink">
                         {t('focus.presetsTitle', 'Focus Timer Presets')}
                       </h4>
-                      <p className="text-xs text-[#485B44] dark:text-[#9EB598] mt-0.5">
-                        {t(
-                          'focus.presetsDesc',
-                          'Customize, add, or delete the timer durations and modes available in your focus sessions.'
-                        )}
-                      </p>
+                      {!hideExtraInfo && (
+                        <p className="text-xs text-ink-muted dark:text-ink-muted mt-0.5">
+                          {t(
+                            'focus.presetsDesc',
+                            'Customize, add, or delete the timer durations and modes available in your focus sessions.'
+                          )}
+                        </p>
+                      )}
                     </div>
 
                     <div className="flex items-center gap-2">
@@ -2315,7 +2758,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                         type="button"
                         id="btn-settings-add-preset"
                         onClick={handleOpenSettingsAddPreset}
-                        className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#80D141] hover:bg-[#72BF36] text-[#0F2600] text-xs font-bold shadow-xs flex items-center gap-1.5 transition-all cursor-pointer"
+                        className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-accent hover:bg-accent-hover text-accent-fg text-xs font-bold shadow-xs flex items-center gap-1.5 transition-all cursor-pointer"
                       >
                         <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
                         <span>{t('focus.addPreset', 'Add Preset')}</span>
@@ -2324,7 +2767,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                       <button
                         type="button"
                         onClick={handleResetSettingsPresets}
-                        className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#EDF6E8] dark:bg-[#1E2B1A] hover:bg-[#E2F2D9] dark:hover:bg-[#283A23] text-[#245209] dark:text-[#80D141] text-xs font-bold border border-[#DCEAD4] dark:border-[#263722] flex items-center gap-1.5 transition-colors cursor-pointer"
+                        className="min-h-[38px] px-3 py-1.5 rounded-xl bg-surface-muted dark:bg-surface-sunk hover:bg-surface-hover dark:hover:bg-surface-hover text-accent-text dark:text-accent text-xs font-bold border border-line dark:border-line flex items-center gap-1.5 transition-colors cursor-pointer"
                         title={t('focus.resetPresets', 'Reset to Defaults')}
                       >
                         <RotateCcw className="w-3.5 h-3.5" />
@@ -2349,30 +2792,30 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
                     {currentFocusPresets.map((preset) => {
-                      const localized = getLocalizedFocusPreset(preset, language);
+                      const localized = getLocalizedFocusPreset(preset, selectedLanguage);
                       return (
                         <div
                           key={preset.id}
-                          className="p-3 rounded-2xl bg-[#F7FAF4] dark:bg-[#1C2919] border border-[#DCEAD4] dark:border-[#2A3E26] flex items-center justify-between gap-2.5"
+                          className="p-3 rounded-2xl bg-canvas-soft dark:bg-surface-sunk border border-line dark:border-line-strong flex items-center justify-between gap-2.5"
                         >
                           <div className="flex items-center gap-2.5 min-w-0">
-                            <span className="w-9 h-9 rounded-xl bg-white dark:bg-[#263722] border border-[#DCEAD4] dark:border-[#33482E] flex items-center justify-center text-lg shrink-0 shadow-2xs">
+                            <span className="w-9 h-9 rounded-xl bg-white dark:bg-surface-muted border border-line dark:border-line-strong flex items-center justify-center text-lg shrink-0 shadow-2xs">
                               {preset.icon || '⏱️'}
                             </span>
                             <div className="min-w-0">
                               <div className="flex items-center gap-1.5 text-xs truncate">
-                                <span className="font-bold text-[#151E14] dark:text-[#E8F2E4] truncate">
+                                <span className="font-bold text-ink dark:text-ink truncate">
                                   {localized.label}
                                 </span>
-                                <span className="text-[#556D50] dark:text-[#8EA887]">·</span>
-                                <span className="font-semibold text-[#3B7E10] dark:text-[#80D141] tabular-nums shrink-0">
+                                <span className="text-ink-muted dark:text-ink-soft">·</span>
+                                <span className="font-semibold text-accent-text dark:text-accent tabular-nums shrink-0">
                                   {preset.minutes === 0
                                     ? t('focus.modeFlow', 'Flowmodoro')
-                                    : `${language === 'fa' ? toPersianDigits(preset.minutes) : preset.minutes} ${t('focus.minsUnit')}`}
+                                    : `${localizeDigits(preset.minutes, selectedLanguage)} ${t('focus.minsUnit')}`}
                                 </span>
                               </div>
-                              {localized.desc && (
-                                <p className="text-[11px] text-[#485B44] dark:text-[#9EB598] truncate mt-0.5">
+                              {!hideExtraInfo && localized.desc && (
+                                <p className="text-[11px] text-ink-muted dark:text-ink-muted truncate mt-0.5">
                                   {localized.desc}
                                 </p>
                               )}
@@ -2383,7 +2826,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                             <button
                               type="button"
                               onClick={() => handleOpenSettingsEditPreset(preset)}
-                              className="min-w-[34px] min-h-[34px] flex items-center justify-center rounded-lg bg-white dark:bg-[#263722] hover:bg-[#E8F8D8] dark:hover:bg-[#2E4229] text-[#485B44] dark:text-[#9EB598] hover:text-[#151E14] dark:hover:text-[#E8F2E4] border border-[#DCEAD4] dark:border-[#33482E] transition-all cursor-pointer shadow-2xs"
+                              className="min-w-[34px] min-h-[34px] flex items-center justify-center rounded-lg bg-white dark:bg-surface-muted hover:bg-accent-tint dark:hover:bg-surface-hover text-ink dark:text-ink border border-line-strong dark:border-line-strong transition-all cursor-pointer shadow-2xs"
                               title={t('focus.editPreset', 'Edit Preset')}
                             >
                               <Pencil className="w-3.5 h-3.5" />
@@ -2393,7 +2836,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                               type="button"
                               onClick={() => handleDeleteSettingsPreset(preset.id)}
                               disabled={currentFocusPresets.length <= 1}
-                              className="min-w-[34px] min-h-[34px] flex items-center justify-center rounded-lg bg-white dark:bg-[#263722] hover:bg-rose-50 dark:hover:bg-rose-950/40 text-[#485B44] dark:text-[#9EB598] hover:text-rose-600 dark:hover:text-rose-400 border border-[#DCEAD4] dark:border-[#33482E] disabled:opacity-30 disabled:cursor-not-allowed transition-all cursor-pointer shadow-2xs"
+                              className="min-w-[34px] min-h-[34px] flex items-center justify-center rounded-lg bg-white dark:bg-surface-muted hover:bg-rose-50 dark:hover:bg-rose-950/40 text-ink-muted dark:text-ink/80 hover:text-rose-600 dark:hover:text-rose-400 border border-line-strong dark:border-line-strong disabled:opacity-30 disabled:cursor-not-allowed transition-all cursor-pointer shadow-2xs"
                               title={t('focus.deletePreset', 'Delete Preset')}
                             >
                               <Trash2 className="w-3.5 h-3.5" />
@@ -2408,163 +2851,242 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
             )}
 
             {/* ==============================================================
-                CATEGORY 4: JOURNAL & TASK CATEGORIES
-               ============================================================== */}
-            {activeCategory === 'categories' && (
-              <div id="section-settings-categories" className="space-y-4">
-                <div className="flex items-center justify-between gap-3 flex-wrap">
-                  <div>
-                    <h4 className="text-sm font-bold text-[#151E14] dark:text-[#E8F2E4]">
-                      {t('settings.categoriesSection', 'Journal & Task Categories')}
-                    </h4>
-                    <p className="text-xs text-[#485B44] dark:text-[#9EB598] mt-0.5">
-                      {t('settings.categoriesDesc', 'Personalize categorization tags for your notes and tasks')}
-                    </p>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={handleResetCategories}
-                    className="min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-bold text-[#3B7E10] dark:text-[#80D141] bg-[#EDF6E8] dark:bg-[#1E2B1A] hover:bg-[#E2F2D9] dark:hover:bg-[#283A23] border border-[#D8E8D0] dark:border-[#273722] flex items-center gap-1.5 transition-colors cursor-pointer"
-                    title="Reset to default tags"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5" />
-                    <span>{t('common.reset', 'Reset')}</span>
-                  </button>
-                </div>
-
-                <div className="flex flex-wrap gap-2">
-                  {currentCategories.map((cat) => (
-                    <div
-                      key={cat}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#F7FAF4] dark:bg-[#1C2919] border border-[#DCEAD4] dark:border-[#2A3E26] text-xs font-bold text-[#151E14] dark:text-[#E8F2E4] shadow-2xs"
-                    >
-                      <span>{getCategoryLabel(cat, language)}</span>
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveCategory(cat)}
-                        disabled={currentCategories.length <= 1}
-                        className="p-0.5 rounded-full hover:bg-[#FFEAEA] dark:hover:bg-[#3E1C18] text-[#79747E] hover:text-[#B3261E] dark:hover:text-[#F2B8B5] disabled:opacity-30 disabled:hover:bg-transparent transition-colors cursor-pointer"
-                        title={`Remove ${cat}`}
-                      >
-                        <X className="w-3 h-3" />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-
-                <form onSubmit={handleAddCategory} className="flex flex-col sm:flex-row gap-2 pt-1">
-                  <input
-                    type="text"
-                    value={newCatInput}
-                    onChange={(e) => {
-                      setNewCatInput(e.target.value);
-                      if (catError) setCatError(null);
-                    }}
-                    maxLength={20}
-                    placeholder={t('settings.categoryPlaceholder', 'Add new category (e.g. Creative, Finance)...')}
-                    className="flex-1 px-3.5 py-2.5 rounded-xl bg-[#F7FAF4] dark:bg-[#1C2919] border border-[#DCEAD4] dark:border-[#2A3E26] text-xs text-[#151E14] dark:text-[#E8F2E4] focus:outline-none focus:ring-2 focus:ring-[#80D141]"
-                  />
-                  <button
-                    type="submit"
-                    disabled={!newCatInput.trim()}
-                    className="min-h-[40px] px-4 py-2.5 rounded-xl bg-[#80D141] hover:bg-[#72BF36] disabled:opacity-40 text-[#0F2600] text-xs font-bold shadow-xs flex items-center justify-center gap-1.5 transition-all shrink-0 cursor-pointer"
-                  >
-                    <Plus className="w-4 h-4 stroke-[2.5]" />
-                    <span>{t('settings.addCategory', 'Add Tag')}</span>
-                  </button>
-                </form>
-
-                {catError && (
-                  <p className="text-xs font-semibold text-[#B3261E] dark:text-[#F2B8B5]">{catError}</p>
-                )}
-              </div>
-            )}
-
-            {/* ==============================================================
-                CATEGORY 5: AUDIO & SENSORY CUES
+                CATEGORY 4: AUDIO, MOTION & SENSORY
                ============================================================== */}
             {activeCategory === 'audio' && (
-              <div id="section-settings-audio" className="space-y-4">
-                <div className="flex items-center justify-between gap-3 flex-wrap">
-                  <div>
-                    <h4 className="text-sm font-bold text-[#151E14] dark:text-[#E8F2E4]">
-                      {t('settings.audioSection', 'Audio & Sensory Cues')}
-                    </h4>
-                    <p className="text-xs text-[#485B44] dark:text-[#9EB598] mt-0.5">
-                      {t('settings.audioDesc', 'Haptic audio clicks & completion chimes')}
-                    </p>
+              <div id="section-settings-audio" className="space-y-7">
+                {/* Motion & Sensory Controls */}
+                <div id="section-settings-motion" className="space-y-4">
+                  <div className="flex items-start justify-between gap-3 flex-wrap">
+                    <div>
+                      <h4 className="text-sm font-bold text-ink dark:text-ink">
+                        {t('settings.motionSection', 'Motion & Sensory Preferences')}
+                      </h4>
+                      {!hideExtraInfo && (
+                        <p className="text-xs text-ink-muted dark:text-ink-muted mt-0.5">
+                          {t('settings.motionDesc', 'Control animations, rewards, and visual stimulation across the app')}
+                        </p>
+                      )}
+                    </div>
+
+                    {osPrefersReducedMotion && (
+                      <span className="px-2.5 py-1 rounded-xl bg-accent-tint dark:bg-accent-tint border border-accent/50 text-[11px] font-bold text-accent-text-strong dark:text-accent">
+                        {t('settings.osReducedMotionActive', 'OS Reduce Motion is active')}
+                      </span>
+                    )}
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => soundEngine.playGentleChime()}
-                    className="min-h-[36px] px-3 py-1.5 rounded-xl bg-[#EDF6E8] dark:bg-[#1E2B1A] hover:bg-[#E2F2D9] dark:hover:bg-[#283A23] text-xs font-bold text-[#3B4E37] dark:text-[#B6CCB0] border border-[#D8E8D0] dark:border-[#273722] flex items-center gap-1.5 cursor-pointer"
-                    title="Play test chime"
-                  >
-                    <Volume1 className="w-3.5 h-3.5" />
-                    <span>{t('common.test', 'Test')}</span>
-                  </button>
+                  {/* Reduce Motion Toggle */}
+                  <div className="flex items-center justify-between p-4 rounded-2xl bg-canvas-soft dark:bg-surface-sunk border border-line dark:border-line-strong gap-4">
+                    <div className="text-xs">
+                      <div className="font-bold text-ink dark:text-ink">
+                        {t('settings.reduceMotion', 'Reduce Motion')}
+                      </div>
+                      {!hideExtraInfo && (
+                        <div className="text-ink-muted dark:text-ink-muted text-[11px] mt-0.5 leading-relaxed">
+                          {t(
+                            'settings.reduceMotionSub',
+                            'Replace transitions with gentle fades or instant updates, and prevent automatic motion.'
+                          )}
+                        </div>
+                      )}
+                    </div>
+                    <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                      <input
+                        id="toggle-reduce-motion"
+                        type="checkbox"
+                        checked={draftPrefs.reduceMotion ?? false}
+                        onChange={(e) => {
+                          const nextVal = e.target.checked;
+                          setDraftPrefs((prev) => ({ ...prev, reduceMotion: nextVal }));
+                          onUpdatePrefs({ reduceMotion: nextVal });
+                          soundEngine.playPop();
+                        }}
+                        className="sr-only peer"
+                      />
+                      <div className="w-10 h-5.5 bg-gray-300 dark:bg-gray-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full rtl:peer-checked:after:-translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] rtl:after:left-auto rtl:after:right-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4.5 after:w-4.5 after:transition-all peer-checked:bg-accent"></div>
+                    </label>
+                  </div>
+
+                  {/* Sensory Tiers */}
+                  <div className="space-y-2.5 pt-1">
+                    <div>
+                      <h5 className="text-xs font-bold text-ink dark:text-ink">
+                        {t('settings.sensoryTiersTitle', 'Sensory Tiers')}
+                      </h5>
+                      {!hideExtraInfo && (
+                        <p className="text-[11px] text-ink-muted dark:text-ink-muted mt-0.5">
+                          {t('settings.sensoryTiersDesc', 'Choose the level of celebratory rewards and visual feedback')}
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                      {(
+                        [
+                          {
+                            id: 'calm' as SensoryTier,
+                            label: t('settings.tierCalm', 'Calm'),
+                            desc: t('settings.tierCalmDesc', 'Soft fades, subtle checkmarks, zero screen-wide effects.'),
+                            icon: <Feather className="w-4 h-4" />,
+                            isDefault: true,
+                          },
+                          {
+                            id: 'playful' as SensoryTier,
+                            label: t('settings.tierPlayful', 'Playful'),
+                            desc: t('settings.tierPlayfulDesc', 'Gentle celebrations and extra visual rewards on completions.'),
+                            icon: <Sparkles className="w-4 h-4" />,
+                            isDefault: false,
+                          },
+                          {
+                            id: 'minimal' as SensoryTier,
+                            label: t('settings.tierMinimal', 'Minimal / None'),
+                            desc: t('settings.tierMinimalDesc', 'Instant state changes with zero motion or visual effects.'),
+                            icon: <Ban className="w-4 h-4" />,
+                            isDefault: false,
+                          },
+                        ] as const
+                      ).map((tier) => {
+                        const isSelected = (draftPrefs.sensoryTier || 'calm') === tier.id;
+                        return (
+                          <button
+                            key={tier.id}
+                            id={`btn-sensory-tier-${tier.id}`}
+                            type="button"
+                            onClick={() => {
+                              setDraftPrefs((prev) => ({ ...prev, sensoryTier: tier.id }));
+                              onUpdatePrefs({ sensoryTier: tier.id });
+                              soundEngine.playPop();
+                            }}
+                            className={`p-3.5 rounded-2xl border text-start flex flex-col justify-between gap-2 transition-colors duration-150 ease-out cursor-pointer ${
+                              isSelected
+                                ? 'bg-accent/15 dark:bg-accent/20 border-accent ring-1 ring-accent shadow-xs'
+                                : 'bg-canvas-soft dark:bg-surface-sunk border-line dark:border-line-strong hover:bg-accent-tint-hover/70 dark:hover:bg-surface-hover'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2 w-full">
+                              <div className="flex items-center gap-2 min-w-0">
+                                <span
+                                  className={`w-7 h-7 rounded-xl flex items-center justify-center shrink-0 ${
+                                    isSelected
+                                      ? 'bg-accent text-accent-fg'
+                                      : 'bg-white dark:bg-surface-muted text-ink dark:text-ink border border-line dark:border-line-strong'
+                                  }`}
+                                >
+                                  {tier.icon}
+                                </span>
+                                <span className="text-xs font-bold text-ink dark:text-ink truncate">
+                                  {tier.label}
+                                </span>
+                              </div>
+
+                              {tier.isDefault && (
+                                <span className="px-1.5 py-0.5 rounded-md bg-accent-tint dark:bg-accent-tint text-[10px] font-bold text-accent-text-strong dark:text-accent shrink-0">
+                                  {t('settings.tierDefaultBadge', 'Default')}
+                                </span>
+                              )}
+                            </div>
+
+                            {!hideExtraInfo && (
+                              <p className="text-[11px] text-ink-muted dark:text-ink-muted leading-relaxed">
+                                {tier.desc}
+                              </p>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
                 </div>
 
-                <div className="space-y-3">
-                  {/* Master UI Sounds */}
-                  <div className="flex items-center justify-between p-4 rounded-2xl bg-[#F7FAF4] dark:bg-[#1C2919] border border-[#DCEAD4] dark:border-[#2A3E26] gap-4">
-                    <div className="text-xs">
-                      <div className="font-bold text-[#151E14] dark:text-[#E8F2E4]">
-                        {t('settings.uiSounds', 'UI Sound Effects')}
-                      </div>
-                      <div className="text-[#485B44] dark:text-[#9EB598] text-[11px] mt-0.5">
-                        {t('settings.uiSoundsSub', 'Subtle pops, navigation taps, and feedback')}
-                      </div>
+                {/* Audio Cues */}
+                <div className="pt-6 border-t border-line/75 dark:border-line space-y-4">
+                  <div className="flex items-center justify-between gap-3 flex-wrap">
+                    <div>
+                      <h4 className="text-sm font-bold text-ink dark:text-ink">
+                        {t('settings.audioSection', 'Audio & Sensory Cues')}
+                      </h4>
+                      {!hideExtraInfo && (
+                        <p className="text-xs text-ink-muted dark:text-ink-muted mt-0.5">
+                          {t('settings.audioDesc', 'Haptic audio clicks & completion chimes')}
+                        </p>
+                      )}
                     </div>
-                    <label className="relative inline-flex items-center cursor-pointer shrink-0">
-                      <input
-                        type="checkbox"
-                        checked={draftPrefs.soundEffectsEnabled ?? true}
-                        onChange={(e) => {
-                          const isEnabled = e.target.checked;
-                          setDraftPrefs((prev) => ({ ...prev, soundEffectsEnabled: isEnabled }));
-                          if (isEnabled) {
-                            soundEngine.playPop();
-                          }
-                        }}
-                        className="sr-only peer"
-                      />
-                      <div className="w-10 h-5.5 bg-gray-300 dark:bg-gray-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full rtl:peer-checked:after:-translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] rtl:after:left-auto rtl:after:right-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4.5 after:w-4.5 after:transition-all peer-checked:bg-[#80D141]"></div>
-                    </label>
+
+                    <button
+                      type="button"
+                      onClick={() => soundEngine.playGentleChime()}
+                      className="min-h-[36px] px-3 py-1.5 rounded-xl bg-white dark:bg-surface-muted hover:bg-surface-hover dark:hover:bg-surface-hover text-xs font-bold text-ink dark:text-ink border border-line-strong dark:border-line-strong flex items-center gap-1.5 shadow-2xs cursor-pointer"
+                      title="Play test chime"
+                    >
+                      <Volume1 className="w-3.5 h-3.5" />
+                      <span>{t('common.test', 'Test')}</span>
+                    </button>
                   </div>
 
-                  {/* Harmonic Completion Chime */}
-                  <div
-                    className={`flex items-center justify-between p-4 rounded-2xl bg-[#F7FAF4] dark:bg-[#1C2919] border border-[#DCEAD4] dark:border-[#2A3E26] gap-4 transition-opacity ${
-                      !(draftPrefs.soundEffectsEnabled ?? true) ? 'opacity-50 pointer-events-none' : ''
-                    }`}
-                  >
-                    <div className="text-xs">
-                      <div className="font-bold text-[#151E14] dark:text-[#E8F2E4]">
-                        {t('settings.taskChimes', 'Task Completion Chimes')}
+                  <div className="space-y-3">
+                    {/* Master UI Sounds */}
+                    <div className="flex items-center justify-between p-4 rounded-2xl bg-canvas-soft dark:bg-surface-sunk border border-line dark:border-line-strong gap-4">
+                      <div className="text-xs">
+                        <div className="font-bold text-ink dark:text-ink">
+                          {t('settings.uiSounds', 'UI Sound Effects')}
+                        </div>
+                        {!hideExtraInfo && (
+                          <div className="text-ink-muted dark:text-ink-muted text-[11px] mt-0.5">
+                            {t('settings.uiSoundsSub', 'Subtle pops, navigation taps, and feedback')}
+                          </div>
+                        )}
                       </div>
-                      <div className="text-[#485B44] dark:text-[#9EB598] text-[11px] mt-0.5">
-                        {t('settings.taskChimesSub', 'Gentle arpeggio on task done & timer finish')}
-                      </div>
+                      <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                        <input
+                          type="checkbox"
+                          checked={draftPrefs.soundEffectsEnabled ?? true}
+                          onChange={(e) => {
+                            const isEnabled = e.target.checked;
+                            setDraftPrefs((prev) => ({ ...prev, soundEffectsEnabled: isEnabled }));
+                            if (isEnabled) {
+                              soundEngine.playPop();
+                            }
+                          }}
+                          className="sr-only peer"
+                        />
+                        <div className="w-10 h-5.5 bg-gray-300 dark:bg-gray-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full rtl:peer-checked:after:-translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] rtl:after:left-auto rtl:after:right-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4.5 after:w-4.5 after:transition-all peer-checked:bg-accent"></div>
+                      </label>
                     </div>
-                    <label className="relative inline-flex items-center cursor-pointer shrink-0">
-                      <input
-                        type="checkbox"
-                        disabled={!(draftPrefs.soundEffectsEnabled ?? true)}
-                        checked={(draftPrefs.soundAlerts ?? true) && (draftPrefs.soundEffectsEnabled ?? true)}
-                        onChange={(e) => {
-                          const isAlerts = e.target.checked;
-                          setDraftPrefs((prev) => ({ ...prev, soundAlerts: isAlerts }));
-                          if (isAlerts && (draftPrefs.soundEffectsEnabled ?? true)) {
-                            soundEngine.playGentleChime();
-                          }
-                        }}
-                        className="sr-only peer"
-                      />
-                      <div className="w-10 h-5.5 bg-gray-300 dark:bg-gray-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full rtl:peer-checked:after:-translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] rtl:after:left-auto rtl:after:right-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4.5 after:w-4.5 after:transition-all peer-checked:bg-[#80D141]"></div>
-                    </label>
+
+                    {/* Harmonic Completion Chime */}
+                    <div
+                      className={`flex items-center justify-between p-4 rounded-2xl bg-canvas-soft dark:bg-surface-sunk border border-line dark:border-line-strong gap-4 transition-opacity ${
+                        !(draftPrefs.soundEffectsEnabled ?? true) ? 'opacity-50 pointer-events-none' : ''
+                      }`}
+                    >
+                      <div className="text-xs">
+                        <div className="font-bold text-ink dark:text-ink">
+                          {t('settings.taskChimes', 'Task Completion Chimes')}
+                        </div>
+                        {!hideExtraInfo && (
+                          <div className="text-ink-muted dark:text-ink-muted text-[11px] mt-0.5">
+                            {t('settings.taskChimesSub', 'Gentle arpeggio on task done & timer finish')}
+                          </div>
+                        )}
+                      </div>
+                      <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                        <input
+                          type="checkbox"
+                          disabled={!(draftPrefs.soundEffectsEnabled ?? true)}
+                          checked={(draftPrefs.soundAlerts ?? true) && (draftPrefs.soundEffectsEnabled ?? true)}
+                          onChange={(e) => {
+                            const isAlerts = e.target.checked;
+                            setDraftPrefs((prev) => ({ ...prev, soundAlerts: isAlerts }));
+                            if (isAlerts && (draftPrefs.soundEffectsEnabled ?? true)) {
+                              soundEngine.playGentleChime();
+                            }
+                          }}
+                          className="sr-only peer"
+                        />
+                        <div className="w-10 h-5.5 bg-gray-300 dark:bg-gray-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full rtl:peer-checked:after:-translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] rtl:after:left-auto rtl:after:right-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4.5 after:w-4.5 after:transition-all peer-checked:bg-accent"></div>
+                      </label>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -2578,25 +3100,27 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                 {/* Export & Restore */}
                 <div className="space-y-3">
                   <div>
-                    <h4 className="text-sm font-bold text-[#151E14] dark:text-[#E8F2E4]">
+                    <h4 className="text-sm font-bold text-ink dark:text-ink">
                       {t('settings.backupSection', 'Backup & Data')}
                     </h4>
-                    <p className="text-xs text-[#485B44] dark:text-[#9EB598] mt-0.5">
-                      {t('settings.backupDesc', 'Export or restore your workspace locally')}
-                    </p>
+                    {!hideExtraInfo && (
+                      <p className="text-xs text-ink-muted dark:text-ink-muted mt-0.5">
+                        {t('settings.backupDesc', 'Export or restore your workspace locally')}
+                      </p>
+                    )}
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <button
                       type="button"
                       onClick={handleExport}
-                      className="min-h-[44px] py-2.5 px-4 rounded-2xl bg-[#F7FAF4] dark:bg-[#1C2919] hover:bg-[#E2F5D1] dark:hover:bg-[#2E422A] text-[#1D3A00] dark:text-[#A2EB68] text-xs font-bold border border-[#DCEAD4] dark:border-[#2A3E26] shadow-2xs flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                      className="min-h-[44px] py-2.5 px-4 rounded-2xl bg-canvas-soft dark:bg-surface-sunk hover:bg-accent-tint-hover dark:hover:bg-line-strong text-accent-text-strong dark:text-accent-soft-bright text-xs font-bold border border-line dark:border-line-strong shadow-2xs flex items-center justify-center gap-2 transition-colors cursor-pointer"
                     >
                       <Download className="w-4 h-4" />
                       <span>{t('settings.exportBtn', 'Export JSON')}</span>
                     </button>
 
-                    <label className="min-h-[44px] py-2.5 px-4 rounded-2xl bg-[#F7FAF4] dark:bg-[#1C2919] hover:bg-[#E2F5D1] dark:hover:bg-[#2E422A] text-[#1D3A00] dark:text-[#A2EB68] text-xs font-bold border border-[#DCEAD4] dark:border-[#2A3E26] shadow-2xs flex items-center justify-center gap-2 cursor-pointer transition-colors">
+                    <label className="min-h-[44px] py-2.5 px-4 rounded-2xl bg-canvas-soft dark:bg-surface-sunk hover:bg-accent-tint-hover dark:hover:bg-line-strong text-accent-text-strong dark:text-accent-soft-bright text-xs font-bold border border-line dark:border-line-strong shadow-2xs flex items-center justify-center gap-2 cursor-pointer transition-colors">
                       <Upload className="w-4 h-4" />
                       <span>{t('settings.restoreBtn', 'Restore JSON')}</span>
                       <input type="file" accept=".json" onChange={handleImportFile} className="hidden" />
@@ -2624,18 +3148,20 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                 {/* Copy / Paste JSON Text Backup */}
                 <div
                   id="section-settings-backup-text"
-                  className="pt-6 border-t border-[#DCEAD4]/75 dark:border-[#263722] space-y-3"
+                  className="pt-6 border-t border-line/75 dark:border-line space-y-3"
                 >
                   <div>
-                    <h4 className="text-sm font-bold text-[#151E14] dark:text-[#E8F2E4]">
+                    <h4 className="text-sm font-bold text-ink dark:text-ink">
                       {t('settings.jsonTextSection', 'Copy / Paste JSON Text')}
                     </h4>
-                    <p className="text-xs text-[#485B44] dark:text-[#9EB598] mt-0.5">
-                      {t(
-                        'settings.jsonTextDesc',
-                        'Copy your backup data as text or paste raw JSON to restore if you cannot use files.'
-                      )}
-                    </p>
+                    {!hideExtraInfo && (
+                      <p className="text-xs text-ink-muted dark:text-ink-muted mt-0.5">
+                        {t(
+                          'settings.jsonTextDesc',
+                          'Copy your backup data as text or paste raw JSON to restore if you cannot use files.'
+                        )}
+                      </p>
+                    )}
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
@@ -2643,7 +3169,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                       type="button"
                       id="btn-copy-json-backup"
                       onClick={handleCopyBackupJson}
-                      className="min-h-[40px] px-4 py-2 rounded-xl bg-[#F7FAF4] dark:bg-[#1C2919] hover:bg-[#E2F5D1] dark:hover:bg-[#2E422A] text-[#1D3A00] dark:text-[#A2EB68] text-xs font-bold border border-[#DCEAD4] dark:border-[#2A3E26] shadow-2xs flex items-center gap-2 transition-colors cursor-pointer"
+                      className="min-h-[40px] px-4 py-2 rounded-xl bg-canvas-soft dark:bg-surface-sunk hover:bg-accent-tint-hover dark:hover:bg-line-strong text-accent-text-strong dark:text-accent-soft-bright text-xs font-bold border border-line dark:border-line-strong shadow-2xs flex items-center gap-2 transition-colors cursor-pointer"
                     >
                       {jsonCopySuccess ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
                       <span>
@@ -2657,7 +3183,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                       type="button"
                       id="btn-load-json-text"
                       onClick={handleLoadBackupJson}
-                      className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#F7FAF4] dark:bg-[#1C2919] hover:bg-[#E2F5D1] dark:hover:bg-[#2E422A] text-[#3B4E37] dark:text-[#B6CCB0] text-xs font-bold border border-[#DCEAD4] dark:border-[#2A3E26] flex items-center gap-1.5 transition-colors cursor-pointer"
+                      className="min-h-[40px] px-3.5 py-2 rounded-xl bg-white dark:bg-surface-muted hover:bg-surface-hover dark:hover:bg-surface-hover text-ink dark:text-ink text-xs font-bold border border-line-strong dark:border-line-strong flex items-center gap-1.5 transition-colors shadow-2xs cursor-pointer"
                     >
                       <Eye className="w-3.5 h-3.5" />
                       <span>{t('settings.loadJsonBtn', 'Show JSON Text')}</span>
@@ -2674,7 +3200,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                       if (jsonTextStatus) setJsonTextStatus(null);
                     }}
                     placeholder={t('settings.jsonTextPlaceholder', 'Paste your exported JSON backup text here...')}
-                    className="w-full p-3.5 rounded-2xl bg-[#F7FAF4] dark:bg-[#141F13] border border-[#DCEAD4] dark:border-[#2A3E26] text-[11px] font-mono text-left text-[#151E14] dark:text-[#E8F2E4] placeholder:font-sans placeholder:text-[#79747E] dark:placeholder:text-[#8D9E8A] focus:outline-none focus:ring-2 focus:ring-[#80D141] resize-y"
+                    className="w-full p-3.5 rounded-2xl bg-canvas-soft dark:bg-canvas border border-line dark:border-line-strong text-[11px] font-mono text-left text-ink dark:text-ink placeholder:font-sans placeholder:text-[#79747E] dark:placeholder:text-ink-soft focus:outline-none focus:ring-2 focus:ring-accent resize-y"
                   />
 
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2683,7 +3209,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                       id="btn-restore-json-text"
                       onClick={handleRestoreFromJsonText}
                       disabled={!jsonTextValue.trim()}
-                      className="min-h-[40px] px-4 py-2 rounded-xl bg-[#80D141] hover:bg-[#72BF36] disabled:opacity-40 text-[#0F2600] text-xs font-bold shadow-xs flex items-center gap-2 transition-all cursor-pointer"
+                      className="min-h-[40px] px-4 py-2 rounded-xl bg-accent hover:bg-accent-hover disabled:opacity-40 text-accent-fg text-xs font-bold shadow-xs flex items-center gap-2 transition-all cursor-pointer"
                     >
                       <Upload className="w-4 h-4" />
                       <span>{t('settings.restoreJsonTextBtn', 'Restore from JSON Text')}</span>
@@ -2698,7 +3224,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                           setJsonTextValue('');
                           setJsonTextStatus(null);
                         }}
-                        className="min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-bold text-[#485B44] dark:text-[#9EB598] hover:bg-[#EDF6E8] dark:hover:bg-[#22301F] transition-colors cursor-pointer"
+                        className="min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-bold text-ink-muted dark:text-ink-muted hover:bg-surface-muted dark:hover:bg-surface-hover transition-colors cursor-pointer"
                       >
                         {t('settings.clearResponse', 'Clear')}
                       </button>
@@ -2724,22 +3250,24 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                 </div>
 
                 {/* Clean All Predefined Data (Start Fresh) */}
-                <div className="pt-6 border-t border-[#DCEAD4]/75 dark:border-[#263722] space-y-4">
-                  <div className="p-4 rounded-2xl bg-[#F7FAF4] dark:bg-[#1C2919] border border-[#DCEAD4] dark:border-[#2A3E26] space-y-3">
+                <div className="pt-6 border-t border-line/75 dark:border-line space-y-4">
+                  <div className="p-4 rounded-2xl bg-canvas-soft dark:bg-surface-sunk border border-line dark:border-line-strong space-y-3">
                     <div className="flex items-start gap-3">
                       <div className="w-8 h-8 rounded-xl bg-amber-100 dark:bg-amber-950/70 border border-amber-300 dark:border-amber-800 text-amber-800 dark:text-amber-300 flex items-center justify-center shrink-0">
                         <Eraser className="w-4 h-4" />
                       </div>
                       <div className="flex-1 min-w-0">
-                        <h4 className="text-xs sm:text-sm font-bold text-[#151E14] dark:text-[#E8F2E4]">
+                        <h4 className="text-xs sm:text-sm font-bold text-ink dark:text-ink">
                           {t('settings.cleanWorkspaceBtn', 'Clean All Predefined Tasks & Habits')}
                         </h4>
-                        <p className="text-[11px] text-[#485B44] dark:text-[#9EB598] leading-relaxed mt-0.5">
-                          {t(
-                            'settings.cleanWorkspaceDesc',
-                            'Wipe out sample tasks, habits, and notes so you have a pristine, clean workspace ready for your own use. Your settings, API keys, and theme are preserved.'
-                          )}
-                        </p>
+                        {!hideExtraInfo && (
+                          <p className="text-[11px] text-ink-muted dark:text-ink-muted leading-relaxed mt-0.5">
+                            {t(
+                              'settings.cleanWorkspaceDesc',
+                              'Wipe out sample tasks, habits, and notes so you have a pristine, clean workspace ready for your own use. Your settings, API keys, and theme are preserved.'
+                            )}
+                          </p>
+                        )}
                       </div>
                     </div>
 
@@ -2751,7 +3279,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                           soundEngine.playPop();
                           setShowCleanConfirm(true);
                         }}
-                        className="w-full min-h-[40px] py-2.5 px-3 rounded-xl bg-white dark:bg-[#202E1E] hover:bg-amber-50 dark:hover:bg-amber-950/50 text-amber-800 dark:text-amber-300 text-xs font-bold border border-amber-300 dark:border-amber-800/80 shadow-2xs flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                        className="w-full min-h-[40px] py-2.5 px-3 rounded-xl bg-white dark:bg-surface-muted hover:bg-amber-50 dark:hover:bg-amber-950/50 text-amber-800 dark:text-amber-300 text-xs font-bold border border-amber-300 dark:border-amber-800/80 shadow-2xs flex items-center justify-center gap-2 transition-colors cursor-pointer"
                       >
                         <Eraser className="w-3.5 h-3.5" />
                         <span>{t('settings.cleanWorkspaceBtn', 'Clean All Predefined Tasks & Habits')}</span>
@@ -2768,7 +3296,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                           <button
                             type="button"
                             onClick={() => setShowCleanConfirm(false)}
-                            className="flex-1 min-h-[36px] py-1.5 px-3 rounded-lg bg-white dark:bg-[#1C281A] text-xs font-bold text-[#485B44] dark:text-[#9EB598] border border-[#DCEAD4] dark:border-[#2A3E26] hover:bg-[#EDF6E8] cursor-pointer"
+                            className="flex-1 min-h-[36px] py-1.5 px-3 rounded-lg bg-white dark:bg-surface-sunk text-xs font-bold text-ink-muted dark:text-ink-muted border border-line dark:border-line-strong hover:bg-surface-muted cursor-pointer"
                           >
                             {t('common.cancel', 'Cancel')}
                           </button>
@@ -2779,7 +3307,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                             className="flex-1 min-h-[36px] py-1.5 px-3 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shadow-xs flex items-center justify-center gap-1.5 cursor-pointer"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
-                            <span>{isDraftFa ? 'بله، همه را پاک کن' : 'Yes, Clean All'}</span>
+                            <span>{t('settings.confirmCleanBtn', 'Yes, Clean All')}</span>
                           </button>
                         </div>
                       </div>
@@ -2794,21 +3322,23 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                   </div>
 
                   {/* Reset Demo Data */}
-                  <div className="p-4 rounded-2xl bg-[#F7FAF4] dark:bg-[#1A2617] border border-[#DCEAD4] dark:border-[#2A3E26] space-y-3">
+                  <div className="p-4 rounded-2xl bg-canvas-soft dark:bg-surface border border-line dark:border-line-strong space-y-3">
                     <div className="flex items-start gap-3">
                       <div className="w-8 h-8 rounded-xl bg-blue-100 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 flex items-center justify-center shrink-0">
                         <RotateCcw className="w-4 h-4" />
                       </div>
                       <div className="flex-1 min-w-0">
-                        <h4 className="text-xs sm:text-sm font-bold text-[#151E14] dark:text-[#E8F2E4]">
+                        <h4 className="text-xs sm:text-sm font-bold text-ink dark:text-ink">
                           {t('settings.resetDemoBtn', 'Reset Demo Data')}
                         </h4>
-                        <p className="text-[11px] text-[#485B44] dark:text-[#9EB598] leading-relaxed mt-0.5">
-                          {t(
-                            'settings.resetConfirmDesc',
-                            'Restore sample habits, tasks, projects, and journal entries so you can explore all Lerni companion features? Your settings and API keys will remain untouched.'
-                          )}
-                        </p>
+                        {!hideExtraInfo && (
+                          <p className="text-[11px] text-ink-muted dark:text-ink-muted leading-relaxed mt-0.5">
+                            {t(
+                              'settings.resetConfirmDesc',
+                              'Restore sample habits, tasks, spaces, and journal entries so you can explore all Lerni companion features? Your settings and API keys will remain untouched.'
+                            )}
+                          </p>
+                        )}
                       </div>
                     </div>
 
@@ -2821,7 +3351,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                           setShowResetConfirm(true);
                           setShowCleanConfirm(false);
                         }}
-                        className="w-full min-h-[40px] py-2.5 px-3 rounded-xl bg-white dark:bg-[#202E1E] hover:bg-blue-50 dark:hover:bg-blue-950/50 text-blue-800 dark:text-blue-300 text-xs font-bold border border-blue-300 dark:border-blue-800/80 shadow-2xs flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                        className="w-full min-h-[40px] py-2.5 px-3 rounded-xl bg-white dark:bg-surface-muted hover:bg-blue-50 dark:hover:bg-blue-950/50 text-blue-800 dark:text-blue-300 text-xs font-bold border border-blue-300 dark:border-blue-800/80 shadow-2xs flex items-center justify-center gap-2 transition-colors cursor-pointer"
                       >
                         <RotateCcw className="w-3.5 h-3.5" />
                         <span>{t('settings.resetDemoBtn', 'Reset Demo Data')}</span>
@@ -2831,14 +3361,14 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                         <p className="text-xs font-semibold text-blue-950 dark:text-blue-200 leading-relaxed">
                           {t(
                             'settings.resetConfirmDesc',
-                            'Restore sample habits, tasks, projects, and journal entries so you can explore all Lerni companion features? Your settings and API keys will remain untouched.'
+                            'Restore sample habits, tasks, spaces, and journal entries so you can explore all Lerni companion features? Your settings and API keys will remain untouched.'
                           )}
                         </p>
                         <div className="flex items-center gap-2">
                           <button
                             type="button"
                             onClick={() => setShowResetConfirm(false)}
-                            className="flex-1 min-h-[36px] py-1.5 px-3 rounded-lg bg-white dark:bg-[#1C281A] text-xs font-bold text-[#485B44] dark:text-[#9EB598] border border-[#DCEAD4] dark:border-[#2A3E26] hover:bg-[#EDF6E8] cursor-pointer"
+                            className="flex-1 min-h-[36px] py-1.5 px-3 rounded-lg bg-white dark:bg-surface-sunk text-xs font-bold text-ink-muted dark:text-ink-muted border border-line dark:border-line-strong hover:bg-surface-muted cursor-pointer"
                           >
                             {t('common.cancel', 'Cancel')}
                           </button>
@@ -2849,7 +3379,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                             className="flex-1 min-h-[36px] py-1.5 px-3 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-xs flex items-center justify-center gap-1.5 cursor-pointer"
                           >
                             <RotateCcw className="w-3.5 h-3.5" />
-                            <span>{isDraftFa ? 'بله، بازنشانی داده‌های نمونه' : 'Yes, Reset Demo Data'}</span>
+                            <span>{t('settings.confirmResetBtn', 'Yes, Reset Demo Data')}</span>
                           </button>
                         </div>
                       </div>
@@ -2874,17 +3404,18 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
         {showSettingsPresetModal && (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
             <motion.div
-              initial={{ opacity: 0, scale: 0.95, y: 10 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.95, y: 10 }}
-              className="w-full max-w-md bg-white dark:bg-[#182316] rounded-3xl p-5 sm:p-6 shadow-2xl border border-[#DCEAD4] dark:border-[#263722] max-h-[90vh] flex flex-col overflow-hidden"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={FADE_TRANSITION}
+              className="w-full max-w-md bg-white dark:bg-surface rounded-3xl p-5 sm:p-6 shadow-2xl border border-line dark:border-line max-h-[90vh] flex flex-col overflow-hidden"
             >
-              <div className="flex items-center justify-between pb-3 border-b border-[#DCEAD4] dark:border-[#263722] shrink-0">
+              <div className="flex items-center justify-between pb-3 border-b border-line dark:border-line shrink-0">
                 <div className="flex items-center gap-2">
-                  <div className="w-8 h-8 rounded-xl bg-[#E8F8D8] dark:bg-[#1E3800] text-[#1E4300] dark:text-[#80D141] flex items-center justify-center">
+                  <div className="w-8 h-8 rounded-xl bg-accent-tint dark:bg-accent-tint text-accent-text dark:text-accent flex items-center justify-center">
                     {settingsIsCreatingPreset ? <Plus className="w-4 h-4" /> : <Pencil className="w-4 h-4" />}
                   </div>
-                  <h4 className="font-bold text-sm sm:text-base text-[#151E14] dark:text-[#E8F2E4]">
+                  <h4 className="font-bold text-sm sm:text-base text-ink dark:text-ink">
                     {settingsIsCreatingPreset ? t('focus.addPreset', 'Add Preset') : t('focus.editPreset', 'Edit Preset')}
                   </h4>
                 </div>
@@ -2892,7 +3423,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                 <button
                   type="button"
                   onClick={() => setShowSettingsPresetModal(false)}
-                  className="w-8 h-8 rounded-full flex items-center justify-center text-[#485B44] dark:text-[#9EB598] hover:bg-[#EDF6E8] dark:hover:bg-[#202E1E] transition-colors cursor-pointer"
+                  className="w-8 h-8 rounded-full flex items-center justify-center text-ink-muted dark:text-ink-muted hover:bg-surface-muted dark:hover:bg-surface-muted transition-colors cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -2913,7 +3444,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                 className="flex-1 overflow-y-auto py-4 space-y-4"
               >
                 <div>
-                  <label className="block text-xs font-bold text-[#151E14] dark:text-[#E8F2E4] mb-1">
+                  <label className="block text-xs font-bold text-ink dark:text-ink mb-1">
                     {t('focus.presetName', 'Preset Name')} *
                   </label>
                   <input
@@ -2921,14 +3452,14 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                     value={settingsPresetLabel}
                     onChange={(e) => setSettingsPresetLabel(e.target.value)}
                     placeholder={t('focus.presetNamePlaceholder', 'e.g. Ultra Deep Work, Power Nap...')}
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#F7FAF4] dark:bg-[#22301F] border border-[#DCEAD4] dark:border-[#2E402B] text-xs text-[#151E14] dark:text-[#E8F2E4] focus:outline-none focus:ring-2 focus:ring-[#80D141]"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-canvas-soft dark:bg-surface-hover border border-line dark:border-line-strong text-xs text-ink dark:text-ink focus:outline-none focus:ring-2 focus:ring-accent"
                     required
                     autoFocus
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-[#151E14] dark:text-[#E8F2E4] mb-1">
+                  <label className="block text-xs font-bold text-ink dark:text-ink mb-1">
                     {t('focus.presetMinutes', 'Duration (Minutes, 0 for Flowmodoro)')} *
                   </label>
                   <div className="flex items-center gap-2">
@@ -2938,19 +3469,19 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                       max={360}
                       value={settingsPresetMinutes}
                       onChange={(e) => setSettingsPresetMinutes(Math.max(0, parseInt(e.target.value, 10) || 0))}
-                      className="w-28 px-3.5 py-2.5 rounded-xl bg-[#F7FAF4] dark:bg-[#22301F] border border-[#DCEAD4] dark:border-[#2E402B] text-xs text-[#151E14] dark:text-[#E8F2E4] focus:outline-none focus:ring-2 focus:ring-[#80D141] font-mono tabular-nums text-center"
+                      className="w-28 px-3.5 py-2.5 rounded-xl bg-canvas-soft dark:bg-surface-hover border border-line dark:border-line-strong text-xs text-ink dark:text-ink focus:outline-none focus:ring-2 focus:ring-accent font-mono tabular-nums text-center"
                       required
                     />
-                    <span className="text-xs text-[#485B44] dark:text-[#9EB598] tabular-nums">
+                    <span className="text-xs text-ink-muted dark:text-ink-muted tabular-nums">
                       {settingsPresetMinutes === 0
                         ? t('focus.flowCountdownShort', 'Count-up open flowmodoro')
-                        : `${language === 'fa' ? toPersianDigits(settingsPresetMinutes) : settingsPresetMinutes} ${t('focus.minsUnit')}`}
+                        : `${localizeDigits(settingsPresetMinutes, selectedLanguage)} ${t('focus.minsUnit')}`}
                     </span>
                   </div>
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-[#151E14] dark:text-[#E8F2E4] mb-1">
+                  <label className="block text-xs font-bold text-ink dark:text-ink mb-1">
                     {t('focus.presetIcon', 'Emoji Icon')}
                   </label>
                   <div className="flex items-center gap-2 mb-2">
@@ -2959,9 +3490,9 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                       value={settingsPresetIcon}
                       onChange={(e) => setSettingsPresetIcon(e.target.value)}
                       maxLength={4}
-                      className="w-14 h-10 rounded-xl bg-[#F7FAF4] dark:bg-[#22301F] border border-[#DCEAD4] dark:border-[#2E402B] text-lg text-center focus:outline-none focus:ring-2 focus:ring-[#80D141]"
+                      className="w-14 h-10 rounded-xl bg-canvas-soft dark:bg-surface-hover border border-line dark:border-line-strong text-lg text-center focus:outline-none focus:ring-2 focus:ring-accent"
                     />
-                    <span className="text-[11px] text-[#485B44] dark:text-[#9EB598]">
+                    <span className="text-[11px] text-ink-muted dark:text-ink-muted">
                       {t('focus.iconSuggestions', 'Suggestions:')}
                     </span>
                   </div>
@@ -2974,10 +3505,10 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                           soundEngine.playPop();
                           setSettingsPresetIcon(emoji);
                         }}
-                        className={`w-8 h-8 rounded-lg text-sm flex items-center justify-center transition-all cursor-pointer ${
+                        className={`w-8 h-8 rounded-lg text-sm flex items-center justify-center transition-colors duration-150 ease-out cursor-pointer ${
                           settingsPresetIcon === emoji
-                            ? 'bg-[#80D141] scale-110 shadow-xs'
-                            : 'bg-[#F7FAF4] dark:bg-[#22301F] hover:bg-[#E8F8D8] dark:hover:bg-[#2A3E26]'
+                            ? 'bg-accent shadow-xs'
+                            : 'bg-canvas-soft dark:bg-surface-hover hover:bg-accent-tint dark:hover:bg-line-strong'
                         }`}
                       >
                         {emoji}
@@ -2987,7 +3518,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-[#151E14] dark:text-[#E8F2E4] mb-1">
+                  <label className="block text-xs font-bold text-ink dark:text-ink mb-1">
                     {t('focus.presetDesc', 'Description (Optional)')}
                   </label>
                   <input
@@ -2995,21 +3526,21 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                     value={settingsPresetDesc}
                     onChange={(e) => setSettingsPresetDesc(e.target.value)}
                     placeholder={t('focus.presetDescPlaceholder', 'e.g. 60 min sustained deep flow')}
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#F7FAF4] dark:bg-[#22301F] border border-[#DCEAD4] dark:border-[#2E402B] text-xs text-[#151E14] dark:text-[#E8F2E4] focus:outline-none focus:ring-2 focus:ring-[#80D141]"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-canvas-soft dark:bg-surface-hover border border-line dark:border-line-strong text-xs text-ink dark:text-ink focus:outline-none focus:ring-2 focus:ring-accent"
                   />
                 </div>
 
-                <div className="flex items-center justify-end gap-2 pt-3 border-t border-[#DCEAD4] dark:border-[#263722]">
+                <div className="flex items-center justify-end gap-2 pt-3 border-t border-line dark:border-line">
                   <button
                     type="button"
                     onClick={() => setShowSettingsPresetModal(false)}
-                    className="min-h-[40px] px-4 py-2 rounded-xl text-xs font-bold text-[#485B44] dark:text-[#9EB598] hover:bg-[#EDF6E8] dark:hover:bg-[#253522] transition-colors cursor-pointer"
+                    className="min-h-[40px] px-4 py-2 rounded-xl text-xs font-bold text-ink-muted dark:text-ink-muted hover:bg-surface-muted dark:hover:bg-surface-hover transition-colors cursor-pointer"
                   >
                     {t('common.cancel', 'Cancel')}
                   </button>
                   <button
                     type="submit"
-                    className="min-h-[40px] px-5 py-2 rounded-xl bg-[#80D141] hover:bg-[#72BF36] text-[#0F2600] text-xs font-bold shadow-xs transition-all flex items-center gap-1.5 cursor-pointer"
+                    className="min-h-[40px] px-5 py-2 rounded-xl bg-accent hover:bg-accent-hover text-accent-fg text-xs font-bold shadow-xs transition-all flex items-center gap-1.5 cursor-pointer"
                   >
                     <Check className="w-3.5 h-3.5 stroke-[2.5]" />
                     <span>{t('focus.savePreset', 'Save Preset')}</span>

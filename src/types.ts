@@ -1,8 +1,5 @@
 export type EnergyLevel = 'low' | 'medium' | 'high'; // low = 🤏, medium = 🤌, high = 💪
 
-// Backward-compatibility alias
-export type SpoonLevel = EnergyLevel;
-
 export const ENERGY_LEVELS: { id: EnergyLevel; label: string; icon: string; name: string }[] = [
   { id: 'low', label: 'Low', icon: '🤏', name: 'Low Energy' },
   { id: 'medium', label: 'Medium', icon: '🤌', name: 'Medium Energy' },
@@ -27,6 +24,7 @@ export interface Habit {
   streakCount: number;
   totalCompletions: number;
   unstickTip?: string; // Low barrier fallback prompt
+  linkedItemId?: string; // Links habit to a SpaceItem
   isArchived?: boolean;
 }
 
@@ -41,7 +39,7 @@ export function isHabitActiveOnDate(habit: Habit, dateStr: string): boolean {
 }
 
 export type BujoType = 'task' | 'note' | 'event';
-export type BujoStatus = 'open' | 'completed' | 'migrated' | 'cancelled';
+export type BujoStatus = 'open' | 'completed' | 'migrated';
 
 export interface MicroStep {
   id: string;
@@ -52,15 +50,29 @@ export interface MicroStep {
   tip?: string;
 }
 
-export type WorkStudySpace = 'work' | 'study';
+export type SpaceIconId =
+  | 'Briefcase'
+  | 'GraduationCap'
+  | 'BookOpen'
+  | 'Code'
+  | 'Palette'
+  | 'Heart'
+  | 'Home'
+  | 'Sprout'
+  | 'Globe'
+  | 'Lightbulb'
+  | 'Wrench'
+  | 'Music'
+  | 'DollarSign'
+  | 'Dumbbell'
+  | 'Users'
+  | 'Compass';
 
 export interface SpaceItem {
   id: string;
-  space: WorkStudySpace;
   title: string;
-  kind?: string; // e.g. 'Course', 'Lecture', 'Job', 'Project'
-  notes?: string;
-  color?: string;
+  icon: SpaceIconId;
+  color: string;
   createdAt: number;
 }
 
@@ -74,11 +86,8 @@ export interface BujoEntry {
   content: string;
   energyCost: EnergyLevel;
   isPriority?: boolean;
-  category?: string;
-  tags?: string[];
   microSteps?: MicroStep[];
-  linkedHabitId?: string;
-  linkedItemId?: string; // Links entry to a Work or Study SpaceItem
+  linkedItemId?: string; // Links entry to a SpaceItem
   createdAt: number;
   completedAt?: number;
 }
@@ -87,27 +96,25 @@ export type FocusTimerMode = 'sprint_5' | 'burst_15' | 'pomodoro_25' | 'deep_45'
 
 export type AmbientSoundType = 'off' | 'brown' | 'pink' | 'binaural_40hz' | 'rain_hum';
 
-export interface Project {
+export interface TimeTask {
   id: string;
-  name: string;
-  color: string;
-  iconName?: string;
-  createdAt: number;
-  isArchived?: boolean;
-}
-
-export interface ProjectTask {
-  id: string;
-  projectId: string;
+  spaceId?: string; // Links task to a SpaceItem (optional; undefined = general / no space)
   title: string;
   isCompleted?: boolean;
   createdAt: number;
   estimatedMinutes?: number;
 }
 
+export interface TimeTrackerLaunchRequest {
+  requestId: number;
+  spaceId?: string;
+  taskId?: string;
+  autoStart?: boolean;
+}
+
 export interface TimeLog {
   id: string;
-  projectId: string;
+  spaceId?: string; // Links log to a SpaceItem (optional; undefined = general / no space)
   taskId?: string;
   taskTitle?: string;
   description?: string;
@@ -119,7 +126,7 @@ export interface TimeLog {
 }
 
 export interface ActiveTimeTrackerState {
-  projectId: string;
+  spaceId?: string;
   taskId?: string;
   taskTitle?: string;
   description?: string;
@@ -149,17 +156,16 @@ export interface BrainDumpItem {
   isPinned?: boolean;
 }
 
-export type NavSection = 'planner' | 'journal' | 'habits' | 'focus' | 'work' | 'study' | 'braindump';
+export type NavSection = 'planner' | 'journal' | 'habits' | 'focus' | 'spaces' | 'braindump';
 export type ActiveSection = NavSection | 'settings';
-export type Language = 'en' | 'fa';
+export type Language = string;
 
 export const DEFAULT_NAV_ORDER: NavSection[] = [
   'planner',
   'journal',
   'habits',
   'focus',
-  'work',
-  'study',
+  'spaces',
   'braindump'
 ];
 
@@ -181,111 +187,6 @@ export interface AiModelPreset {
   name: string;
 }
 
-export interface CustomOpenAiPreset {
-  id: string;
-  name: string;
-  baseUrl: string;
-  defaultModel: string;
-  description: string;
-  keyRequired: boolean;
-  models: AiModelPreset[];
-}
-
-export const CUSTOM_OPENAI_PRESETS: CustomOpenAiPreset[] = [
-  {
-    id: 'ollama',
-    name: 'Ollama (Local)',
-    baseUrl: 'http://localhost:11434/v1',
-    defaultModel: 'llama3.2',
-    description: 'Local private models via Ollama. No API key needed.',
-    keyRequired: false,
-    models: [
-      { id: 'llama3.2', name: 'Llama 3.2' },
-      { id: 'llama3.1', name: 'Llama 3.1' },
-      { id: 'mistral', name: 'Mistral' },
-      { id: 'qwen2.5', name: 'Qwen 2.5' },
-      { id: 'deepseek-r1', name: 'DeepSeek R1' },
-      { id: 'phi4', name: 'Phi-4' },
-    ],
-  },
-  {
-    id: 'lmstudio',
-    name: 'LM Studio (Local)',
-    baseUrl: 'http://localhost:1234/v1',
-    defaultModel: 'local-model',
-    description: 'Local LM Studio developer server. No API key needed.',
-    keyRequired: false,
-    models: [
-      { id: 'local-model', name: 'Loaded Local Model' },
-    ],
-  },
-  {
-    id: 'groq',
-    name: 'Groq',
-    baseUrl: 'https://api.groq.com/openai/v1',
-    defaultModel: 'llama-3.3-70b-versatile',
-    description: 'Ultra-fast LPU inference with generous free quota.',
-    keyRequired: true,
-    models: [
-      { id: 'llama-3.3-70b-versatile', name: 'Llama 3.3 70B' },
-      { id: 'llama-3.1-8b-instant', name: 'Llama 3.1 8B' },
-      { id: 'mixtral-8x7b-32768', name: 'Mixtral 8x7B' },
-      { id: 'gemma2-9b-it', name: 'Gemma 2 9B' },
-    ],
-  },
-  {
-    id: 'deepseek',
-    name: 'DeepSeek',
-    baseUrl: 'https://api.deepseek.com/v1',
-    defaultModel: 'deepseek-chat',
-    description: 'DeepSeek V3 & R1 OpenAI-compatible endpoint.',
-    keyRequired: true,
-    models: [
-      { id: 'deepseek-chat', name: 'DeepSeek V3' },
-      { id: 'deepseek-reasoner', name: 'DeepSeek R1' },
-    ],
-  },
-  {
-    id: 'together',
-    name: 'Together AI',
-    baseUrl: 'https://api.together.xyz/v1',
-    defaultModel: 'meta-llama/Meta-Llama-3.1-70B-Instruct-Turbo',
-    description: 'Open-source models cloud endpoint.',
-    keyRequired: true,
-    models: [
-      { id: 'meta-llama/Meta-Llama-3.1-70B-Instruct-Turbo', name: 'Llama 3.1 70B Turbo' },
-      { id: 'meta-llama/Meta-Llama-3.1-8B-Instruct-Turbo', name: 'Llama 3.1 8B Turbo' },
-      { id: 'mistralai/Mixtral-8x7B-Instruct-v0.1', name: 'Mixtral 8x7B' },
-    ],
-  },
-  {
-    id: 'mistral',
-    name: 'Mistral AI',
-    baseUrl: 'https://api.mistral.ai/v1',
-    defaultModel: 'mistral-small-latest',
-    description: 'Direct official Mistral platform API.',
-    keyRequired: true,
-    models: [
-      { id: 'mistral-small-latest', name: 'Mistral Small' },
-      { id: 'mistral-large-latest', name: 'Mistral Large' },
-      { id: 'codestral-latest', name: 'Codestral' },
-    ],
-  },
-  {
-    id: 'openai',
-    name: 'OpenAI (Official)',
-    baseUrl: 'https://api.openai.com/v1',
-    defaultModel: 'gpt-4o-mini',
-    description: 'Direct official OpenAI API.',
-    keyRequired: true,
-    models: [
-      { id: 'gpt-4o-mini', name: 'GPT-4o mini' },
-      { id: 'gpt-4o', name: 'GPT-4o' },
-      { id: 'gpt-3.5-turbo', name: 'GPT-3.5 Turbo' },
-    ],
-  },
-];
-
 export const OPENROUTER_MODEL_PRESETS: AiModelPreset[] = [
   { id: 'nvidia/nemotron-3.5-lightning:free', name: 'Nemotron 3.5 Lightning' },
   { id: 'nvidia/nemotron-3.5-super-vl:free', name: 'Nemotron 3.5 Super VL' },
@@ -295,7 +196,6 @@ export const OPENROUTER_MODEL_PRESETS: AiModelPreset[] = [
 export interface JournalCardFields {
   energy: boolean;
   time: boolean;
-  category: boolean;
   priority: boolean;
   steps: boolean;
   linkedItem: boolean;
@@ -306,12 +206,12 @@ export interface HabitCardFields {
   time: boolean;
   schedule: boolean;
   stats: boolean;
+  linkedItem?: boolean;
 }
 
 export const DEFAULT_JOURNAL_CARD_FIELDS: JournalCardFields = {
   energy: true,
   time: true,
-  category: true,
   priority: true,
   steps: true,
   linkedItem: true,
@@ -322,26 +222,30 @@ export const DEFAULT_HABIT_CARD_FIELDS: HabitCardFields = {
   time: true,
   schedule: true,
   stats: false,
+  linkedItem: true,
 };
+
+export type SensoryTier = 'calm' | 'playful' | 'minimal';
 
 export interface UserPreferences {
   userName: string;
-  language?: Language; // 'en' (LTR) | 'fa' (RTL)
+  language?: Language; // Locale code matching src/locales/index.ts (e.g. 'en', 'fa')
   currentEnergy: EnergyLevel; // 'low' (🤏) | 'medium' (🤌) | 'high' (💪)
   sensoryState: SensoryState;
+  reduceMotion?: boolean; // Direct in-app Reduce Motion toggle
+  hideExtraInfo?: boolean; // Hide helper descriptions, onboarding tips, and guides
+  sensoryTier?: SensoryTier; // 'calm' (default) | 'playful' | 'minimal'
   chronotype?: Chronotype; // 'morning' | 'balanced' | 'afternoon' | 'evening'
   ambientSound: AmbientSoundType;
   ambientVolume: number;
   soundAlerts: boolean;
   soundEffectsEnabled: boolean; // Master toggle for all UI audio effects & clicks
-  journalCategories?: string[]; // Custom list of Journal tags/categories
   journalCardFields?: JournalCardFields; // Which fields appear collapsed on Journal cards
   habitCardFields?: HabitCardFields; // Which fields appear collapsed on Habit cards
   navOrder?: NavSection[]; // Custom ordered list of navigation sections
   focusTabOrder?: FocusTab[]; // Custom ordered list of Timer tabs ('focus' and 'tracker')
   theme: 'light' | 'dark';
   accentColor: string; // e.g. '#80D141'
-  accentColorName?: string;
   aiProvider?: AiProvider; // 'openrouter' | 'custom'
   openRouterApiKey?: string; // Custom user-entered OpenRouter API key
   openRouterModel?: string; // Selected OpenRouter model ID
@@ -370,9 +274,57 @@ export const DEFAULT_FOCUS_PRESETS: FocusTimerPreset[] = [
   { id: 'custom', label: 'Custom', minutes: 20, icon: '⏱️', desc: 'Set custom duration' },
 ];
 
+function isPrivateOrLocalHostname(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  if (!host) return false;
+  if (
+    host === 'localhost' ||
+    host === '127.0.0.1' ||
+    host === '0.0.0.0' ||
+    host === '::1' ||
+    host.endsWith('.local') ||
+    host.endsWith('.localhost')
+  ) {
+    return true;
+  }
+  const ipv4Match = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (ipv4Match) {
+    const octets = ipv4Match.slice(1).map(Number);
+    if (octets.some((n) => n < 0 || n > 255)) return false;
+    const [a, b] = octets;
+    if (a === 127 || a === 10) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+  }
+  return false;
+}
+
 export function isLocalEndpoint(url?: string): boolean {
-  if (!url) return false;
-  return /localhost|127\.0\.0\.1|0\.0\.0\.0|::1|\.local\b/i.test(url);
+  if (!url || typeof url !== 'string') return false;
+  const trimmed = url.trim();
+  if (!trimmed) return false;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
+    return isPrivateOrLocalHostname(parsed.hostname);
+  } catch {
+    return false;
+  }
+}
+
+export function isSafeAiEndpointUrl(url?: string): boolean {
+  if (!url || typeof url !== 'string') return false;
+  const trimmed = url.trim();
+  if (!trimmed) return false;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.username || parsed.password) return false;
+    if (parsed.protocol === 'https:') return Boolean(parsed.hostname);
+    if (parsed.protocol === 'http:') return isPrivateOrLocalHostname(parsed.hostname);
+    return false;
+  } catch {
+    return false;
+  }
 }
 
 export function hasActiveAiKey(prefs: UserPreferences): boolean {
@@ -380,11 +332,14 @@ export function hasActiveAiKey(prefs: UserPreferences): boolean {
   if (provider === 'custom') {
     const baseUrl = prefs.customOpenAiBaseUrl?.trim() || (typeof import.meta !== 'undefined' ? import.meta.env?.VITE_OPENAI_COMPATIBLE_BASE_URL : '') || '';
     const key = prefs.customOpenAiApiKey?.trim() || (typeof import.meta !== 'undefined' ? import.meta.env?.VITE_OPENAI_COMPATIBLE_API_KEY : '') || '';
-    if (baseUrl && isLocalEndpoint(baseUrl)) {
+    if (!isSafeAiEndpointUrl(baseUrl)) {
+      return false;
+    }
+    if (isLocalEndpoint(baseUrl)) {
       // Local endpoints like Ollama or LM Studio don't require API keys
       return true;
     }
-    return Boolean(key || baseUrl);
+    return Boolean(key);
   }
   return Boolean(prefs.openRouterApiKey && prefs.openRouterApiKey.trim() !== '');
 }

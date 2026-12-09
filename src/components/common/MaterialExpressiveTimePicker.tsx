@@ -1,15 +1,16 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'motion/react';
-import { 
-  Clock, 
-  X, 
-  Check, 
-  RotateCcw,
-  Sparkles,
+import {
+  Clock,
+  X,
+  Check,
   Keyboard,
-  Clock3
+  Clock3,
 } from 'lucide-react';
 import { soundEngine } from '../../utils/audioSynth';
+import { useI18n } from '../../utils/i18n';
+import { FADE_TRANSITION } from '../../utils/motion';
 
 interface MaterialExpressiveTimePickerProps {
   value: string; // "HH:mm" in 24h format e.g. "14:30", or ""
@@ -25,13 +26,14 @@ interface MaterialExpressiveTimePickerProps {
 export const MaterialExpressiveTimePicker: React.FC<MaterialExpressiveTimePickerProps> = ({
   value,
   onChange,
-  label = 'Select Time',
-  placeholder = 'Set time',
+  label,
+  placeholder,
   allowClear = true,
   className = '',
   buttonClassName = '',
-  id
+  id,
 }) => {
+  const { t, isRtl, localizeDigits } = useI18n();
   const [isOpen, setIsOpen] = useState(false);
   const [activeUnit, setActiveUnit] = useState<'hour' | 'minute'>('hour');
   const [viewMode, setViewMode] = useState<'dial' | 'presets'>('dial');
@@ -42,21 +44,26 @@ export const MaterialExpressiveTimePicker: React.FC<MaterialExpressiveTimePicker
   const [minute, setMinute] = useState<number>(0);
   const [period, setPeriod] = useState<'AM' | 'PM'>('AM');
 
+  const resolvedLabel = label || t('timePicker.selectTime', 'Select Time');
+  const resolvedPlaceholder = placeholder || t('timePicker.placeholder', 'Set time');
+  const amLabel = t('timePicker.am', 'AM');
+  const pmLabel = t('timePicker.pm', 'PM');
+
   // Parse 24-hour HH:mm string
   const parse24Hour = (timeStr: string) => {
     if (!timeStr || !timeStr.includes(':')) {
       const now = new Date();
       let h = now.getHours();
-      const m = Math.round(now.getMinutes() / 5) * 5 % 60;
+      const m = (Math.round(now.getMinutes() / 5) * 5) % 60;
       const p: 'AM' | 'PM' = h >= 12 ? 'PM' : 'AM';
       h = h % 12 || 12;
       return { h, m, p };
     }
     const [hStr, mStr] = timeStr.split(':');
-    let h24 = parseInt(hStr, 10);
+    const h24 = parseInt(hStr, 10);
     const m = parseInt(mStr, 10) || 0;
     const p: 'AM' | 'PM' = h24 >= 12 ? 'PM' : 'AM';
-    let h = h24 % 12 || 12;
+    const h = h24 % 12 || 12;
     return { h, m, p };
   };
 
@@ -69,12 +76,18 @@ export const MaterialExpressiveTimePicker: React.FC<MaterialExpressiveTimePicker
     return `${hPad}:${mPad}`;
   };
 
-  // Format for display
-  const formatDisplayTime = (timeStr: string): string => {
-    if (!timeStr) return '';
-    const { h, m, p } = parse24Hour(timeStr);
+  // Format localized time with HH:mm always LTR while period label follows document reading direction
+  const renderTimeDisplay = (h: number, m: number, p: 'AM' | 'PM', padHour = false) => {
+    const hStr = padHour && h < 10 ? `0${h}` : `${h}`;
     const mPad = m < 10 ? `0${m}` : `${m}`;
-    return `${h}:${mPad} ${p}`;
+    const timeNums = localizeDigits(`${hStr}:${mPad}`);
+    const periodLabel = p === 'AM' ? amLabel : pmLabel;
+    return (
+      <span className="inline-flex items-center gap-1 tabular-nums">
+        <span dir="ltr">{timeNums}</span>
+        <span>{periodLabel}</span>
+      </span>
+    );
   };
 
   useEffect(() => {
@@ -85,6 +98,20 @@ export const MaterialExpressiveTimePicker: React.FC<MaterialExpressiveTimePicker
       setPeriod(p);
     }
   }, [value, isOpen]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+        soundEngine.playPop();
+        setIsOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => window.removeEventListener('keydown', handleKeyDown, true);
+  }, [isOpen]);
 
   const handleOpen = () => {
     soundEngine.playPop();
@@ -118,7 +145,7 @@ export const MaterialExpressiveTimePicker: React.FC<MaterialExpressiveTimePicker
     soundEngine.playPop();
     const now = new Date();
     let h = now.getHours();
-    const m = Math.round(now.getMinutes() / 5) * 5 % 60;
+    const m = (Math.round(now.getMinutes() / 5) * 5) % 60;
     const p: 'AM' | 'PM' = h >= 12 ? 'PM' : 'AM';
     h = h % 12 || 12;
     setHour12(h);
@@ -164,17 +191,15 @@ export const MaterialExpressiveTimePicker: React.FC<MaterialExpressiveTimePicker
       // Auto-advance to minute selection in MD3 style
       setActiveUnit('minute');
     } else {
-      // 60 minutes -> 6 deg per minute, snap to 5 mins or nearest minute
-      let m = Math.round(angle / 6) % 60;
+      // 60 minutes -> 6 deg per minute
+      const m = Math.round(angle / 6) % 60;
       setMinute(m);
     }
   };
 
   // Compute angle of active hand
   const currentAngle = activeUnit === 'hour' ? (hour12 % 12) * 30 : minute * 6;
-  const handRadians = (currentAngle - 90) * (Math.PI / 180);
-  const handX = CENTER + RADIUS * Math.cos(handRadians);
-  const handY = CENTER + RADIUS * Math.sin(handRadians);
+  const parsedTrigger = value ? parse24Hour(value) : null;
 
   return (
     <div className={`relative inline-block ${className}`}>
@@ -184,10 +209,10 @@ export const MaterialExpressiveTimePicker: React.FC<MaterialExpressiveTimePicker
           id={id}
           type="button"
           onClick={handleOpen}
-          className={`flex items-center gap-2 px-3 py-2 rounded-2xl bg-[#EDF6E8] dark:bg-[#1E291C] border border-[#DCEAD4] dark:border-[#263722] hover:border-[#80D141] dark:hover:border-[#80D141] text-xs font-bold text-[#151E14] dark:text-[#E8F2E4] transition-all cursor-pointer shadow-2xs group ${buttonClassName}`}
+          className={`flex items-center gap-2 px-3 py-2 rounded-2xl bg-surface-muted dark:bg-surface-sunk border border-line dark:border-line hover:border-accent dark:hover:border-accent text-xs font-bold text-ink dark:text-ink transition-colors duration-150 ease-out cursor-pointer shadow-2xs group ${buttonClassName}`}
         >
-          <Clock className="w-3.5 h-3.5 text-[#3B7E10] dark:text-[#80D141] transition-transform group-hover:scale-110" />
-          <span>{value ? formatDisplayTime(value) : placeholder}</span>
+          <Clock className="w-3.5 h-3.5 text-accent-text dark:text-accent shrink-0" />
+          <span>{parsedTrigger ? renderTimeDisplay(parsedTrigger.h, parsedTrigger.m, parsedTrigger.p) : resolvedPlaceholder}</span>
         </button>
 
         {value && allowClear && (
@@ -198,296 +223,331 @@ export const MaterialExpressiveTimePicker: React.FC<MaterialExpressiveTimePicker
               soundEngine.playPop();
               onChange('');
             }}
-            className="p-1.5 rounded-full text-[#485B44] dark:text-[#9EB598] hover:text-[#B3261E] hover:bg-[#EDF6E8] dark:hover:bg-[#1E291C] transition-colors"
-            title="Clear time"
+            className="p-1.5 rounded-full text-ink-muted dark:text-ink-muted hover:text-[#B3261E] hover:bg-surface-muted dark:hover:bg-surface-sunk transition-colors cursor-pointer"
+            title={t('timePicker.clearTime', 'Clear time')}
+            aria-label={t('timePicker.clearTime', 'Clear time')}
           >
             <X className="w-3.5 h-3.5" />
           </button>
         )}
       </div>
 
-      {/* Material 3 Expressive Time Picker Dialog */}
-      <AnimatePresence>
-        {isOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/40 backdrop-blur-xs">
-            <motion.div
-              initial={{ opacity: 0, scale: 0.92, y: 16 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.92, y: 16 }}
-              transition={{ type: 'spring', damping: 26, stiffness: 320 }}
-              className="w-full max-w-xs sm:max-w-sm rounded-[28px] bg-white dark:bg-[#182316] border border-[#DCEAD4] dark:border-[#263722] shadow-2xl overflow-hidden flex flex-col"
-            >
-              {/* MD3 Header */}
-              <div className="px-6 pt-5 pb-3 bg-[#EDF6E8] dark:bg-[#1C281A] border-b border-[#DCEAD4] dark:border-[#263722]">
-                <div className="flex items-center justify-between mb-2">
-                  <span className="text-[11px] font-extrabold uppercase tracking-widest text-[#485B44] dark:text-[#9EB598]">
-                    {label}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={handleClose}
-                    aria-label="Close"
-                    className="p-1 rounded-full text-[#485B44] dark:text-[#9EB598] hover:bg-[#DCEAD4] dark:hover:bg-[#263722] transition-colors cursor-pointer"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                </div>
-
-                {/* MD3 Segmented Time Display */}
-                <div className="flex items-center justify-center gap-2 pt-1 pb-1">
-                  {/* Hour Box */}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      soundEngine.playPop();
-                      setActiveUnit('hour');
-                      setViewMode('dial');
-                    }}
-                    className={`px-4 py-2 rounded-2xl text-3xl font-extrabold font-display transition-all ${
-                      activeUnit === 'hour'
-                        ? 'bg-[#80D141] text-[#0F2600] shadow-md scale-105 ring-2 ring-[#80D141]'
-                        : 'bg-white dark:bg-[#202E1E] text-[#151E14] dark:text-[#E8F2E4] border border-[#DCEAD4] dark:border-[#263722]'
-                    }`}
-                  >
-                    {hour12 < 10 ? `0${hour12}` : `${hour12}`}
-                  </button>
-
-                  <span className="text-2xl font-black text-[#485B44] dark:text-[#9EB598]">
-                    :
-                  </span>
-
-                  {/* Minute Box */}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      soundEngine.playPop();
-                      setActiveUnit('minute');
-                      setViewMode('dial');
-                    }}
-                    className={`px-4 py-2 rounded-2xl text-3xl font-extrabold font-display transition-all ${
-                      activeUnit === 'minute'
-                        ? 'bg-[#80D141] text-[#0F2600] shadow-md scale-105 ring-2 ring-[#80D141]'
-                        : 'bg-white dark:bg-[#202E1E] text-[#151E14] dark:text-[#E8F2E4] border border-[#DCEAD4] dark:border-[#263722]'
-                    }`}
-                  >
-                    {minute < 10 ? `0${minute}` : `${minute}`}
-                  </button>
-
-                  {/* AM / PM Segmented Switcher */}
-                  <div className="flex flex-col gap-1 ml-1">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        soundEngine.playPop();
-                        setPeriod('AM');
-                      }}
-                      className={`px-2.5 py-1 rounded-xl text-xs font-black transition-all ${
-                        period === 'AM'
-                          ? 'bg-[#80D141] text-[#0F2600] shadow-xs'
-                          : 'bg-white dark:bg-[#202E1E] text-[#485B44] dark:text-[#9EB598] border border-[#DCEAD4] dark:border-[#263722]'
-                      }`}
-                    >
-                      AM
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        soundEngine.playPop();
-                        setPeriod('PM');
-                      }}
-                      className={`px-2.5 py-1 rounded-xl text-xs font-black transition-all ${
-                        period === 'PM'
-                          ? 'bg-[#80D141] text-[#0F2600] shadow-xs'
-                          : 'bg-white dark:bg-[#202E1E] text-[#485B44] dark:text-[#9EB598] border border-[#DCEAD4] dark:border-[#263722]'
-                      }`}
-                    >
-                      PM
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              {/* MD3 Body (Interactive Dial or Keypad/Preset Grid) */}
-              <div className="p-4 flex flex-col items-center">
-                {/* View Switcher Bar */}
-                <div className="flex items-center justify-between w-full mb-3 px-1">
-                  <span className="text-xs font-bold text-[#485B44] dark:text-[#9EB598]">
-                    {activeUnit === 'hour' ? 'Tap Hour on Clock' : 'Tap Minute on Clock'}
-                  </span>
-
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => setViewMode(viewMode === 'dial' ? 'presets' : 'dial')}
-                      className="px-2 py-1 rounded-xl text-[11px] font-bold bg-[#EDF6E8] dark:bg-[#202E1E] text-[#3B7E10] dark:text-[#80D141] border border-[#DCEAD4] dark:border-[#263722] hover:bg-[#DDF4CD] transition-colors flex items-center gap-1"
-                    >
-                      {viewMode === 'dial' ? (
-                        <>
-                          <Keyboard className="w-3 h-3" />
-                          <span>Presets</span>
-                        </>
-                      ) : (
-                        <>
-                          <Clock3 className="w-3 h-3" />
-                          <span>Clock Dial</span>
-                        </>
-                      )}
-                    </button>
-                  </div>
-                </div>
-
-                {viewMode === 'dial' ? (
-                  /* MD3 Radial Clock Face */
-                  <div
-                    ref={dialRef}
-                    onClick={handleDialClick}
-                    className="relative w-[220px] h-[220px] rounded-full bg-[#EDF6E8] dark:bg-[#1E291C] border border-[#DCEAD4] dark:border-[#263722] shadow-inner select-none cursor-pointer flex items-center justify-center"
-                  >
-                    {/* Center Pivot Point */}
-                    <div className="absolute w-2.5 h-2.5 rounded-full bg-[#80D141] z-20" />
-
-                    {/* Clock Arm / Pointer */}
-                    <div
-                      className="absolute top-1/2 left-1/2 origin-left pointer-events-none z-10"
-                      style={{
-                        width: `${RADIUS}px`,
-                        height: '2px',
-                        backgroundColor: '#80D141',
-                        transform: `rotate(${currentAngle - 90}deg)`
-                      }}
-                    >
-                      {/* Outer Selection Disk */}
-                      <div className="absolute -right-3.5 -top-3.5 w-8 h-8 rounded-full bg-[#80D141] flex items-center justify-center text-xs font-black text-[#0F2600] shadow-md" />
+      {/* Material 3 Expressive Time Picker Dialog (portaled above modals) */}
+      {typeof document !== 'undefined' &&
+        createPortal(
+          <AnimatePresence>
+            {isOpen && (
+              <div
+                dir={isRtl ? 'rtl' : 'ltr'}
+                onClick={handleClose}
+                className="fixed inset-0 z-[70] flex items-center justify-center p-3 sm:p-4 bg-black/40 backdrop-blur-xs"
+              >
+                <motion.div
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  transition={FADE_TRANSITION}
+                  onClick={(e) => e.stopPropagation()}
+                  role="dialog"
+                  aria-modal="true"
+                  aria-label={resolvedLabel}
+                  className="w-full max-w-xs sm:max-w-sm rounded-[28px] bg-white dark:bg-surface border border-line dark:border-line shadow-2xl overflow-hidden flex flex-col text-start"
+                >
+                  {/* MD3 Header */}
+                  <div className="px-6 pt-5 pb-3 bg-surface-muted dark:bg-surface-sunk border-b border-line dark:border-line">
+                    <div className="flex items-center justify-between mb-2">
+                      <span className="text-[11px] font-extrabold uppercase tracking-widest rtl:tracking-normal text-ink-muted dark:text-ink-muted">
+                        {resolvedLabel}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={handleClose}
+                        aria-label={t('common.close', 'Close')}
+                        className="p-1 rounded-full text-ink dark:text-ink hover:bg-surface-hover dark:hover:bg-surface-hover transition-colors cursor-pointer"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
                     </div>
 
-                    {/* Clock Face Numbers */}
-                    {activeUnit === 'hour'
-                      ? [12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map((h, i) => {
-                          const angle = (i * 30 - 90) * (Math.PI / 180);
-                          const x = CENTER + RADIUS * Math.cos(angle) - 12;
-                          const y = CENTER + RADIUS * Math.sin(angle) - 12;
-                          const isSelected = hour12 === h;
-
-                          return (
-                            <div
-                              key={h}
-                              style={{ left: `${x}px`, top: `${y}px` }}
-                              className={`absolute w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold transition-colors pointer-events-none ${
-                                isSelected
-                                  ? 'text-[#0F2600] font-black z-20'
-                                  : 'text-[#151E14] dark:text-[#E8F2E4]'
-                              }`}
-                            >
-                              {h}
-                            </div>
-                          );
-                        })
-                      : [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55].map((m, i) => {
-                          const angle = (i * 30 - 90) * (Math.PI / 180);
-                          const x = CENTER + RADIUS * Math.cos(angle) - 12;
-                          const y = CENTER + RADIUS * Math.sin(angle) - 12;
-                          const isSelected = minute === m;
-
-                          return (
-                            <div
-                              key={m}
-                              style={{ left: `${x}px`, top: `${y}px` }}
-                              className={`absolute w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold transition-colors pointer-events-none ${
-                                isSelected
-                                  ? 'text-[#0F2600] font-black z-20'
-                                  : 'text-[#151E14] dark:text-[#E8F2E4]'
-                              }`}
-                            >
-                              {m < 10 ? `0${m}` : m}
-                            </div>
-                          );
-                        })}
-                  </div>
-                ) : (
-                  /* MD3 Quick Presets Grid */
-                  <div className="w-full space-y-3">
-                    <div className="grid grid-cols-3 gap-1.5">
-                      {[
-                        { label: 'Now', action: handleSetCurrentTime },
-                        { label: '09:00 AM', h: 9, m: 0, p: 'AM' as const },
-                        { label: '12:00 PM', h: 12, m: 0, p: 'PM' as const },
-                        { label: '02:30 PM', h: 2, m: 30, p: 'PM' as const },
-                        { label: '05:00 PM', h: 5, m: 0, p: 'PM' as const },
-                        { label: '08:00 PM', h: 8, m: 0, p: 'PM' as const },
-                      ].map((item, idx) => (
+                    {/* MD3 Segmented Time Display */}
+                    <div className="flex items-center justify-center gap-2.5 pt-1 pb-1">
+                      {/* Hour : Minute stay left-to-right (HH : MM) in all locales */}
+                      <div dir="ltr" className="flex items-center gap-2">
+                        {/* Hour Box */}
                         <button
-                          key={idx}
+                          type="button"
+                          aria-label={t('timePicker.hourUnit', 'Hour')}
+                          aria-pressed={activeUnit === 'hour'}
+                          onClick={() => {
+                            soundEngine.playPop();
+                            setActiveUnit('hour');
+                            setViewMode('dial');
+                          }}
+                          className={`px-4 py-2 rounded-2xl text-3xl font-extrabold font-display tabular-nums transition-colors duration-150 ease-out cursor-pointer ${
+                            activeUnit === 'hour'
+                              ? 'bg-accent text-accent-fg shadow-md ring-2 ring-accent'
+                              : 'bg-white dark:bg-surface-muted text-ink dark:text-ink border border-line dark:border-line'
+                          }`}
+                        >
+                          {localizeDigits(hour12 < 10 ? `0${hour12}` : `${hour12}`)}
+                        </button>
+
+                        <span className="text-2xl font-black text-ink-muted dark:text-ink-muted">
+                          :
+                        </span>
+
+                        {/* Minute Box */}
+                        <button
+                          type="button"
+                          aria-label={t('timePicker.minuteUnit', 'Minute')}
+                          aria-pressed={activeUnit === 'minute'}
+                          onClick={() => {
+                            soundEngine.playPop();
+                            setActiveUnit('minute');
+                            setViewMode('dial');
+                          }}
+                          className={`px-4 py-2 rounded-2xl text-3xl font-extrabold font-display tabular-nums transition-colors duration-150 ease-out cursor-pointer ${
+                            activeUnit === 'minute'
+                              ? 'bg-accent text-accent-fg shadow-md ring-2 ring-accent'
+                              : 'bg-white dark:bg-surface-muted text-ink dark:text-ink border border-line dark:border-line'
+                          }`}
+                        >
+                          {localizeDigits(minute < 10 ? `0${minute}` : `${minute}`)}
+                        </button>
+                      </div>
+
+                      {/* AM / PM Segmented Switcher */}
+                      <div className="flex flex-col gap-1">
+                        <button
+                          type="button"
+                          aria-pressed={period === 'AM'}
+                          onClick={() => {
+                            soundEngine.playPop();
+                            setPeriod('AM');
+                          }}
+                          className={`px-2.5 py-1 rounded-xl text-xs font-black transition-all cursor-pointer ${
+                            period === 'AM'
+                              ? 'bg-accent text-accent-fg shadow-xs'
+                              : 'bg-white dark:bg-surface-muted text-ink dark:text-ink border border-line-strong dark:border-line-strong hover:bg-surface-hover dark:hover:bg-surface-hover'
+                          }`}
+                        >
+                          {amLabel}
+                        </button>
+                        <button
+                          type="button"
+                          aria-pressed={period === 'PM'}
+                          onClick={() => {
+                            soundEngine.playPop();
+                            setPeriod('PM');
+                          }}
+                          className={`px-2.5 py-1 rounded-xl text-xs font-black transition-all cursor-pointer ${
+                            period === 'PM'
+                              ? 'bg-accent text-accent-fg shadow-xs'
+                              : 'bg-white dark:bg-surface-muted text-ink dark:text-ink border border-line-strong dark:border-line-strong hover:bg-surface-hover dark:hover:bg-surface-hover'
+                          }`}
+                        >
+                          {pmLabel}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* MD3 Body (Interactive Dial or Keypad/Preset Grid) */}
+                  <div className="p-4 flex flex-col items-center">
+                    {/* View Switcher Bar */}
+                    <div className="flex items-center justify-between w-full mb-3 px-1">
+                      <span className="text-xs font-bold text-ink-muted dark:text-ink-muted">
+                        {activeUnit === 'hour'
+                          ? t('timePicker.tapHour', 'Tap Hour on Clock')
+                          : t('timePicker.tapMinute', 'Tap Minute on Clock')}
+                      </span>
+
+                      <div className="flex items-center gap-1">
+                        <button
                           type="button"
                           onClick={() => {
-                            if ('action' in item && item.action) {
-                              item.action();
-                            } else if (item.h !== undefined) {
-                              setHour12(item.h);
-                              setMinute(item.m);
-                              setPeriod(item.p);
-                              soundEngine.playPop();
-                            }
+                            soundEngine.playPop();
+                            setViewMode(viewMode === 'dial' ? 'presets' : 'dial');
                           }}
-                          className="px-2 py-2 rounded-xl text-xs font-bold bg-white dark:bg-[#202E1E] text-[#151E14] dark:text-[#E8F2E4] border border-[#DCEAD4] dark:border-[#263722] hover:bg-[#EDF6E8] dark:hover:bg-[#263722] transition-colors"
+                          className="px-2 py-1 rounded-xl text-[11px] font-bold bg-surface-muted dark:bg-surface-muted text-accent-text dark:text-accent border border-line dark:border-line hover:bg-accent-tint-hover transition-colors flex items-center gap-1 cursor-pointer"
                         >
-                          {item.label}
+                          {viewMode === 'dial' ? (
+                            <>
+                              <Keyboard className="w-3 h-3" />
+                              <span>{t('timePicker.presets', 'Presets')}</span>
+                            </>
+                          ) : (
+                            <>
+                              <Clock3 className="w-3 h-3" />
+                              <span>{t('timePicker.clockDial', 'Clock Dial')}</span>
+                            </>
+                          )}
                         </button>
-                      ))}
+                      </div>
                     </div>
 
-                    {/* Step Increments */}
-                    <div className="flex items-center justify-center gap-1.5 pt-1">
-                      {[-15, -5, +5, +15].map((d) => (
-                        <button
-                          key={d}
-                          type="button"
-                          onClick={() => adjustMinutes(d)}
-                          className="px-2.5 py-1.5 rounded-xl text-xs font-bold bg-[#EDF6E8] dark:bg-[#1E291C] text-[#3B7E10] dark:text-[#80D141] border border-[#DCEAD4] dark:border-[#263722] hover:bg-[#DDF4CD]"
+                    {viewMode === 'dial' ? (
+                      /* MD3 Radial Clock Face (explicitly LTR so radial angle & pointer stay clockwise) */
+                      <div
+                        ref={dialRef}
+                        dir="ltr"
+                        onClick={handleDialClick}
+                        className="relative w-[220px] h-[220px] rounded-full bg-surface-muted dark:bg-surface-sunk border border-line dark:border-line shadow-inner select-none cursor-pointer flex items-center justify-center"
+                      >
+                        {/* Center Pivot Point */}
+                        <div className="absolute w-2.5 h-2.5 rounded-full bg-accent z-20" />
+
+                        {/* Clock Arm / Pointer */}
+                        <div
+                          className="absolute top-[calc(50%-1px)] left-1/2 origin-left pointer-events-none z-10 bg-accent"
+                          style={{
+                            width: `${RADIUS}px`,
+                            height: '2px',
+                            transform: `rotate(${currentAngle - 90}deg)`,
+                          }}
                         >
-                          {d > 0 ? `+${d}m` : `${d}m`}
+                          {/* Outer Selection Disk centered on the tip of the arm */}
+                          <div className="absolute -right-4 -top-[15px] w-8 h-8 rounded-full bg-accent flex items-center justify-center text-xs font-black text-accent-fg shadow-md" />
+                        </div>
+
+                        {/* Clock Face Numbers */}
+                        {activeUnit === 'hour'
+                          ? [12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map((h, i) => {
+                              const angle = (i * 30 - 90) * (Math.PI / 180);
+                              const x = CENTER + RADIUS * Math.cos(angle) - 12;
+                              const y = CENTER + RADIUS * Math.sin(angle) - 12;
+                              const isSelected = hour12 === h;
+
+                              return (
+                                <div
+                                  key={h}
+                                  style={{ left: `${x}px`, top: `${y}px` }}
+                                  className={`absolute w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold tabular-nums transition-colors pointer-events-none ${
+                                    isSelected
+                                      ? 'text-accent-fg font-black z-20'
+                                      : 'text-ink dark:text-ink'
+                                  }`}
+                                >
+                                  {localizeDigits(h)}
+                                </div>
+                              );
+                            })
+                          : [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55].map((m, i) => {
+                              const angle = (i * 30 - 90) * (Math.PI / 180);
+                              const x = CENTER + RADIUS * Math.cos(angle) - 12;
+                              const y = CENTER + RADIUS * Math.sin(angle) - 12;
+                              const isSelected = minute === m;
+
+                              return (
+                                <div
+                                  key={m}
+                                  style={{ left: `${x}px`, top: `${y}px` }}
+                                  className={`absolute w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold tabular-nums transition-colors pointer-events-none ${
+                                    isSelected
+                                      ? 'text-accent-fg font-black z-20'
+                                      : 'text-ink dark:text-ink'
+                                  }`}
+                                >
+                                  {localizeDigits(m < 10 ? `0${m}` : m)}
+                                </div>
+                              );
+                            })}
+                      </div>
+                    ) : (
+                      /* MD3 Quick Presets Grid */
+                      <div className="w-full space-y-3">
+                        <div className="grid grid-cols-3 gap-1.5">
+                          <button
+                            type="button"
+                            onClick={handleSetCurrentTime}
+                            className="px-2 py-2 rounded-xl text-xs font-bold bg-white dark:bg-surface-muted text-ink dark:text-ink border border-line dark:border-line hover:bg-surface-muted dark:hover:bg-line transition-colors cursor-pointer"
+                          >
+                            {t('timePicker.now', 'Now')}
+                          </button>
+
+                          {(
+                            [
+                              { h: 9, m: 0, p: 'AM' },
+                              { h: 12, m: 0, p: 'PM' },
+                              { h: 2, m: 30, p: 'PM' },
+                              { h: 5, m: 0, p: 'PM' },
+                              { h: 8, m: 0, p: 'PM' },
+                            ] as const
+                          ).map((item, idx) => (
+                            <button
+                              key={idx}
+                              type="button"
+                              onClick={() => {
+                                setHour12(item.h);
+                                setMinute(item.m);
+                                setPeriod(item.p);
+                                soundEngine.playPop();
+                              }}
+                              className="px-2 py-2 rounded-xl text-xs font-bold bg-white dark:bg-surface-muted text-ink dark:text-ink border border-line dark:border-line hover:bg-surface-muted dark:hover:bg-line transition-colors flex items-center justify-center cursor-pointer"
+                            >
+                              {renderTimeDisplay(item.h, item.m, item.p, true)}
+                            </button>
+                          ))}
+                        </div>
+
+                        {/* Step Increments */}
+                        <div className="flex items-center justify-center gap-1.5 pt-1">
+                          {[-15, -5, +5, +15].map((d) => (
+                            <button
+                              key={d}
+                              type="button"
+                              onClick={() => adjustMinutes(d)}
+                              className="px-2.5 py-1.5 rounded-xl text-xs font-bold bg-surface-muted dark:bg-surface-sunk text-accent-text dark:text-accent border border-line dark:border-line hover:bg-accent-tint-hover inline-flex items-center gap-0.5 tabular-nums cursor-pointer"
+                            >
+                              <span dir="ltr">
+                                {d > 0 ? `+${localizeDigits(d)}` : `-${localizeDigits(Math.abs(d))}`}
+                              </span>
+                              <span>{t('focus.minsShort', 'm')}</span>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* MD3 Dialog Actions */}
+                  <div className="flex items-center justify-between px-5 py-3.5 bg-surface-muted/60 dark:bg-surface-sunk/60 border-t border-line dark:border-line">
+                    <div>
+                      {value && allowClear && (
+                        <button
+                          type="button"
+                          onClick={handleClear}
+                          className="px-3 py-1.5 rounded-full text-xs font-bold text-[#B3261E] hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors cursor-pointer"
+                        >
+                          {t('timePicker.clear', 'Clear')}
                         </button>
-                      ))}
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={handleClose}
+                        className="px-3.5 py-2 rounded-full text-xs font-bold text-ink dark:text-ink bg-white dark:bg-surface-muted border border-line-strong dark:border-line-strong hover:bg-surface-hover dark:hover:bg-surface-hover transition-colors cursor-pointer"
+                      >
+                        {t('common.cancel', 'Cancel')}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleConfirm}
+                        className="px-4 py-2 rounded-full bg-accent hover:bg-accent-hover text-accent-fg text-xs font-bold shadow-xs flex items-center gap-1.5 transition-all cursor-pointer"
+                      >
+                        <Check className="w-3.5 h-3.5 stroke-[2.5]" />
+                        <span>{t('timePicker.setTime', 'Set Time')}</span>
+                      </button>
                     </div>
                   </div>
-                )}
+                </motion.div>
               </div>
-
-              {/* MD3 Dialog Actions */}
-              <div className="flex items-center justify-between px-5 py-3.5 bg-[#EDF6E8]/60 dark:bg-[#1C281A]/60 border-t border-[#DCEAD4] dark:border-[#263722]">
-                <div>
-                  {value && allowClear && (
-                    <button
-                      type="button"
-                      onClick={handleClear}
-                      className="px-3 py-1.5 rounded-full text-xs font-bold text-[#B3261E] hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors"
-                    >
-                      Clear
-                    </button>
-                  )}
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={handleClose}
-                    className="px-3.5 py-2 rounded-full text-xs font-bold text-[#485B44] dark:text-[#9EB598] hover:bg-[#DCEAD4] dark:hover:bg-[#263722] transition-colors"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleConfirm}
-                    className="px-4 py-2 rounded-full bg-[#80D141] hover:bg-[#72BF36] text-[#0F2600] text-xs font-bold shadow-xs flex items-center gap-1.5 transition-all"
-                  >
-                    <Check className="w-3.5 h-3.5 stroke-[2.5]" />
-                    <span>Set Time</span>
-                  </button>
-                </div>
-              </div>
-            </motion.div>
-          </div>
+            )}
+          </AnimatePresence>,
+          document.body
         )}
-      </AnimatePresence>
     </div>
   );
 };

@@ -2,93 +2,116 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'motion/react';
 import {
-  Briefcase,
-  GraduationCap,
+  Layers,
   Plus,
   Search,
-  Pencil,
-  Trash2,
   X,
   ArrowLeft,
   Check,
   BookOpenText,
+  ChevronDown,
+  ChevronRight,
+  Sprout,
+  Clock,
 } from 'lucide-react';
-import { SpaceItem, WorkStudySpace, BujoEntry } from '../../types';
+import { SpaceItem, SpaceIconId, BujoEntry, Habit, EnergyLevel, UserPreferences, TimeTask, TimeLog } from '../../types';
 import { soundEngine } from '../../utils/audioSynth';
-import { useI18n, toPersianDigits } from '../../utils/i18n';
+import { useI18n } from '../../utils/i18n';
+import { FADE_TRANSITION, FAST_FADE, COLLAPSE_TRANSITION } from '../../utils/motion';
+import { useUiPrefs } from '../../utils/uiPrefs';
+import {
+  SPACE_COLOR_SWATCHES,
+  SPACE_ICON_OPTIONS,
+  DEFAULT_SPACE_COLOR,
+  getSpaceIconComponent,
+  getSpaceContrastColor,
+} from './spaceIcons';
+import { SpaceDetailView } from './SpaceDetailView';
 
 interface SpaceItemsViewProps {
-  space: WorkStudySpace;
   items: SpaceItem[];
   bujoEntries: BujoEntry[];
+  habits?: Habit[];
+  timeTasks?: TimeTask[];
+  timeLogs?: TimeLog[];
+  currentEnergy?: EnergyLevel;
+  prefs?: UserPreferences;
+  onOpenSettings?: () => void;
   onAddItem: (item: SpaceItem) => void;
   onUpdateItem: (item: SpaceItem) => void;
-  onDeleteItem: (id: string) => void;
+  onDeleteItem: (id: string, deleteLinkedEntries?: boolean) => void;
+  onUpdateBujoEntries?: (entries: BujoEntry[]) => void;
+  onUpdateHabits?: (habits: Habit[]) => void;
+  onUpdateTimeTasks?: (tasks: TimeTask[]) => void;
+  onSendToFocusTimer?: (taskTitle: string, minutes: number) => void;
+  onStartTimeTracker?: (spaceId?: string, taskId?: string, autoStart?: boolean) => void;
+  onDetailViewChange?: (isDetailOpen: boolean) => void;
 }
 
-const COLOR_SWATCHES = [
-  '#80D141', // Lerni Green
-  '#3B82F6', // Cobalt
-  '#8B5CF6', // Violet
-  '#F59E0B', // Amber
-  '#EC4899', // Rose
-  '#14B8A6', // Teal
-  '#F97316', // Coral
-  '#64748B', // Slate
-];
-
-const KIND_PRESETS: Record<WorkStudySpace, Array<{ en: string; fa: string }>> = {
-  study: [
-    { en: 'Course', fa: 'درس' },
-    { en: 'Lecture', fa: 'جلسه / ارائه' },
-    { en: 'Seminar', fa: 'سمینار' },
-    { en: 'Lab', fa: 'آزمایشگاه' },
-    { en: 'Thesis', fa: 'پایان‌نامه' },
-    { en: 'Exam', fa: 'امتحان' },
-  ],
-  work: [
-    { en: 'Job', fa: 'شغل' },
-    { en: 'Project', fa: 'پروژه' },
-    { en: 'Client', fa: 'مشتری' },
-    { en: 'Freelance', fa: 'فریلنس' },
-    { en: 'Team', fa: 'تیم' },
-    { en: 'Research', fa: 'پژوهش' },
-  ],
-};
-
 export const SpaceItemsView: React.FC<SpaceItemsViewProps> = ({
-  space,
   items,
   bujoEntries,
+  habits = [],
+  timeTasks = [],
+  timeLogs = [],
+  currentEnergy = 'low',
+  prefs,
+  onOpenSettings,
   onAddItem,
   onUpdateItem,
   onDeleteItem,
+  onUpdateBujoEntries,
+  onUpdateHabits,
+  onUpdateTimeTasks,
+  onSendToFocusTimer,
+  onStartTimeTracker,
+  onDetailViewChange,
 }) => {
-  const { t, language, isRtl } = useI18n();
-  const isFa = language === 'fa';
-  const isWork = space === 'work';
+  const { t, isRtl, localizeDigits } = useI18n();
+  const { hideExtraInfo } = useUiPrefs();
 
+  const [selectedSpaceId, setSelectedSpaceId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
+  const [filterIcon, setFilterIcon] = useState<'all' | SpaceIconId>('all');
+  const [isHeaderExpanded, setIsHeaderExpanded] = useState(false);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<SpaceItem | null>(null);
-  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   // Modal form state
   const [titleInput, setTitleInput] = useState('');
-  const [kindInput, setKindInput] = useState('');
-  const [notesInput, setNotesInput] = useState('');
-  const [colorInput, setColorInput] = useState(isWork ? '#80D141' : '#3B82F6');
+  const [iconInput, setIconInput] = useState<SpaceIconId>('Briefcase');
+  const [colorInput, setColorInput] = useState<string>(DEFAULT_SPACE_COLOR);
   const titleInputRef = useRef<HTMLInputElement | null>(null);
 
-  const spaceItems = useMemo(
-    () =>
-      items
-        .filter((item) => item.space === space)
-        .sort((a, b) => b.createdAt - a.createdAt),
-    [items, space]
+  const sortedSpaces = useMemo(
+    () => [...items].sort((a, b) => b.createdAt - a.createdAt),
+    [items]
   );
 
-  // Read-only counts of Journal entries linked to each item
+  // Distinct icons currently used across Spaces so the user can optionally filter by visual icon
+  const usedIcons = useMemo(() => {
+    const seen = new Set<SpaceIconId>();
+    for (const item of sortedSpaces) {
+      if (item.icon) seen.add(item.icon);
+    }
+    return Array.from(seen);
+  }, [sortedSpaces]);
+
+  // Reset icon filter if the filtered icon no longer exists
+  useEffect(() => {
+    if (filterIcon !== 'all' && !usedIcons.includes(filterIcon)) {
+      setFilterIcon('all');
+    }
+  }, [filterIcon, usedIcons]);
+
+  // Collapse header controls when no spaces exist
+  useEffect(() => {
+    if (sortedSpaces.length === 0 && isHeaderExpanded) {
+      setIsHeaderExpanded(false);
+    }
+  }, [sortedSpaces.length, isHeaderExpanded]);
+
+  // Read-only counts of Journal entries and Habits linked to each Space
   const linkedCountsByItemId = useMemo(() => {
     const counts: Record<string, number> = {};
     for (const entry of bujoEntries) {
@@ -99,28 +122,80 @@ export const SpaceItemsView: React.FC<SpaceItemsViewProps> = ({
     return counts;
   }, [bujoEntries]);
 
-  const filteredItems = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    if (!q) return spaceItems;
-    return spaceItems.filter(
-      (item) =>
-        item.title.toLowerCase().includes(q) ||
-        (item.kind && item.kind.toLowerCase().includes(q)) ||
-        (item.notes && item.notes.toLowerCase().includes(q))
-    );
-  }, [spaceItems, searchQuery]);
+  const linkedHabitCountsByItemId = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const habit of habits) {
+      if (habit.linkedItemId) {
+        counts[habit.linkedItemId] = (counts[habit.linkedItemId] || 0) + 1;
+      }
+    }
+    return counts;
+  }, [habits]);
 
-  // Open modal when FAB is clicked on this section
+  // Read-only counts of Time Tracker tasks and tracked seconds per Space
+  const timeStatsByItemId = useMemo(() => {
+    const taskMap = new Map<string, TimeTask>();
+    for (const tk of timeTasks) taskMap.set(tk.id, tk);
+
+    const taskCounts: Record<string, number> = {};
+    const trackedSeconds: Record<string, number> = {};
+
+    for (const tk of timeTasks) {
+      if (tk.spaceId) {
+        taskCounts[tk.spaceId] = (taskCounts[tk.spaceId] || 0) + 1;
+      }
+    }
+
+    for (const log of timeLogs) {
+      const targetSpaceId = log.spaceId || (log.taskId ? taskMap.get(log.taskId)?.spaceId : undefined);
+      if (targetSpaceId) {
+        trackedSeconds[targetSpaceId] = (trackedSeconds[targetSpaceId] || 0) + log.durationSeconds;
+      }
+    }
+
+    return { taskCounts, trackedSeconds };
+  }, [timeTasks, timeLogs]);
+
+  const selectedSpace = useMemo(
+    () => (selectedSpaceId ? sortedSpaces.find((s) => s.id === selectedSpaceId) || null : null),
+    [sortedSpaces, selectedSpaceId]
+  );
+
+  // Clear selectedSpaceId if that Space was deleted
+  useEffect(() => {
+    if (selectedSpaceId && !selectedSpace) {
+      setSelectedSpaceId(null);
+    }
+  }, [selectedSpaceId, selectedSpace]);
+
+  // Notify parent when detail view opens/closes so New Space FAB hides inside a Space
+  useEffect(() => {
+    onDetailViewChange?.(Boolean(selectedSpace));
+    return () => {
+      onDetailViewChange?.(false);
+    };
+  }, [selectedSpace, onDetailViewChange]);
+
+  const filteredSpaces = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return sortedSpaces.filter((item) => {
+      if (filterIcon !== 'all' && item.icon !== filterIcon) return false;
+      if (!q) return true;
+      return item.title.toLowerCase().includes(q);
+    });
+  }, [sortedSpaces, searchQuery, filterIcon]);
+
+  // Open modal when FAB is clicked on Spaces section
   useEffect(() => {
     const handleFabClick = (e: Event) => {
       const customEvent = e as CustomEvent;
-      if (customEvent.detail?.section === space) {
+      if (customEvent.detail?.section === 'spaces') {
         openCreateModal();
       }
     };
     window.addEventListener('app:fab-clicked', handleFabClick);
     return () => window.removeEventListener('app:fab-clicked', handleFabClick);
-  }, [space]);
+  }, []);
 
   // Hide FAB & lock background scroll when full-screen modal is open
   useEffect(() => {
@@ -146,9 +221,8 @@ export const SpaceItemsView: React.FC<SpaceItemsViewProps> = ({
   const openCreateModal = () => {
     setEditingItem(null);
     setTitleInput('');
-    setKindInput('');
-    setNotesInput('');
-    setColorInput(isWork ? '#80D141' : '#3B82F6');
+    setIconInput('Briefcase');
+    setColorInput(DEFAULT_SPACE_COLOR);
     setIsModalOpen(true);
     setTimeout(() => titleInputRef.current?.focus(), 80);
   };
@@ -157,9 +231,8 @@ export const SpaceItemsView: React.FC<SpaceItemsViewProps> = ({
     soundEngine.playPop();
     setEditingItem(item);
     setTitleInput(item.title);
-    setKindInput(item.kind || '');
-    setNotesInput(item.notes || '');
-    setColorInput(item.color || (isWork ? '#80D141' : '#3B82F6'));
+    setIconInput(item.icon || 'Compass');
+    setColorInput(item.color || DEFAULT_SPACE_COLOR);
     setIsModalOpen(true);
     setTimeout(() => titleInputRef.current?.focus(), 80);
   };
@@ -173,17 +246,14 @@ export const SpaceItemsView: React.FC<SpaceItemsViewProps> = ({
       onUpdateItem({
         ...editingItem,
         title: cleanTitle,
-        kind: kindInput.trim() || undefined,
-        notes: notesInput.trim() || undefined,
+        icon: iconInput,
         color: colorInput,
       });
     } else {
       const newItem: SpaceItem = {
-        id: `space-${space}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        space,
+        id: `space-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         title: cleanTitle,
-        kind: kindInput.trim() || undefined,
-        notes: notesInput.trim() || undefined,
+        icon: iconInput,
         color: colorInput,
         createdAt: Date.now(),
       };
@@ -194,283 +264,406 @@ export const SpaceItemsView: React.FC<SpaceItemsViewProps> = ({
     setIsModalOpen(false);
   };
 
-  const formatNum = (n: number) => (isFa ? toPersianDigits(n) : String(n));
+  const formatNum = (n: number) => localizeDigits(n);
 
   const countLabel =
-    spaceItems.length === 1
-      ? t('spaces.itemCountSingle', '1 item')
-      : t('spaces.itemCountPlural', '{count} items').replace(
+    sortedSpaces.length === 1
+      ? t('spaces.itemCountSingle', '1 space')
+      : t('spaces.itemCountPlural', '{count} spaces').replace(
           '{count}',
-          formatNum(spaceItems.length)
+          formatNum(sortedSpaces.length)
         );
 
-  const SpaceIcon = isWork ? Briefcase : GraduationCap;
+  const activeFilterIconOption =
+    filterIcon !== 'all' ? SPACE_ICON_OPTIONS.find((o) => o.id === filterIcon) : undefined;
+
+  const summarySubline = searchQuery.trim()
+    ? `${t('common.searchPrefix', 'Search:')} "${searchQuery.trim()}" · ${formatNum(filteredSpaces.length)}`
+    : filterIcon !== 'all'
+    ? `${activeFilterIconOption?.ariaLabel || filterIcon} · ${formatNum(filteredSpaces.length)}/${formatNum(sortedSpaces.length)}`
+    : countLabel;
+
+  const formatTrackedSummary = (seconds: number) => {
+    const hrs = Math.floor(seconds / 3600);
+    const mins = Math.round((seconds % 3600) / 60);
+    if (hrs > 0) {
+      return `${formatNum(hrs)} ${t('tracker.hoursUnit')} ${formatNum(mins)} ${t('tracker.minsUnit')}`;
+    }
+    return `${formatNum(mins)} ${t('tracker.minsUnit')}`;
+  };
+
+  const PreviewIcon = getSpaceIconComponent(iconInput);
+  const previewContrast = getSpaceContrastColor(colorInput);
 
   return (
-    <div id={`space-view-${space}`} className="w-full max-w-5xl mx-auto px-4 pb-24 space-y-5">
-      {/* Header Summary & Search Bar */}
-      <div className="bg-white dark:bg-[#182316] p-4 sm:p-5 rounded-[28px] border border-[#DCEAD4] dark:border-[#263722] shadow-xs space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-2xl bg-[#EDF6E8] dark:bg-[#1E2E1B] text-[#3B7E10] dark:text-[#80D141] flex items-center justify-center border border-[#DCEAD4] dark:border-[#263722] shrink-0">
-              <SpaceIcon className="w-5 h-5" />
-            </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-2 flex-wrap">
-                <h1 className="font-display text-base sm:text-lg font-extrabold text-[#151E14] dark:text-[#E8F2E4] leading-tight">
-                  {isWork ? t('spaces.workTitle', 'Work Items') : t('spaces.studyTitle', 'Study Items')}
-                </h1>
-                <span className="text-xs font-semibold text-[#485B44] dark:text-[#9EB598] tabular-nums">
-                  · {countLabel}
-                </span>
+    <>
+      {selectedSpace ? (
+        <SpaceDetailView
+          space={selectedSpace}
+          allSpaces={sortedSpaces}
+          bujoEntries={bujoEntries}
+          habits={habits}
+          timeTasks={timeTasks}
+          timeLogs={timeLogs}
+          currentEnergy={currentEnergy}
+          prefs={prefs}
+          onOpenSettings={onOpenSettings}
+          onBack={() => setSelectedSpaceId(null)}
+          onEditSpace={openEditModal}
+          onDeleteSpace={(id, deleteLinked) => {
+            setSelectedSpaceId(null);
+            onDeleteItem(id, deleteLinked);
+          }}
+          onUpdateBujoEntries={onUpdateBujoEntries}
+          onUpdateHabits={onUpdateHabits}
+          onUpdateTimeTasks={onUpdateTimeTasks}
+          onSendToFocusTimer={onSendToFocusTimer}
+          onStartTimeTracker={onStartTimeTracker}
+        />
+      ) : (
+        <div id="spaces-view" className="w-full max-w-5xl mx-auto px-4 pb-24 space-y-5">
+      {/* Expandable Spaces Summary, Search & Icon Filter Top Panel */}
+      <div className="bg-white dark:bg-surface p-4 sm:p-5 rounded-[28px] border border-line dark:border-line shadow-xs space-y-3">
+        {/* Header Summary Row & Expand Toggle */}
+        <div className="flex items-center justify-between gap-3">
+          {sortedSpaces.length > 0 ? (
+            <button
+              id="btn-toggle-spaces-filters"
+              type="button"
+              onClick={() => {
+                soundEngine.playPop();
+                setIsHeaderExpanded((prev) => !prev);
+              }}
+              className="flex items-center gap-2.5 group text-start cursor-pointer min-w-0 flex-1"
+              aria-expanded={isHeaderExpanded}
+            >
+              <div className="w-8 h-8 rounded-xl bg-surface-muted dark:bg-surface-sunk text-accent-text dark:text-accent flex items-center justify-center border border-line dark:border-line transition-colors duration-150 ease-out shrink-0">
+                <Layers className="w-4 h-4" />
               </div>
-              <p className="text-xs text-[#485B44] dark:text-[#9EB598] mt-0.5 leading-relaxed">
-                {isWork
-                  ? t('spaces.workSubtitle')
-                  : t('spaces.studySubtitle')}
-              </p>
-            </div>
-          </div>
 
-          <button
-            id={`btn-add-space-item-${space}`}
-            type="button"
-            onClick={() => {
-              soundEngine.playPop();
-              openCreateModal();
-            }}
-            className="min-h-[40px] px-4 py-2 rounded-full bg-[#80D141] hover:bg-[#72BF36] text-[#0F2600] text-xs font-extrabold shadow-xs flex items-center gap-1.5 transition-all whitespace-nowrap cursor-pointer active:scale-95"
-          >
-            <Plus className="w-4 h-4 stroke-[2.5]" />
-            <span>
-              {isWork ? t('spaces.addWorkItem', 'New Work Item') : t('spaces.addStudyItem', 'New Study Item')}
-            </span>
-          </button>
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <h1 className="font-display text-xs sm:text-sm font-bold text-ink dark:text-ink leading-tight">
+                    {t('spaces.title', 'Spaces')}
+                  </h1>
+                </div>
+                <p className="text-[11px] text-ink-muted dark:text-ink-muted truncate">
+                  {summarySubline}
+                </p>
+              </div>
+            </button>
+          ) : (
+            <div className="flex items-center gap-2.5 min-w-0 flex-1">
+              <div className="w-8 h-8 rounded-xl bg-surface-muted dark:bg-surface-sunk text-accent-text dark:text-accent flex items-center justify-center border border-line dark:border-line shrink-0">
+                <Layers className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <h1 className="font-display text-xs sm:text-sm font-bold text-ink dark:text-ink leading-tight">
+                  {t('spaces.title', 'Spaces')}
+                </h1>
+                <p className="text-[11px] text-ink-muted dark:text-ink-muted truncate">
+                  {summarySubline}
+                </p>
+              </div>
+            </div>
+          )}
+
+          {sortedSpaces.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playPop();
+                setIsHeaderExpanded((prev) => !prev);
+              }}
+              className="p-1.5 sm:px-2.5 sm:py-1.5 rounded-xl bg-surface-muted dark:bg-surface-sunk hover:bg-surface-hover dark:hover:bg-surface-hover text-ink dark:text-ink border border-line-strong dark:border-line-strong text-xs font-semibold flex items-center gap-1 transition-colors shrink-0 cursor-pointer"
+              title={isHeaderExpanded ? t('spaces.hideFilters', 'Hide') : t('spaces.filters', 'Filters')}
+              aria-label={isHeaderExpanded ? t('spaces.hideFilters', 'Hide') : t('spaces.filters', 'Filters')}
+              aria-expanded={isHeaderExpanded}
+            >
+              <span className="hidden sm:inline text-[11px] font-bold">
+                {isHeaderExpanded ? t('spaces.hideFilters', 'Hide') : t('spaces.filters', 'Filters')}
+              </span>
+              <ChevronDown
+                className={`w-4 h-4 transition-transform duration-200 ${
+                  isHeaderExpanded ? 'rotate-180' : ''
+                }`}
+              />
+            </button>
+          )}
         </div>
 
-        {/* Search Input */}
-        {spaceItems.length > 0 && (
-          <div className="relative">
-            <Search className="w-4 h-4 absolute start-3.5 top-1/2 -translate-y-1/2 text-[#677C62] dark:text-[#889E84] pointer-events-none" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder={t('spaces.searchPlaceholder', 'Search items...')}
-              className="w-full ps-9 pe-9 py-2.5 rounded-2xl bg-[#F6FBF3] dark:bg-[#131C12] border border-[#DCEAD4] dark:border-[#263722] text-xs sm:text-sm text-[#151E14] dark:text-[#E8F2E4] placeholder-[#677C62] dark:placeholder-[#889E84] focus:outline-none focus:ring-2 focus:ring-[#80D141]"
-            />
-            {searchQuery && (
-              <button
-                type="button"
-                onClick={() => setSearchQuery('')}
-                aria-label={t('common.close', 'Clear')}
-                className="absolute end-2.5 top-1/2 -translate-y-1/2 p-1 text-[#677C62] hover:text-[#151E14] dark:hover:text-[#E8F2E4] cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            )}
-          </div>
-        )}
+        {/* Expandable Search & Icon Filter Controls */}
+        <AnimatePresence>
+          {sortedSpaces.length > 0 && isHeaderExpanded && (
+            <motion.div
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: 'auto' }}
+              exit={{ opacity: 0, height: 0 }}
+              transition={COLLAPSE_TRANSITION}
+              className="overflow-hidden"
+            >
+              <div className="pt-3 border-t border-line dark:border-line space-y-2.5">
+                <div className="relative">
+                  <Search className="w-4 h-4 absolute start-3.5 top-1/2 -translate-y-1/2 text-ink-soft dark:text-ink-soft pointer-events-none" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder={t('spaces.searchPlaceholder', 'Search spaces...')}
+                    className="w-full ps-9 pe-9 py-2.5 rounded-2xl bg-canvas dark:bg-canvas border border-line dark:border-line text-xs sm:text-sm text-ink dark:text-ink placeholder-ink-soft dark:placeholder-ink-soft focus:outline-none focus:ring-2 focus:ring-accent"
+                  />
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setSearchQuery('')}
+                      aria-label={t('common.close', 'Clear')}
+                      className="absolute end-2.5 top-1/2 -translate-y-1/2 p-1 text-ink-soft hover:text-ink dark:hover:text-ink cursor-pointer"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
+
+                {usedIcons.length > 1 && (
+                  <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundEngine.playPop();
+                        setFilterIcon('all');
+                      }}
+                      aria-pressed={filterIcon === 'all'}
+                      className={`min-h-[34px] px-3 py-1 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 transition-colors duration-150 ease-out cursor-pointer ${
+                        filterIcon === 'all'
+                          ? 'bg-accent text-accent-fg shadow-2xs'
+                          : 'bg-canvas dark:bg-canvas text-ink-muted dark:text-ink-muted border border-line dark:border-line hover:bg-surface-muted dark:hover:bg-surface-sunk'
+                      }`}
+                    >
+                      {t('common.all', 'All')}
+                    </button>
+
+                    {usedIcons.map((iconId) => {
+                      const FilterIconComp = getSpaceIconComponent(iconId);
+                      const opt = SPACE_ICON_OPTIONS.find((o) => o.id === iconId);
+                      const isActive = filterIcon === iconId;
+                      return (
+                        <button
+                          key={iconId}
+                          type="button"
+                          onClick={() => {
+                            soundEngine.playPop();
+                            setFilterIcon(isActive ? 'all' : iconId);
+                          }}
+                          aria-pressed={isActive}
+                          aria-label={opt?.ariaLabel || iconId}
+                          title={opt?.ariaLabel || iconId}
+                          className={`min-h-[34px] min-w-[38px] px-2.5 py-1 rounded-xl flex items-center justify-center shrink-0 transition-colors duration-150 ease-out cursor-pointer ${
+                            isActive
+                              ? 'bg-accent text-accent-fg shadow-2xs'
+                              : 'bg-canvas dark:bg-canvas text-ink-muted dark:text-ink-muted border border-line dark:border-line hover:bg-surface-muted dark:hover:bg-surface-sunk'
+                          }`}
+                        >
+                          <FilterIconComp className="w-4 h-4" />
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
 
-      {/* Items List / Empty State */}
-      {filteredItems.length === 0 ? (
+      {/* Spaces List / Empty State */}
+      {filteredSpaces.length === 0 ? (
         <div
-          id={`space-empty-${space}`}
-          className="text-center py-12 px-5 rounded-[28px] bg-white/80 dark:bg-[#182316]/60 border border-dashed border-[#DCEAD4] dark:border-[#263722] space-y-3"
+          id="spaces-empty"
+          className="text-center py-12 px-5 rounded-[28px] bg-white/80 dark:bg-surface/60 border border-dashed border-line dark:border-line space-y-3"
         >
-          <div className="w-12 h-12 rounded-2xl bg-[#EDF6E8] dark:bg-[#202E1E] text-[#3B7E10] dark:text-[#80D141] flex items-center justify-center mx-auto">
-            <SpaceIcon className="w-6 h-6" />
+          <div className="w-12 h-12 rounded-2xl bg-surface-muted dark:bg-surface-muted text-accent-text dark:text-accent flex items-center justify-center mx-auto">
+            <Layers className="w-6 h-6" />
           </div>
-          <h3 className="font-display text-base font-bold text-[#151E14] dark:text-[#E8F2E4]">
-            {searchQuery
-              ? t('spaces.noSearchResults', 'No matching items found')
-              : isWork
-              ? t('spaces.emptyWorkTitle', 'No work items yet')
-              : t('spaces.emptyStudyTitle', 'No study items yet')}
+          <h3 className="font-display text-base font-bold text-ink dark:text-ink">
+            {searchQuery || filterIcon !== 'all'
+              ? t('spaces.noSearchResults', 'No matching spaces found')
+              : t('spaces.emptyTitle', 'No spaces yet')}
           </h3>
-          <p className="text-xs text-[#485B44] dark:text-[#9EB598] max-w-md mx-auto leading-relaxed">
-            {searchQuery
-              ? t('braindump.clearSearchFilter', 'Try clearing the search filter.')
-              : isWork
-              ? t('spaces.emptyWorkSub')
-              : t('spaces.emptyStudySub')}
-          </p>
-          {!searchQuery && (
+          {searchQuery || filterIcon !== 'all' ? (
+            <p className="text-xs text-ink-muted dark:text-ink-muted max-w-md mx-auto leading-relaxed">
+              {t('braindump.clearSearchFilter', 'Try clearing the search filter.')}
+            </p>
+          ) : (
+            !hideExtraInfo && (
+              <p className="text-xs text-ink-muted dark:text-ink-muted max-w-md mx-auto leading-relaxed">
+                {t(
+                  'spaces.emptySub',
+                  'Create spaces with your own name, icon, and color — for jobs, courses, hobbies, or personal projects.'
+                )}
+              </p>
+            )
+          )}
+          {!searchQuery && filterIcon === 'all' && (
             <button
               type="button"
               onClick={() => {
                 soundEngine.playPop();
                 openCreateModal();
               }}
-              className="min-h-[40px] px-5 py-2 rounded-full bg-[#80D141] hover:bg-[#72BF36] text-[#0F2600] text-xs font-extrabold shadow-xs inline-flex items-center gap-1.5 transition-all cursor-pointer active:scale-95"
+              className="min-h-[40px] px-5 py-2 rounded-full bg-accent hover:bg-accent-hover text-accent-fg text-xs font-extrabold shadow-xs inline-flex items-center gap-1.5 transition-colors duration-150 ease-out cursor-pointer"
             >
               <Plus className="w-4 h-4 stroke-[2.5]" />
-              <span>
-                {isWork ? t('spaces.addWorkItem', 'New Work Item') : t('spaces.addStudyItem', 'New Study Item')}
-              </span>
+              <span>{t('spaces.addSpace', 'New Space')}</span>
             </button>
           )}
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
           <AnimatePresence>
-            {filteredItems.map((item) => {
-              const linkedCount = linkedCountsByItemId[item.id] || 0;
-              const isConfirmingDelete = confirmDeleteId === item.id;
-              const accent = item.color || (isWork ? '#80D141' : '#3B82F6');
+            {filteredSpaces.map((item) => {
+              const linkedJournalCount = linkedCountsByItemId[item.id] || 0;
+              const linkedHabitCount = linkedHabitCountsByItemId[item.id] || 0;
+              const linkedTimeCount = timeStatsByItemId.taskCounts[item.id] || 0;
+              const spaceTrackedSecs = timeStatsByItemId.trackedSeconds[item.id] || 0;
+              const totalLinkedCount = linkedJournalCount + linkedHabitCount + linkedTimeCount;
+              const accent = item.color || DEFAULT_SPACE_COLOR;
+              const iconColor = getSpaceContrastColor(accent);
+              const ItemIcon = getSpaceIconComponent(item.icon);
 
               return (
                 <motion.div
                   key={item.id}
-                  layout
-                  initial={{ opacity: 0, y: 8 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, scale: 0.96 }}
-                  className="bg-white dark:bg-[#182316] p-4 sm:p-5 rounded-[24px] border border-[#DCEAD4] dark:border-[#263722] shadow-xs flex flex-col justify-between gap-3"
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  transition={FAST_FADE}
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => {
+                    soundEngine.playPop();
+                    setSelectedSpaceId(item.id);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      soundEngine.playPop();
+                      setSelectedSpaceId(item.id);
+                    }
+                  }}
+                  className="group bg-white dark:bg-surface p-4 sm:p-5 rounded-[24px] border border-line dark:border-line hover:border-accent/60 dark:hover:border-accent/40 shadow-xs flex flex-col justify-between gap-3 cursor-pointer transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                 >
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="flex items-start gap-3 min-w-0 flex-1">
-                      <span
-                        className="w-3 h-3 rounded-full shrink-0 mt-1.5"
-                        style={{ backgroundColor: accent }}
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0 flex-1">
+                      <div
+                        className="w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 shadow-2xs"
+                        style={{ backgroundColor: accent, color: iconColor }}
                         aria-hidden="true"
-                      />
+                      >
+                        <ItemIcon className="w-5 h-5" />
+                      </div>
                       <div className="min-w-0 flex-1">
-                        <h3 className="font-display text-sm sm:text-base font-bold text-[#151E14] dark:text-[#E8F2E4] break-words leading-snug">
+                        <h3 className="font-display text-sm sm:text-base font-bold text-ink dark:text-ink break-words leading-snug group-hover:text-accent-text dark:group-hover:text-accent-soft-bright transition-colors">
                           {item.title}
                         </h3>
 
-                        <div className="flex items-center gap-2 flex-wrap mt-1 text-xs text-[#485B44] dark:text-[#9EB598] font-medium">
-                          {item.kind && (
-                            <span className="font-semibold text-[#3B7E10] dark:text-[#80D141]">
-                              {item.kind}
-                            </span>
+                        <div className="flex items-center gap-2 flex-wrap mt-1 text-xs text-ink-muted dark:text-ink-muted font-medium">
+                          {totalLinkedCount === 0 && spaceTrackedSecs === 0 ? (
+                            <span>{t('spaces.noLinkedJournal', 'No entries')}</span>
+                          ) : (
+                            <>
+                              {linkedJournalCount > 0 && (
+                                <span className="inline-flex items-center gap-1 tabular-nums">
+                                  <BookOpenText className="w-3.5 h-3.5 opacity-75" />
+                                  <span>
+                                    {linkedJournalCount === 1
+                                      ? t('spaces.linkedJournalSingle', '1 journal entry')
+                                      : t('spaces.linkedJournalPlural', '{count} journal entries').replace(
+                                          '{count}',
+                                          formatNum(linkedJournalCount)
+                                        )}
+                                  </span>
+                                </span>
+                              )}
+                              {linkedJournalCount > 0 && linkedHabitCount > 0 && (
+                                <span aria-hidden="true">·</span>
+                              )}
+                              {linkedHabitCount > 0 && (
+                                <span className="inline-flex items-center gap-1 tabular-nums">
+                                  <Sprout className="w-3.5 h-3.5 opacity-75" />
+                                  <span>
+                                    {linkedHabitCount === 1
+                                      ? t('spaces.linkedHabitSingle', '1 habit')
+                                      : t('spaces.linkedHabitPlural', '{count} habits').replace(
+                                          '{count}',
+                                          formatNum(linkedHabitCount)
+                                        )}
+                                  </span>
+                                </span>
+                              )}
+                              {(linkedJournalCount > 0 || linkedHabitCount > 0) && (linkedTimeCount > 0 || spaceTrackedSecs > 0) && (
+                                <span aria-hidden="true">·</span>
+                              )}
+                              {(linkedTimeCount > 0 || spaceTrackedSecs > 0) && (
+                                <span className="inline-flex items-center gap-1 tabular-nums">
+                                  <Clock className="w-3.5 h-3.5 opacity-75" />
+                                  <span>
+                                    {linkedTimeCount > 0 && (
+                                      linkedTimeCount === 1
+                                        ? t('spaces.linkedTimeSingle', '1 tracker item')
+                                        : t('spaces.linkedTimePlural', '{count} tracker items').replace(
+                                            '{count}',
+                                            formatNum(linkedTimeCount)
+                                          )
+                                    )}
+                                    {linkedTimeCount > 0 && spaceTrackedSecs > 0 ? ' · ' : ''}
+                                    {spaceTrackedSecs > 0 ? formatTrackedSummary(spaceTrackedSecs) : ''}
+                                  </span>
+                                </span>
+                              )}
+                            </>
                           )}
-                          {item.kind && (
-                            <span className="opacity-45" aria-hidden="true">·</span>
-                          )}
-                          <span className="inline-flex items-center gap-1 tabular-nums">
-                            <BookOpenText className="w-3.5 h-3.5 opacity-75" />
-                            <span>
-                              {linkedCount === 0
-                                ? t('spaces.noLinkedJournal', 'No journal entries linked yet')
-                                : linkedCount === 1
-                                ? t('spaces.linkedJournalSingle', '1 journal entry')
-                                : t('spaces.linkedJournalPlural', '{count} journal entries').replace(
-                                    '{count}',
-                                    formatNum(linkedCount)
-                                  )}
-                            </span>
-                          </span>
                         </div>
-
-                        {item.notes && (
-                          <p className="mt-2 text-xs text-[#485B44] dark:text-[#9EB598] leading-relaxed break-words">
-                            {item.notes}
-                          </p>
-                        )}
                       </div>
                     </div>
 
-                    {/* Actions */}
-                    <div className="flex items-center gap-1 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => openEditModal(item)}
-                        aria-label={t('common.edit', 'Edit')}
-                        title={t('common.edit', 'Edit')}
-                        className="min-w-[40px] min-h-[40px] rounded-xl text-[#485B44] dark:text-[#9EB598] hover:text-[#151E14] dark:hover:text-[#E8F2E4] hover:bg-[#EDF6E8] dark:hover:bg-[#202E1E] flex items-center justify-center transition-colors cursor-pointer"
-                      >
-                        <Pencil className="w-4 h-4" />
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          soundEngine.playPop();
-                          setConfirmDeleteId(isConfirmingDelete ? null : item.id);
-                        }}
-                        aria-label={t('common.delete', 'Delete')}
-                        title={t('common.delete', 'Delete')}
-                        className="min-w-[40px] min-h-[40px] rounded-xl text-[#B3261E] hover:bg-[#FFE9E9] dark:hover:bg-[#432125] flex items-center justify-center transition-colors cursor-pointer"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </div>
+                    {/* Navigation chevron */}
+                    <ChevronRight
+                      className="w-4 h-4 text-ink-soft dark:text-ink-soft shrink-0 rtl:rotate-180 pointer-events-none"
+                      aria-hidden="true"
+                    />
                   </div>
-
-                  {/* Inline 2-step delete confirmation */}
-                  <AnimatePresence>
-                    {isConfirmingDelete && (
-                      <motion.div
-                        initial={{ opacity: 0, height: 0 }}
-                        animate={{ opacity: 1, height: 'auto' }}
-                        exit={{ opacity: 0, height: 0 }}
-                        className="overflow-hidden"
-                      >
-                        <div className="pt-2.5 border-t border-[#DCEAD4] dark:border-[#263722] flex items-center justify-between gap-2 flex-wrap">
-                          <span className="text-xs font-medium text-[#B3261E] dark:text-[#F2B8B5]">
-                            {t('spaces.deleteConfirm', 'Delete "{title}"?').replace('{title}', item.title)}
-                          </span>
-                          <div className="flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => setConfirmDeleteId(null)}
-                              className="min-h-[36px] px-3 py-1 rounded-xl bg-[#EDF6E8] dark:bg-[#202E1E] text-xs font-bold text-[#485B44] dark:text-[#9EB598] cursor-pointer"
-                            >
-                              {t('common.cancel', 'Cancel')}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                soundEngine.playPop();
-                                setConfirmDeleteId(null);
-                                onDeleteItem(item.id);
-                              }}
-                              className="min-h-[36px] px-3 py-1 rounded-xl bg-[#B3261E] text-white text-xs font-bold cursor-pointer"
-                            >
-                              {t('common.delete', 'Delete')}
-                            </button>
-                          </div>
-                        </div>
-                      </motion.div>
-                    )}
-                  </AnimatePresence>
                 </motion.div>
               );
             })}
           </AnimatePresence>
         </div>
       )}
+        </div>
+      )}
 
-      {/* Full-Screen Add / Edit Space Item Modal */}
+      {/* Full-Screen Add / Edit Space Modal */}
       {typeof document !== 'undefined' &&
         createPortal(
           <AnimatePresence>
             {isModalOpen && (
               <motion.div
-                id={`space-item-modal-${space}`}
+                id="space-item-modal"
                 dir={isRtl ? 'rtl' : 'ltr'}
-                initial={{ opacity: 0, y: '100%' }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: '100%' }}
-                transition={{ type: 'spring', damping: 28, stiffness: 280 }}
-                className="fixed inset-0 z-50 w-full h-full bg-[#F7FAF4] dark:bg-[#121B11] text-[#151E14] dark:text-[#E8F2E4] flex flex-col overflow-hidden text-start"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={FADE_TRANSITION}
+                className="fixed inset-0 z-50 w-full h-full bg-canvas-soft dark:bg-canvas text-ink dark:text-ink flex flex-col overflow-hidden text-start"
                 role="dialog"
                 aria-modal="true"
                 aria-label={
                   editingItem
-                    ? isWork
-                      ? t('spaces.editWorkItem')
-                      : t('spaces.editStudyItem')
-                    : isWork
-                    ? t('spaces.addWorkItem')
-                    : t('spaces.addStudyItem')
+                    ? t('spaces.editSpace', 'Edit Space')
+                    : t('spaces.addSpace', 'New Space')
                 }
               >
                 {/* Sticky Header */}
-                <div className="shrink-0 sticky top-0 z-20 bg-[#F7FAF4]/95 dark:bg-[#121B11]/95 backdrop-blur-md px-4 sm:px-8 py-3.5 border-b border-[#DCEAD4] dark:border-[#22301F] flex items-center justify-between">
+                <div className="shrink-0 sticky top-0 z-20 bg-canvas-soft/95 dark:bg-canvas/95 backdrop-blur-md px-4 sm:px-8 py-3.5 border-b border-line dark:border-surface-hover flex items-center justify-between">
                   <div className="flex items-center gap-3 min-w-0">
                     <button
                       type="button"
@@ -478,7 +671,7 @@ export const SpaceItemsView: React.FC<SpaceItemsViewProps> = ({
                         soundEngine.playPop();
                         setIsModalOpen(false);
                       }}
-                      className="min-w-[44px] min-h-[44px] px-2 -ms-2 rounded-xl text-[#485B44] dark:text-[#9EB598] hover:bg-[#EAEFE6] dark:hover:bg-[#1C281A] transition-colors flex items-center justify-center gap-1.5 font-medium text-sm cursor-pointer"
+                      className="min-w-[44px] min-h-[44px] px-2 -ms-2 rounded-xl text-ink-muted dark:text-ink-muted hover:bg-surface-sunk dark:hover:bg-surface-sunk transition-colors flex items-center justify-center gap-1.5 font-medium text-sm cursor-pointer"
                       aria-label={t('common.back', 'Back')}
                     >
                       <ArrowLeft className="w-5 h-5 rtl:rotate-180" />
@@ -486,22 +679,26 @@ export const SpaceItemsView: React.FC<SpaceItemsViewProps> = ({
                     </button>
 
                     <div className="flex items-center gap-2.5 min-w-0">
-                      <div className="w-9 h-9 rounded-xl bg-[#E8F8D8] dark:bg-[#1E3800] text-[#1C3700] dark:text-[#80D141] flex items-center justify-center shrink-0">
-                        <SpaceIcon className="w-5 h-5" />
+                      <div
+                        className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 transition-colors duration-150 ease-out"
+                        style={{ backgroundColor: colorInput, color: previewContrast }}
+                      >
+                        <PreviewIcon className="w-5 h-5" />
                       </div>
                       <div className="min-w-0">
-                        <h2 className="font-display text-base sm:text-lg font-bold text-[#151E14] dark:text-[#E8F2E4] leading-tight truncate">
+                        <h2 className="font-display text-base sm:text-lg font-bold text-ink dark:text-ink leading-tight truncate">
                           {editingItem
-                            ? isWork
-                              ? t('spaces.editWorkItem')
-                              : t('spaces.editStudyItem')
-                            : isWork
-                            ? t('spaces.addWorkItem')
-                            : t('spaces.addStudyItem')}
+                            ? t('spaces.editSpace', 'Edit Space')
+                            : t('spaces.addSpace', 'New Space')}
                         </h2>
-                        <p className="text-xs text-[#485B44] dark:text-[#9EB598] font-medium hidden sm:block truncate">
-                          {t('spaces.modalSub')}
-                        </p>
+                        {!hideExtraInfo && (
+                          <p className="text-xs text-ink-muted dark:text-ink-muted font-medium hidden sm:block truncate">
+                            {t(
+                              'spaces.modalSub',
+                              'Spaces defined here can be linked to entries in your Journal and Habits.'
+                            )}
+                          </p>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -512,81 +709,77 @@ export const SpaceItemsView: React.FC<SpaceItemsViewProps> = ({
                   onSubmit={handleSave}
                   className="flex-1 overflow-y-auto overscroll-contain px-4 sm:px-8 py-6"
                 >
-                  <div className="max-w-xl mx-auto space-y-5">
-                    {/* Title */}
+                  <div className="max-w-xl mx-auto space-y-6">
+                    {/* Space Name */}
                     <div className="space-y-1.5">
                       <label
-                        htmlFor={`space-title-input-${space}`}
-                        className="text-xs font-bold text-[#151E14] dark:text-[#E8F2E4] block"
+                        htmlFor="space-title-input"
+                        className="text-xs font-bold text-ink dark:text-ink block"
                       >
-                        {t('spaces.itemTitleLabel', 'Item Name')}
+                        {t('spaces.spaceNameLabel', 'Space Name')}
                       </label>
                       <input
                         ref={titleInputRef}
-                        id={`space-title-input-${space}`}
+                        id="space-title-input"
                         type="text"
                         value={titleInput}
                         onChange={(e) => setTitleInput(e.target.value)}
-                        placeholder={
-                          isWork
-                            ? t('spaces.workTitlePlaceholder')
-                            : t('spaces.studyTitlePlaceholder')
-                        }
-                        className="w-full px-4 py-3 rounded-2xl bg-white dark:bg-[#182316] border border-[#DCEAD4] dark:border-[#263722] text-sm text-[#151E14] dark:text-[#E8F2E4] focus:outline-none focus:ring-2 focus:ring-[#80D141]"
+                        placeholder={t(
+                          'spaces.spaceTitlePlaceholder',
+                          'e.g., Product Redesign, Cognitive Psychology, Home Renovation...'
+                        )}
+                        className="w-full px-4 py-3 rounded-2xl bg-white dark:bg-surface border border-line dark:border-line text-sm text-ink dark:text-ink focus:outline-none focus:ring-2 focus:ring-accent"
                         required
                       />
                     </div>
 
-                    {/* Type / Kind Presets + Custom */}
+                    {/* Icon Picker */}
                     <div className="space-y-2">
-                      <label
-                        htmlFor={`space-kind-input-${space}`}
-                        className="text-xs font-bold text-[#151E14] dark:text-[#E8F2E4] block"
-                      >
-                        {t('spaces.itemKindLabel', 'Type / Label (Optional)')}
-                      </label>
-                      <div className="flex flex-wrap gap-1.5">
-                        {KIND_PRESETS[space].map((preset) => {
-                          const label = isFa ? preset.fa : preset.en;
-                          const isSelected = kindInput.trim().toLowerCase() === label.toLowerCase();
+                      <span className="text-xs font-bold text-ink dark:text-ink block">
+                        {t('spaces.spaceIconLabel', 'Icon')}
+                      </span>
+                      <div className="grid grid-cols-4 sm:grid-cols-8 gap-2">
+                        {SPACE_ICON_OPTIONS.map((opt) => {
+                          const IconComp = opt.icon;
+                          const isSelected = iconInput === opt.id;
                           return (
                             <button
-                              key={preset.en}
+                              key={opt.id}
                               type="button"
+                              aria-label={opt.ariaLabel}
                               aria-pressed={isSelected}
+                              title={opt.ariaLabel}
                               onClick={() => {
                                 soundEngine.playPop();
-                                setKindInput(isSelected ? '' : label);
+                                setIconInput(opt.id);
                               }}
-                              className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                              className={`h-11 rounded-2xl flex items-center justify-center border transition-colors duration-150 ease-out cursor-pointer ${
                                 isSelected
-                                  ? 'bg-[#80D141] text-[#0F2600] shadow-xs'
-                                  : 'bg-white dark:bg-[#182316] text-[#485B44] dark:text-[#9EB598] border border-[#DCEAD4] dark:border-[#263722] hover:bg-[#EDF6E8]'
+                                  ? 'border-transparent shadow-xs'
+                                  : 'bg-white dark:bg-surface border-line dark:border-line text-ink-muted dark:text-ink-muted hover:bg-surface-muted dark:hover:bg-surface-muted hover:text-ink dark:hover:text-ink'
                               }`}
+                              style={
+                                isSelected
+                                  ? { backgroundColor: colorInput, color: previewContrast }
+                                  : undefined
+                              }
                             >
-                              {label}
+                              <IconComp className="w-5 h-5" />
                             </button>
                           );
                         })}
                       </div>
-                      <input
-                        id={`space-kind-input-${space}`}
-                        type="text"
-                        value={kindInput}
-                        onChange={(e) => setKindInput(e.target.value)}
-                        placeholder={t('spaces.itemKindPlaceholder')}
-                        className="w-full px-4 py-2.5 rounded-2xl bg-white dark:bg-[#182316] border border-[#DCEAD4] dark:border-[#263722] text-xs sm:text-sm text-[#151E14] dark:text-[#E8F2E4] focus:outline-none focus:ring-2 focus:ring-[#80D141]"
-                      />
                     </div>
 
                     {/* Color Swatch Picker */}
                     <div className="space-y-2">
-                      <span className="text-xs font-bold text-[#151E14] dark:text-[#E8F2E4] block">
-                        {t('spaces.itemColorLabel', 'Color Marker')}
+                      <span className="text-xs font-bold text-ink dark:text-ink block">
+                        {t('spaces.spaceColorLabel', 'Color')}
                       </span>
                       <div className="flex items-center gap-2.5 flex-wrap">
-                        {COLOR_SWATCHES.map((swatch) => {
+                        {SPACE_COLOR_SWATCHES.map((swatch) => {
                           const isSelected = colorInput === swatch;
+                          const checkColor = getSpaceContrastColor(swatch);
                           return (
                             <button
                               key={swatch}
@@ -597,68 +790,46 @@ export const SpaceItemsView: React.FC<SpaceItemsViewProps> = ({
                                 soundEngine.playPop();
                                 setColorInput(swatch);
                               }}
-                              className={`w-9 h-9 rounded-full flex items-center justify-center transition-transform cursor-pointer ${
+                              className={`w-9 h-9 rounded-full flex items-center justify-center transition-shadow duration-150 ease-out cursor-pointer ${
                                 isSelected
-                                  ? 'ring-2 ring-offset-2 ring-[#151E14] dark:ring-[#E8F2E4] ring-offset-[#F7FAF4] dark:ring-offset-[#121B11] scale-110'
-                                  : 'hover:scale-105'
+                                  ? 'ring-2 ring-offset-2 ring-ink dark:ring-ink ring-offset-canvas-soft dark:ring-offset-canvas'
+                                  : 'hover:opacity-90'
                               }`}
-                              style={{ backgroundColor: swatch }}
+                              style={{ backgroundColor: swatch, color: checkColor }}
                             >
-                              {isSelected && <Check className="w-4 h-4 text-white drop-shadow-xs stroke-[3]" />}
+                              {isSelected && <Check className="w-4 h-4 stroke-[3]" />}
                             </button>
                           );
                         })}
                       </div>
                     </div>
-
-                    {/* Notes */}
-                    <div className="space-y-1.5">
-                      <label
-                        htmlFor={`space-notes-input-${space}`}
-                        className="text-xs font-bold text-[#151E14] dark:text-[#E8F2E4] block"
-                      >
-                        {t('spaces.itemNotesLabel', 'Notes / Context (Optional)')}
-                      </label>
-                      <textarea
-                        id={`space-notes-input-${space}`}
-                        rows={3}
-                        value={notesInput}
-                        onChange={(e) => setNotesInput(e.target.value)}
-                        placeholder={
-                          isWork
-                            ? t('spaces.workNotesPlaceholder')
-                            : t('spaces.studyNotesPlaceholder')
-                        }
-                        className="w-full px-4 py-3 rounded-2xl bg-white dark:bg-[#182316] border border-[#DCEAD4] dark:border-[#263722] text-xs sm:text-sm text-[#151E14] dark:text-[#E8F2E4] focus:outline-none focus:ring-2 focus:ring-[#80D141] resize-y"
-                      />
-                    </div>
                   </div>
                 </form>
 
                 {/* Sticky Footer */}
-                <div className="shrink-0 sticky bottom-0 z-20 bg-[#F7FAF4]/95 dark:bg-[#121B11]/95 backdrop-blur-md px-4 sm:px-8 py-3.5 border-t border-[#DCEAD4] dark:border-[#22301F] flex items-center justify-end gap-2">
+                <div className="shrink-0 sticky bottom-0 z-20 bg-canvas-soft/95 dark:bg-canvas/95 backdrop-blur-md px-4 sm:px-8 py-3.5 border-t border-line dark:border-surface-hover flex items-center justify-end gap-2">
                   <button
                     type="button"
                     onClick={() => {
                       soundEngine.playPop();
                       setIsModalOpen(false);
                     }}
-                    className="min-h-[44px] px-4 py-2 rounded-xl text-xs font-bold text-[#485B44] dark:text-[#9EB598] hover:bg-[#EDF6E8] dark:hover:bg-[#1C281A] transition-colors cursor-pointer"
+                    className="min-h-[44px] px-4 py-2 rounded-xl text-xs font-bold text-ink-muted dark:text-ink-muted hover:bg-surface-muted dark:hover:bg-surface-sunk transition-colors cursor-pointer"
                   >
                     {t('common.cancel', 'Cancel')}
                   </button>
                   <button
-                    id={`btn-save-space-item-${space}`}
+                    id="btn-save-space-item"
                     type="button"
                     onClick={() => handleSave()}
                     disabled={!titleInput.trim()}
-                    className="min-h-[44px] px-6 py-2.5 rounded-xl bg-[#80D141] hover:bg-[#72BF36] disabled:opacity-40 text-[#0F2600] font-bold text-xs sm:text-sm shadow-md flex items-center gap-1.5 transition-all cursor-pointer"
+                    className="min-h-[44px] px-6 py-2.5 rounded-xl bg-accent hover:bg-accent-hover disabled:opacity-40 text-accent-fg font-bold text-xs sm:text-sm shadow-md flex items-center gap-1.5 transition-colors duration-150 ease-out cursor-pointer"
                   >
                     <Check className="w-4 h-4 stroke-[2.5]" />
                     <span>
                       {editingItem
-                        ? t('spaces.saveItem', 'Save Item')
-                        : t('spaces.createItem', 'Add Item')}
+                        ? t('spaces.saveSpace', 'Save Space')
+                        : t('spaces.createSpace', 'Add Space')}
                     </span>
                   </button>
                 </div>
@@ -667,6 +838,6 @@ export const SpaceItemsView: React.FC<SpaceItemsViewProps> = ({
           </AnimatePresence>,
           document.body
         )}
-    </div>
+    </>
   );
 };

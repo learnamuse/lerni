@@ -1,24 +1,17 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import confetti from 'canvas-confetti';
 import { 
-  BookOpenText, 
   Plus, 
   Sparkles, 
   Check, 
   ArrowRight, 
   Star, 
   Calendar as CalendarIcon, 
-  FileText, 
-  CheckSquare, 
-  Zap, 
   Trash2, 
   Pencil,
   Play, 
   Filter, 
-  RefreshCw,
   Clock,
-  Heart,
   ChevronLeft,
   ChevronRight,
   CalendarDays,
@@ -27,10 +20,10 @@ import {
   X,
   Eye,
   EyeOff,
-  Briefcase,
-  GraduationCap
+  Layers,
 } from 'lucide-react';
-import { BujoEntry, BujoType, BujoStatus, EnergyLevel, ENERGY_LEVELS, JournalCardFields, DEFAULT_JOURNAL_CARD_FIELDS, UserPreferences, SpaceItem, WorkStudySpace } from '../../types';
+import { BujoEntry, BujoType, BujoStatus, EnergyLevel, ENERGY_LEVELS, JournalCardFields, DEFAULT_JOURNAL_CARD_FIELDS, UserPreferences, SpaceItem } from '../../types';
+import { getSpaceIconComponent, DEFAULT_SPACE_COLOR } from '../Spaces/spaceIcons';
 import { storage } from '../../utils/storage';
 import { soundEngine } from '../../utils/audioSynth';
 import { 
@@ -39,7 +32,7 @@ import {
   formatDateDisplay, 
   getRelativeDayLabel 
 } from '../../utils/dateUtils';
-import { useI18n, getCategoryLabel, getEnergyLabel, toPersianDigits, formatMinutes } from '../../utils/i18n';
+import { useI18n, getEnergyLabel, formatMinutes } from '../../utils/i18n';
 import { JournalCalendar } from './JournalCalendar';
 import { AddBujoModal } from './AddBujoModal';
 import { EditBujoModal } from './EditBujoModal';
@@ -48,13 +41,14 @@ import { UnstickModal, getLocalizedTaskTitle } from '../UnstickModal';
 import { MaterialExpressiveDatePicker } from '../common/MaterialExpressiveDatePicker';
 import { AddEntryModeChooser } from '../common/AddEntryModeChooser';
 import { VoiceEntryModal } from '../common/VoiceEntryModal';
+import { FADE_TRANSITION, FAST_FADE, COLLAPSE_TRANSITION, triggerCelebration } from '../../utils/motion';
+import { useUiPrefs } from '../../utils/uiPrefs';
 
 interface BulletJournalProps {
   entries: BujoEntry[];
   onUpdateEntries: (entries: BujoEntry[]) => void;
   onSendToFocusTimer: (taskTitle: string, minutes: number) => void;
   currentEnergy: EnergyLevel;
-  categories?: string[];
   onOpenSettings?: () => void;
   hasApiKey?: boolean;
   cardFields?: JournalCardFields;
@@ -74,7 +68,6 @@ export const BulletJournal: React.FC<BulletJournalProps> = ({
   onUpdateEntries,
   onSendToFocusTimer,
   currentEnergy,
-  categories,
   onOpenSettings,
   hasApiKey = false,
   cardFields,
@@ -82,7 +75,8 @@ export const BulletJournal: React.FC<BulletJournalProps> = ({
   prefs,
   spaceItems = [],
 }) => {
-  const { t, language } = useI18n();
+  const { t, language, localizeDigits } = useI18n();
+  const { hideExtraInfo } = useUiPrefs();
   const [localCardFields, setLocalCardFields] = useState<JournalCardFields>(cardFields || DEFAULT_JOURNAL_CARD_FIELDS);
   useEffect(() => {
     if (cardFields) {
@@ -125,9 +119,8 @@ export const BulletJournal: React.FC<BulletJournalProps> = ({
         ...storage.getPreferences(),
         currentEnergy,
         language,
-        journalCategories: categories || storage.getPreferences().journalCategories,
       },
-    [prefs, currentEnergy, language, categories]
+    [prefs, currentEnergy, language]
   );
 
   // Keep FAB hidden whenever any add/edit modal is open
@@ -173,7 +166,6 @@ export const BulletJournal: React.FC<BulletJournalProps> = ({
   // Filter state
   const [activeFilter, setActiveFilter] = useState<'all' | 'task' | 'note' | 'event' | 'priority'>('all');
   const [filterEnergy, setFilterEnergy] = useState<EnergyLevel | null>(null);
-  const [filterSpace, setFilterSpace] = useState<'all' | WorkStudySpace>('all');
   const [filterSpaceItemId, setFilterSpaceItemId] = useState<string | null>(null);
   const [isFilterExpanded, setIsFilterExpanded] = useState(false);
 
@@ -185,10 +177,11 @@ export const BulletJournal: React.FC<BulletJournalProps> = ({
     return map;
   }, [spaceItems]);
 
-  const filterableSpaceItems = useMemo(() => {
-    if (filterSpace === 'all') return spaceItems;
-    return spaceItems.filter((item) => item.space === filterSpace);
-  }, [spaceItems, filterSpace]);
+  useEffect(() => {
+    if (filterSpaceItemId && !spaceItemMap.has(filterSpaceItemId)) {
+      setFilterSpaceItemId(null);
+    }
+  }, [filterSpaceItemId, spaceItemMap]);
 
   const handleSelectDate = (dateStr: string) => {
     setSelectedDate(dateStr);
@@ -212,14 +205,12 @@ export const BulletJournal: React.FC<BulletJournalProps> = ({
     } else {
       nextStatus = 'completed';
       soundEngine.playGentleChime();
-      try {
-        confetti({
-          particleCount: 30,
-          spread: 50,
-          origin: { y: 0.8 },
-          colors: ['#7e57c2', '#9c27b0', '#ffb74d', '#4caf50']
-        });
-      } catch (e) {}
+      triggerCelebration({
+        particleCount: 30,
+        spread: 50,
+        origin: { y: 0.8 },
+        colors: ['#7e57c2', '#9c27b0', '#ffb74d', '#4caf50']
+      });
     }
 
     const updated = entries.map((e) =>
@@ -282,7 +273,7 @@ export const BulletJournal: React.FC<BulletJournalProps> = ({
     setMigratingEntryId(null);
 
     const itemWord = newCopies.length === 1 ? t('journal.item') : t('journal.items');
-    const countLabel = language === 'fa' ? toPersianDigits(newCopies.length) : String(newCopies.length);
+    const countLabel = localizeDigits(newCopies.length);
     const dateLabel = getRelativeDayLabel(targetDate, language);
     setMigrationNotice(
       t('journal.migratedFeedback')
@@ -340,20 +331,9 @@ export const BulletJournal: React.FC<BulletJournalProps> = ({
     if (activeFilter === 'event' && e.type !== 'event') return false;
     if (activeFilter === 'priority' && !e.isPriority) return false;
     if (filterEnergy !== null && e.energyCost !== filterEnergy) return false;
-    if (filterSpace !== 'all') {
-      const linked = e.linkedItemId ? spaceItemMap.get(e.linkedItemId) : undefined;
-      if (!linked || linked.space !== filterSpace) return false;
-    }
     if (filterSpaceItemId !== null && e.linkedItemId !== filterSpaceItemId) return false;
     return true;
   });
-
-  // Calculate day-specific stats
-  const dayEntries = entries.filter((e) => e.date === selectedDate);
-  const dayTasks = dayEntries.filter((e) => e.type === 'task');
-  const dayCompletedTasks = dayTasks.filter((e) => e.status === 'completed');
-  const dayEvents = dayEntries.filter((e) => e.type === 'event');
-  const dayNotes = dayEntries.filter((e) => e.type === 'note');
 
   // Grouping for Timeline / All View
   const initialGrouped: Record<string, BujoEntry[]> = {};
@@ -366,13 +346,11 @@ export const BulletJournal: React.FC<BulletJournalProps> = ({
   // Sort dates ascending (past to future)
   const sortedDates = Object.keys(entriesGroupedByDate).sort((a, b) => a.localeCompare(b));
 
-  const currentEnergyMeta = ENERGY_LEVELS.find((l) => l.id === currentEnergy) || ENERGY_LEVELS[0];
-
   return (
     <div className="w-full max-w-5xl mx-auto px-4 pb-24 space-y-6">
       
       {/* Expandable Journal Navigation & Filters Top Panel */}
-      <div className="bg-white dark:bg-[#182316] p-4 sm:p-5 rounded-[28px] border border-[#DCEAD4] dark:border-[#263722] shadow-xs space-y-3">
+      <div className="bg-white dark:bg-surface p-4 sm:p-5 rounded-[28px] border border-line dark:border-line shadow-xs space-y-3">
         {/* Header Summary Row & Expand Toggle */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <button
@@ -384,17 +362,17 @@ export const BulletJournal: React.FC<BulletJournalProps> = ({
             className="flex items-center gap-2.5 group text-left cursor-pointer"
             aria-expanded={isFilterExpanded}
           >
-            <div className="w-8 h-8 rounded-xl bg-[#EDF6E8] dark:bg-[#1E2E1B] text-[#3B7E10] dark:text-[#80D141] flex items-center justify-center border border-[#DCEAD4] dark:border-[#263722] group-hover:scale-105 transition-transform shrink-0">
+            <div className="w-8 h-8 rounded-xl bg-surface-muted dark:bg-surface-sunk text-accent-text dark:text-accent flex items-center justify-center border border-line dark:border-line transition-colors duration-150 ease-out shrink-0">
               <Filter className="w-4 h-4" />
             </div>
 
             <div>
               <div className="flex items-center gap-1.5 flex-wrap">
-                <span className="text-xs sm:text-sm font-bold text-[#151E14] dark:text-[#E8F2E4]">
+                <span className="text-xs sm:text-sm font-bold text-ink dark:text-ink">
                   {formatDateDisplay(selectedDate, { showDayOfWeek: true, includeYear: true, lang: language })}
                 </span>
               </div>
-              <p className="text-[11px] text-[#485B44] dark:text-[#9EB598]">
+              <p className="text-[11px] text-ink-muted dark:text-ink-muted">
                 {journalView === 'day' ? getRelativeDayLabel(selectedDate, language) : journalView === 'calendar' ? t('journal.calendarView') : t('journal.allDates')}
               </p>
             </div>
@@ -406,25 +384,25 @@ export const BulletJournal: React.FC<BulletJournalProps> = ({
               <div className="flex items-center gap-1">
                 <button
                   onClick={handlePrevDay}
-                  className="p-1.5 rounded-lg bg-[#EDF6E8] dark:bg-[#1C281A] hover:bg-[#DDF4CD] text-[#485B44] dark:text-[#9EB598] hover:text-[#151E14] border border-[#DCEAD4] dark:border-[#263722] transition-colors"
+                  className="p-1.5 rounded-lg bg-surface-muted dark:bg-surface-sunk hover:bg-accent-tint-hover dark:hover:bg-surface-hover text-ink dark:text-ink border border-line-strong dark:border-line-strong transition-colors cursor-pointer"
                   title={t('journal.prevDay')}
                 >
-                  <ChevronLeft className="w-3.5 h-3.5" />
+                  <ChevronLeft className="w-3.5 h-3.5 rtl:rotate-180" />
                 </button>
                 {selectedDate !== todayStr && (
                   <button
                     onClick={handleJumpToToday}
-                    className="px-2.5 py-1 rounded-lg bg-[#80D141] hover:bg-[#72BF36] text-[#0F2600] text-[11px] font-bold shadow-xs active:scale-95 transition-all"
+                    className="px-2.5 py-1 rounded-lg bg-accent hover:bg-accent-hover text-accent-fg text-[11px] font-bold shadow-xs transition-colors duration-150 ease-out cursor-pointer"
                   >
                     {t('journal.jumpToday')}
                   </button>
                 )}
                 <button
                   onClick={handleNextDay}
-                  className="p-1.5 rounded-lg bg-[#EDF6E8] dark:bg-[#1C281A] hover:bg-[#DDF4CD] text-[#485B44] dark:text-[#9EB598] hover:text-[#151E14] border border-[#DCEAD4] dark:border-[#263722] transition-colors"
+                  className="p-1.5 rounded-lg bg-surface-muted dark:bg-surface-sunk hover:bg-accent-tint-hover dark:hover:bg-surface-hover text-ink dark:text-ink border border-line-strong dark:border-line-strong transition-colors cursor-pointer"
                   title={t('journal.nextDay')}
                 >
-                  <ChevronRight className="w-3.5 h-3.5" />
+                  <ChevronRight className="w-3.5 h-3.5 rtl:rotate-180" />
                 </button>
               </div>
             )}
@@ -434,7 +412,7 @@ export const BulletJournal: React.FC<BulletJournalProps> = ({
                 soundEngine.playPop();
                 setIsFilterExpanded((prev) => !prev);
               }}
-              className="p-1.5 sm:px-2.5 sm:py-1.5 rounded-xl bg-[#EDF6E8] dark:bg-[#1E2E1B] hover:bg-[#DEEED6] text-[#485B44] dark:text-[#9EB598] hover:text-[#151E14] dark:hover:text-[#E8F2E4] border border-[#DCEAD4] dark:border-[#263722] text-xs font-semibold flex items-center gap-1 transition-colors"
+              className="p-1.5 sm:px-2.5 sm:py-1.5 rounded-xl bg-surface-muted dark:bg-surface-sunk hover:bg-surface-hover dark:hover:bg-surface-hover text-ink dark:text-ink border border-line-strong dark:border-line-strong text-xs font-semibold flex items-center gap-1 transition-colors cursor-pointer"
               title={isFilterExpanded ? t('journal.hideFilters') : t('journal.filters')}
               aria-label={isFilterExpanded ? t('journal.hideFilters') : t('journal.filters')}
             >
@@ -451,10 +429,10 @@ export const BulletJournal: React.FC<BulletJournalProps> = ({
               initial={{ opacity: 0, height: 0 }}
               animate={{ opacity: 1, height: 'auto' }}
               exit={{ opacity: 0, height: 0 }}
-              transition={{ duration: 0.2 }}
+              transition={COLLAPSE_TRANSITION}
               className="overflow-hidden"
             >
-              <div className="pt-3 border-t border-[#DCEAD4] dark:border-[#263722] space-y-3">
+              <div className="pt-3 border-t border-line dark:border-line space-y-3">
                 {/* Row 1: Date Selector & View Mode Switcher */}
                 <div className="flex flex-col sm:flex-row items-center justify-center sm:justify-between gap-3">
                   {/* Date Selector (Day Stepper, Date Picker, Today Jump) */}
@@ -462,10 +440,10 @@ export const BulletJournal: React.FC<BulletJournalProps> = ({
                     <button
                       id="btn-bujo-prev-day"
                       onClick={handlePrevDay}
-                      className="p-2 rounded-xl bg-[#EDF6E8] dark:bg-[#1C281A] hover:bg-[#DDF4CD] text-[#485B44] dark:text-[#9EB598] hover:text-[#151E14] border border-[#DCEAD4] dark:border-[#263722] transition-colors"
+                      className="p-2 rounded-xl bg-surface-muted dark:bg-surface-sunk hover:bg-accent-tint-hover dark:hover:bg-surface-hover text-ink dark:text-ink border border-line-strong dark:border-line-strong transition-colors cursor-pointer"
                       title={t('journal.prevDay')}
                     >
-                      <ChevronLeft className="w-4 h-4" />
+                      <ChevronLeft className="w-4 h-4 rtl:rotate-180" />
                     </button>
 
                     {/* Material Expressive Date Picker Pill */}
@@ -479,10 +457,10 @@ export const BulletJournal: React.FC<BulletJournalProps> = ({
                     <button
                       id="btn-bujo-next-day"
                       onClick={handleNextDay}
-                      className="p-2 rounded-xl bg-[#EDF6E8] dark:bg-[#1C281A] hover:bg-[#DDF4CD] text-[#485B44] dark:text-[#9EB598] hover:text-[#151E14] border border-[#DCEAD4] dark:border-[#263722] transition-colors"
+                      className="p-2 rounded-xl bg-surface-muted dark:bg-surface-sunk hover:bg-accent-tint-hover dark:hover:bg-surface-hover text-ink dark:text-ink border border-line-strong dark:border-line-strong transition-colors cursor-pointer"
                       title={t('journal.nextDay')}
                     >
-                      <ChevronRight className="w-4 h-4" />
+                      <ChevronRight className="w-4 h-4 rtl:rotate-180" />
                     </button>
 
                     {/* Quick Today Jump */}
@@ -490,7 +468,7 @@ export const BulletJournal: React.FC<BulletJournalProps> = ({
                       <button
                         id="btn-bujo-jump-today"
                         onClick={handleJumpToToday}
-                        className="px-3 py-1.5 rounded-xl bg-[#80D141] hover:bg-[#72BF36] text-[#0F2600] text-xs font-bold shadow-xs active:scale-95 transition-all"
+                        className="px-3 py-1.5 rounded-xl bg-accent hover:bg-accent-hover text-accent-fg text-xs font-bold shadow-xs transition-colors duration-150 ease-out cursor-pointer"
                       >
                         {t('journal.jumpToday')}
                       </button>
@@ -498,7 +476,7 @@ export const BulletJournal: React.FC<BulletJournalProps> = ({
                   </div>
 
                   {/* View Mode Switcher: Daily Log / Calendar / All Dates */}
-                  <div className="flex rounded-2xl bg-[#EDF6E8] dark:bg-[#1C281A] p-1 gap-1 border border-[#DCEAD4] dark:border-[#263722] shrink-0 justify-center w-full sm:w-auto overflow-x-auto">
+                  <div className="flex rounded-2xl bg-surface-muted dark:bg-surface-sunk p-1 gap-1 border border-line dark:border-line shrink-0 justify-center w-full sm:w-auto overflow-x-auto">
                     <button
                       id="btn-bujo-view-day"
                       onClick={() => {
@@ -507,8 +485,8 @@ export const BulletJournal: React.FC<BulletJournalProps> = ({
                       }}
                       className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 ${
                         journalView === 'day'
-                          ? 'bg-[#80D141] text-[#0F2600] shadow-xs'
-                          : 'text-[#485B44] dark:text-[#9EB598] hover:text-[#151E14]'
+                          ? 'bg-accent text-accent-fg shadow-xs'
+                          : 'text-ink-muted dark:text-ink-muted hover:text-ink'
                       }`}
                     >
                       <CalendarIcon className="w-3.5 h-3.5" />
@@ -523,8 +501,8 @@ export const BulletJournal: React.FC<BulletJournalProps> = ({
                       }}
                       className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 ${
                         journalView === 'calendar'
-                          ? 'bg-[#80D141] text-[#0F2600] shadow-xs'
-                          : 'text-[#485B44] dark:text-[#9EB598] hover:text-[#151E14]'
+                          ? 'bg-accent text-accent-fg shadow-xs'
+                          : 'text-ink-muted dark:text-ink-muted hover:text-ink'
                       }`}
                     >
                       <CalendarDays className="w-3.5 h-3.5" />
@@ -539,8 +517,8 @@ export const BulletJournal: React.FC<BulletJournalProps> = ({
                       }}
                       className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 ${
                         journalView === 'timeline'
-                          ? 'bg-[#80D141] text-[#0F2600] shadow-xs'
-                          : 'text-[#485B44] dark:text-[#9EB598] hover:text-[#151E14]'
+                          ? 'bg-accent text-accent-fg shadow-xs'
+                          : 'text-ink-muted dark:text-ink-muted hover:text-ink'
                       }`}
                     >
                       <CalendarRange className="w-3.5 h-3.5" />
@@ -550,7 +528,7 @@ export const BulletJournal: React.FC<BulletJournalProps> = ({
                 </div>
 
                 {/* Row 2: Type Filters & Energy Filters */}
-                <div className="pt-2 border-t border-[#DCEAD4]/70 dark:border-[#263722]/70 flex flex-wrap items-center justify-between gap-3">
+                <div className="pt-2 border-t border-line/70 dark:border-line/70 flex flex-wrap items-center justify-between gap-3">
                   {/* Type Tabs */}
                   <div className="flex items-center gap-1.5 flex-wrap">
                     {[
@@ -566,10 +544,10 @@ export const BulletJournal: React.FC<BulletJournalProps> = ({
                           soundEngine.playPop();
                           setActiveFilter(tab.id as any);
                         }}
-                        className={`px-3 py-1 rounded-full text-xs font-bold whitespace-nowrap transition-all ${
+                        className={`px-3 py-1 rounded-full text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${
                           activeFilter === tab.id
-                            ? 'bg-[#80D141] text-[#0F2600] shadow-xs'
-                            : 'bg-[#EDF6E8] dark:bg-[#1C281A] text-[#485B44] dark:text-[#9EB598] hover:bg-[#E8F8D8]'
+                            ? 'bg-accent text-accent-fg shadow-xs'
+                            : 'bg-surface-muted dark:bg-surface-sunk text-ink-muted dark:text-ink-muted hover:bg-accent-tint dark:hover:bg-surface-hover hover:text-ink dark:hover:text-ink'
                         }`}
                       >
                         {tab.label}
@@ -584,10 +562,10 @@ export const BulletJournal: React.FC<BulletJournalProps> = ({
                         soundEngine.playPop();
                         setFilterEnergy(null);
                       }}
-                      className={`px-3 py-1 rounded-full text-xs font-bold transition-all ${
+                      className={`px-3 py-1 rounded-full text-xs font-bold transition-all cursor-pointer ${
                         filterEnergy === null
-                          ? 'bg-[#80D141] text-[#0F2600]'
-                          : 'bg-[#EDF6E8] dark:bg-[#1C281A] text-[#485B44] dark:text-[#9EB598] hover:bg-[#E8F8D8]'
+                          ? 'bg-accent text-accent-fg'
+                          : 'bg-surface-muted dark:bg-surface-sunk text-ink-muted dark:text-ink-muted hover:bg-accent-tint dark:hover:bg-surface-hover hover:text-ink dark:hover:text-ink'
                       }`}
                     >
                       {t('journal.filterEnergy')}
@@ -599,10 +577,10 @@ export const BulletJournal: React.FC<BulletJournalProps> = ({
                           soundEngine.playPop();
                           setFilterEnergy(filterEnergy === lvl.id ? null : lvl.id);
                         }}
-                        className={`px-2.5 py-1 rounded-full text-xs font-bold flex items-center gap-1 transition-all ${
+                        className={`px-2.5 py-1 rounded-full text-xs font-bold flex items-center gap-1 transition-all cursor-pointer ${
                           filterEnergy === lvl.id
-                            ? 'bg-[#80D141] text-[#0F2600]'
-                            : 'bg-[#EDF6E8] dark:bg-[#1C281A] text-[#485B44] dark:text-[#9EB598] hover:bg-[#E8F8D8]'
+                            ? 'bg-accent text-accent-fg'
+                            : 'bg-surface-muted dark:bg-surface-sunk text-ink-muted dark:text-ink-muted hover:bg-accent-tint dark:hover:bg-surface-hover hover:text-ink dark:hover:text-ink'
                         }`}
                       >
                         <span>{lvl.icon}</span>
@@ -612,88 +590,68 @@ export const BulletJournal: React.FC<BulletJournalProps> = ({
                   </div>
                 </div>
 
-                {/* Row 2.5: Work / Study Space & Item Filter */}
+                {/* Row 2.5: Space Filter */}
                 {spaceItems.length > 0 && (
-                  <div className="pt-2.5 border-t border-[#DCEAD4]/70 dark:border-[#263722]/70 space-y-2">
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      {[
-                        { id: 'all', label: t('journal.filterSpaceAll', 'All Spaces') },
-                        { id: 'work', label: t('journal.filterSpaceWork', 'Work'), icon: Briefcase },
-                        { id: 'study', label: t('journal.filterSpaceStudy', 'Study'), icon: GraduationCap },
-                      ].map((tab) => {
-                        const SpaceTabIcon = tab.icon;
-                        const isActive = filterSpace === tab.id;
+                  <div className="pt-2.5 border-t border-line/70 dark:border-line/70">
+                    <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          soundEngine.playPop();
+                          setFilterSpaceItemId(null);
+                        }}
+                        aria-pressed={filterSpaceItemId === null}
+                        className={`px-3 py-1 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors duration-150 ease-out cursor-pointer ${
+                          filterSpaceItemId === null
+                            ? 'bg-accent text-accent-fg shadow-xs'
+                            : 'bg-surface-muted dark:bg-surface-sunk text-ink-muted dark:text-ink-muted hover:bg-accent-tint dark:hover:bg-surface-hover hover:text-ink dark:hover:text-ink'
+                        }`}
+                      >
+                        <Layers className="w-3.5 h-3.5" />
+                        <span>{t('journal.filterSpaceAll', 'All Spaces')}</span>
+                      </button>
+
+                      {spaceItems.map((item) => {
+                        const isSelected = filterSpaceItemId === item.id;
+                        const ItemIcon = getSpaceIconComponent(item.icon);
                         return (
                           <button
-                            key={tab.id}
+                            key={item.id}
                             type="button"
                             onClick={() => {
                               soundEngine.playPop();
-                              const nextSpace = tab.id as 'all' | WorkStudySpace;
-                              setFilterSpace(nextSpace);
-                              if (filterSpaceItemId) {
-                                const cur = spaceItemMap.get(filterSpaceItemId);
-                                if (!cur || (nextSpace !== 'all' && cur.space !== nextSpace)) {
-                                  setFilterSpaceItemId(null);
-                                }
-                              }
+                              setFilterSpaceItemId(isSelected ? null : item.id);
                             }}
-                            className={`px-3 py-1 rounded-full text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap transition-all cursor-pointer ${
-                              isActive
-                                ? 'bg-[#80D141] text-[#0F2600] shadow-xs'
-                                : 'bg-[#EDF6E8] dark:bg-[#1C281A] text-[#485B44] dark:text-[#9EB598] hover:bg-[#E8F8D8]'
+                            aria-pressed={isSelected}
+                            className={`px-2.5 py-1 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors duration-150 ease-out cursor-pointer ${
+                              isSelected
+                                ? 'bg-accent text-accent-fg shadow-2xs'
+                                : 'bg-canvas dark:bg-surface-sunk text-ink dark:text-ink border border-line dark:border-line hover:bg-surface-muted'
                             }`}
                           >
-                            {SpaceTabIcon && <SpaceTabIcon className="w-3.5 h-3.5" />}
-                            <span>{tab.label}</span>
+                            <span
+                              className="w-2 h-2 rounded-full shrink-0"
+                              style={{
+                                backgroundColor: isSelected
+                                  ? 'var(--app-accent-fg, #0F2600)'
+                                  : item.color || DEFAULT_SPACE_COLOR,
+                              }}
+                              aria-hidden="true"
+                            />
+                            <ItemIcon className="w-3 h-3 opacity-80 shrink-0" />
+                            <span>{item.title}</span>
                           </button>
                         );
                       })}
                     </div>
-
-                    {filterableSpaceItems.length > 0 && (
-                      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-                        {filterableSpaceItems.map((item) => {
-                          const isSelected = filterSpaceItemId === item.id;
-                          const ItemIcon = item.space === 'work' ? Briefcase : GraduationCap;
-                          return (
-                            <button
-                              key={item.id}
-                              type="button"
-                              onClick={() => {
-                                soundEngine.playPop();
-                                setFilterSpaceItemId(isSelected ? null : item.id);
-                              }}
-                              className={`px-2.5 py-1 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-all cursor-pointer ${
-                                isSelected
-                                  ? 'bg-[#80D141] text-[#0F2600] shadow-2xs'
-                                  : 'bg-[#F6FBF3] dark:bg-[#1C281A] text-[#151E14] dark:text-[#E8F2E4] border border-[#DCEAD4] dark:border-[#263722] hover:bg-[#EDF6E8]'
-                              }`}
-                            >
-                              <span
-                                className="w-2 h-2 rounded-full shrink-0"
-                                style={{
-                                  backgroundColor: isSelected
-                                    ? '#0F2600'
-                                    : item.color || (item.space === 'work' ? '#80D141' : '#3B82F6'),
-                                }}
-                                aria-hidden="true"
-                              />
-                              <ItemIcon className="w-3 h-3 opacity-80 shrink-0" />
-                              <span>{item.title}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    )}
                   </div>
                 )}
 
                 {/* Row 3: Card Field Visibility Controls */}
-                <div className="pt-2.5 border-t border-[#DCEAD4]/70 dark:border-[#263722]/70 flex flex-wrap items-center justify-between gap-2.5">
+                <div className="pt-2.5 border-t border-line/70 dark:border-line/70 flex flex-wrap items-center justify-between gap-2.5">
                   <div className="flex items-center gap-1.5 flex-wrap">
-                    <span className="text-[11px] font-bold text-[#485B44] dark:text-[#9EB598] me-1 inline-flex items-center gap-1">
-                      <Eye className="w-3.5 h-3.5 text-[#3B7E10] dark:text-[#80D141]" />
+                    <span className="text-[11px] font-bold text-ink-muted dark:text-ink-muted me-1 inline-flex items-center gap-1">
+                      <Eye className="w-3.5 h-3.5 text-accent-text dark:text-accent" />
                       <span>{t('cardFields.title')}:</span>
                     </span>
 
@@ -701,7 +659,6 @@ export const BulletJournal: React.FC<BulletJournalProps> = ({
                       [
                         { key: 'energy', label: t('cardFields.energy') },
                         { key: 'time', label: t('cardFields.time') },
-                        { key: 'category', label: t('cardFields.category') },
                         { key: 'linkedItem', label: t('cardFields.linkedItem') },
                         { key: 'priority', label: t('cardFields.priority') },
                         { key: 'steps', label: t('cardFields.steps') },
@@ -716,8 +673,8 @@ export const BulletJournal: React.FC<BulletJournalProps> = ({
                           aria-pressed={isShown}
                           className={`px-2.5 py-1 rounded-full text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-all cursor-pointer ${
                             isShown
-                              ? 'bg-[#80D141] text-[#0F2600] shadow-2xs'
-                              : 'bg-[#EDF6E8] dark:bg-[#1C281A] text-[#485B44] dark:text-[#9EB598] border border-[#DCEAD4] dark:border-[#263722] opacity-80 hover:opacity-100'
+                              ? 'bg-accent text-accent-fg shadow-2xs'
+                              : 'bg-surface-muted dark:bg-surface-sunk text-ink-muted dark:text-ink-muted border border-line dark:border-line opacity-80 hover:opacity-100'
                           }`}
                         >
                           {isShown ? (
@@ -739,7 +696,6 @@ export const BulletJournal: React.FC<BulletJournalProps> = ({
                         updateCardFields({
                           energy: true,
                           time: true,
-                          category: true,
                           linkedItem: true,
                           priority: true,
                           steps: true,
@@ -748,8 +704,8 @@ export const BulletJournal: React.FC<BulletJournalProps> = ({
                       disabled={allJournalFieldsVisible}
                       className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                         allJournalFieldsVisible
-                          ? 'text-[#3B7E10] dark:text-[#80D141] bg-[#E8F8D8] dark:bg-[#1E3800]'
-                          : 'text-[#485B44] dark:text-[#9EB598] hover:bg-[#EDF6E8] dark:hover:bg-[#1C281A]'
+                          ? 'text-accent-text dark:text-accent bg-accent-tint dark:bg-accent-tint'
+                          : 'text-ink-muted dark:text-ink-muted hover:bg-surface-muted dark:hover:bg-surface-sunk'
                       }`}
                     >
                       {t('cardFields.showAll')}
@@ -761,7 +717,6 @@ export const BulletJournal: React.FC<BulletJournalProps> = ({
                         updateCardFields({
                           energy: false,
                           time: false,
-                          category: false,
                           linkedItem: false,
                           priority: false,
                           steps: false,
@@ -770,8 +725,8 @@ export const BulletJournal: React.FC<BulletJournalProps> = ({
                       disabled={allJournalFieldsHidden}
                       className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                         allJournalFieldsHidden
-                          ? 'text-[#3B7E10] dark:text-[#80D141] bg-[#E8F8D8] dark:bg-[#1E3800]'
-                          : 'text-[#485B44] dark:text-[#9EB598] hover:bg-[#EDF6E8] dark:hover:bg-[#1C281A]'
+                          ? 'text-accent-text dark:text-accent bg-accent-tint dark:bg-accent-tint'
+                          : 'text-ink-muted dark:text-ink-muted hover:bg-surface-muted dark:hover:bg-surface-sunk'
                       }`}
                     >
                       {t('cardFields.minimal')}
@@ -788,12 +743,13 @@ export const BulletJournal: React.FC<BulletJournalProps> = ({
       <AnimatePresence>
         {migrationNotice && (
           <motion.div
-            initial={{ opacity: 0, y: -6 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -6 }}
-            className="px-4 py-3 rounded-2xl bg-[#E8F8D8] dark:bg-[#1E3800] border border-[#80D141]/50 flex items-center justify-between gap-3"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={FAST_FADE}
+            className="px-4 py-3 rounded-2xl bg-accent-tint dark:bg-accent-tint border border-accent/50 flex items-center justify-between gap-3"
           >
-            <div className="flex items-center gap-2 text-xs font-bold text-[#1C3700] dark:text-[#A2EB68]">
+            <div className="flex items-center gap-2 text-xs font-bold text-accent-text-strong dark:text-accent-soft-bright">
               <Check className="w-4 h-4 shrink-0 stroke-[2.5]" />
               <span>{migrationNotice}</span>
             </div>
@@ -801,7 +757,7 @@ export const BulletJournal: React.FC<BulletJournalProps> = ({
               type="button"
               onClick={() => setMigrationNotice(null)}
               aria-label={t('common.close')}
-              className="p-1 rounded-full text-[#3B7E10] dark:text-[#80D141] hover:bg-[#DCEAD4] dark:hover:bg-[#263722] transition-colors cursor-pointer"
+              className="p-1 rounded-full text-accent-text dark:text-accent hover:bg-line dark:hover:bg-line transition-colors cursor-pointer"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -813,9 +769,10 @@ export const BulletJournal: React.FC<BulletJournalProps> = ({
       <AnimatePresence>
         {overdueTasks.length > 0 && (
           <motion.div
-            initial={{ opacity: 0, y: -8 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -8 }}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={FAST_FADE}
             className="p-4 sm:p-5 rounded-[24px] bg-amber-50/80 dark:bg-amber-950/25 border border-amber-200 dark:border-amber-800/50 flex flex-col sm:flex-row sm:items-center justify-between gap-3.5"
           >
             <div className="flex items-start gap-3 min-w-0">
@@ -823,19 +780,19 @@ export const BulletJournal: React.FC<BulletJournalProps> = ({
                 <ArrowRight className="w-4 h-4 rtl:rotate-180" />
               </div>
               <div className="min-w-0">
-                <h3 className="font-display text-sm font-extrabold text-[#151E14] dark:text-[#E8F2E4] tabular-nums">
+                <h3 className="font-display text-sm font-extrabold text-ink dark:text-ink tabular-nums">
                   {overdueTasks.length === 1
                     ? t('journal.overdueBannerSingle')
                     : t('journal.overdueBannerPlural').replace(
                         '{count}',
-                        language === 'fa'
-                          ? toPersianDigits(overdueTasks.length)
-                          : String(overdueTasks.length)
+                        localizeDigits(overdueTasks.length)
                       )}
                 </h3>
-                <p className="text-xs text-[#485B44] dark:text-[#9EB598] font-medium mt-0.5">
-                  {t('journal.overdueBannerSub')}
-                </p>
+                {!hideExtraInfo && (
+                  <p className="text-xs text-ink-muted dark:text-ink-muted font-medium mt-0.5">
+                    {t('journal.overdueBannerSub')}
+                  </p>
+                )}
               </div>
             </div>
 
@@ -849,7 +806,7 @@ export const BulletJournal: React.FC<BulletJournalProps> = ({
                     todayStr
                   )
                 }
-                className="min-h-[40px] px-4 py-2 rounded-full bg-[#80D141] hover:bg-[#72BF36] text-[#0F2600] text-xs font-extrabold shadow-xs flex items-center gap-1.5 transition-all whitespace-nowrap cursor-pointer active:scale-95"
+                className="min-h-[40px] px-4 py-2 rounded-full bg-accent hover:bg-accent-hover text-accent-fg text-xs font-extrabold shadow-xs flex items-center gap-1.5 transition-colors duration-150 ease-out whitespace-nowrap cursor-pointer"
               >
                 <ArrowRight className="w-3.5 h-3.5 rtl:rotate-180" />
                 <span>{t('journal.migrateAllToday')}</span>
@@ -862,7 +819,7 @@ export const BulletJournal: React.FC<BulletJournalProps> = ({
                   soundEngine.playPop();
                   setIsMigrateModalOpen(true);
                 }}
-                className="min-h-[40px] px-4 py-2 rounded-full bg-white dark:bg-[#202E1E] hover:bg-[#EDF6E8] dark:hover:bg-[#2A3B27] text-[#151E14] dark:text-[#E8F2E4] border border-amber-300 dark:border-amber-700/60 text-xs font-bold transition-colors whitespace-nowrap cursor-pointer"
+                className="min-h-[40px] px-4 py-2 rounded-full bg-white dark:bg-surface-muted hover:bg-surface-muted dark:hover:bg-surface-hover text-ink dark:text-ink border border-amber-300 dark:border-amber-700/60 text-xs font-bold transition-colors whitespace-nowrap cursor-pointer"
               >
                 {t('journal.reviewMigrate')}
               </button>
@@ -874,8 +831,9 @@ export const BulletJournal: React.FC<BulletJournalProps> = ({
       {/* Embedded Month Calendar View if selected */}
       {journalView === 'calendar' && (
         <motion.div
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          transition={FADE_TRANSITION}
           className="space-y-4"
         >
           <JournalCalendar
@@ -885,15 +843,15 @@ export const BulletJournal: React.FC<BulletJournalProps> = ({
           />
 
           {/* Current Date Banner below Calendar */}
-          <div className="p-3.5 sm:p-4 rounded-2xl bg-[#EDF6E8] dark:bg-[#1C281A] border border-[#DCEAD4] dark:border-[#263722] flex items-center justify-between">
+          <div className="p-3.5 sm:p-4 rounded-2xl bg-surface-muted dark:bg-surface-sunk border border-line dark:border-line flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <CalendarIcon className="w-4 h-4 text-[#80D141]" />
-              <span className="font-display text-sm font-bold text-[#151E14] dark:text-[#E8F2E4]">
+              <CalendarIcon className="w-4 h-4 text-accent" />
+              <span className="font-display text-sm font-bold text-ink dark:text-ink">
                 {t('journal.entriesFor')} {formatDateDisplay(selectedDate, { showDayOfWeek: true, includeYear: true, lang: language })}
               </span>
             </div>
-            <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-white dark:bg-[#253522] text-[#3B4E37] dark:text-[#B6CCB0] border border-[#DCEAD4] dark:border-[#2E422A]">
-              {language === 'fa' ? toPersianDigits(filteredEntries.length) : filteredEntries.length} {filteredEntries.length === 1 ? t('journal.item') : t('journal.items')}
+            <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-white dark:bg-surface-hover text-ink dark:text-ink border border-line-strong dark:border-line-strong">
+              {localizeDigits(filteredEntries.length)} {filteredEntries.length === 1 ? t('journal.item') : t('journal.items')}
             </span>
           </div>
         </motion.div>
@@ -906,14 +864,16 @@ export const BulletJournal: React.FC<BulletJournalProps> = ({
         /* Timeline / All Dates Grouped View */
         <div className="space-y-6">
           {sortedDates.length === 0 ? (
-            <div className="p-8 rounded-[28px] bg-white dark:bg-[#182316] border border-[#DCEAD4] dark:border-[#263722] text-center space-y-2">
+            <div className="p-8 rounded-[28px] bg-white dark:bg-surface border border-line dark:border-line text-center space-y-2">
               <span className="text-3xl">🌱</span>
-              <h4 className="font-display font-bold text-sm text-[#151E14] dark:text-[#E8F2E4]">
+              <h4 className="font-display font-bold text-sm text-ink dark:text-ink">
                 {t('journal.noEntriesTimelineTitle')}
               </h4>
-              <p className="text-xs text-[#485B44] dark:text-[#9EB598] max-w-sm mx-auto font-medium">
-                {t('journal.noEntriesTimelineSub')}
-              </p>
+              {!hideExtraInfo && (
+                <p className="text-xs text-ink-muted dark:text-ink-muted max-w-sm mx-auto font-medium">
+                  {t('journal.noEntriesTimelineSub')}
+                </p>
+              )}
             </div>
           ) : (
             sortedDates.map((dateStr) => {
@@ -924,11 +884,11 @@ export const BulletJournal: React.FC<BulletJournalProps> = ({
                   {/* Date Section Header */}
                   <div className="flex items-center justify-between px-2">
                     <div className="flex items-center gap-2">
-                      <CalendarIcon className="w-4 h-4 text-[#80D141]" />
-                      <h3 className="font-display text-sm font-bold text-[#151E14] dark:text-[#E8F2E4]">
+                      <CalendarIcon className="w-4 h-4 text-accent" />
+                      <h3 className="font-display text-sm font-bold text-ink dark:text-ink">
                         {formatDateDisplay(dateStr, { showDayOfWeek: true, includeYear: true, lang: language })}
                       </h3>
-                      <span className="text-xs px-2 py-0.5 rounded-full bg-[#EDF6E8] dark:bg-[#202E1E] text-[#3B7E10] dark:text-[#80D141] font-bold">
+                      <span className="text-xs px-2 py-0.5 rounded-full bg-surface-muted dark:bg-surface-muted text-accent-text dark:text-accent font-bold">
                         {getRelativeDayLabel(dateStr, language)}
                       </span>
                     </div>
@@ -947,20 +907,22 @@ export const BulletJournal: React.FC<BulletJournalProps> = ({
         /* Day / Selected Date View */
         <div className="space-y-2.5">
           {filteredEntries.length === 0 ? (
-            <div className="p-8 rounded-[28px] bg-white dark:bg-[#182316] border border-[#DCEAD4] dark:border-[#263722] text-center space-y-3">
+            <div className="p-8 rounded-[28px] bg-white dark:bg-surface border border-line dark:border-line text-center space-y-3">
               <span className="text-3xl">🌱</span>
-              <h4 className="font-display font-bold text-sm text-[#151E14] dark:text-[#E8F2E4]">
+              <h4 className="font-display font-bold text-sm text-ink dark:text-ink">
                 {t('journal.noEntriesDayTitle')} {formatDateDisplay(selectedDate, { showDayOfWeek: true, includeYear: false, lang: language })}
               </h4>
-              <p className="text-xs text-[#485B44] dark:text-[#9EB598] max-w-sm mx-auto font-medium">
-                {t('journal.noEntriesDaySub')}
-              </p>
+              {!hideExtraInfo && (
+                <p className="text-xs text-ink-muted dark:text-ink-muted max-w-sm mx-auto font-medium">
+                  {t('journal.noEntriesDaySub')}
+                </p>
+              )}
               <button
                 onClick={() => {
                   soundEngine.playPop();
                   setIsAddChooserOpen(true);
                 }}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#80D141] hover:bg-[#72BF36] text-[#0F2600] font-bold text-xs shadow-xs"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-accent hover:bg-accent-hover text-accent-fg font-bold text-xs shadow-xs"
               >
                 <Plus className="w-4 h-4 stroke-[2.5]" />
                 <span>{t('journal.logEntryForDate')}</span>
@@ -995,7 +957,6 @@ export const BulletJournal: React.FC<BulletJournalProps> = ({
         onClose={() => setIsVoiceAddOpen(false)}
         prefs={effectivePrefs}
         defaultDate={selectedDate}
-        categories={categories}
         spaceItems={spaceItems}
         onSaveJournalEntry={handleAddEntry}
         onOpenManualJournal={(draft) => {
@@ -1016,8 +977,6 @@ export const BulletJournal: React.FC<BulletJournalProps> = ({
         onAddEntry={handleAddEntry}
         defaultDate={selectedDate}
         currentEnergy={currentEnergy}
-        categories={categories}
-        onOpenSettings={onOpenSettings}
         initialDraft={manualDraft}
         spaceItems={spaceItems}
       />
@@ -1030,8 +989,6 @@ export const BulletJournal: React.FC<BulletJournalProps> = ({
         onSave={(updatedEntry) => {
           onUpdateEntries(entries.map((e) => (e.id === updatedEntry.id ? updatedEntry : e)));
         }}
-        categories={categories}
-        onOpenSettings={onOpenSettings}
         spaceItems={spaceItems}
       />
 
@@ -1045,7 +1002,6 @@ export const BulletJournal: React.FC<BulletJournalProps> = ({
           setUnstickEntry(updated);
         }}
         onSendToFocusTimer={onSendToFocusTimer}
-        currentEnergy={currentEnergy}
         hasApiKey={hasApiKey}
         onOpenSettings={onOpenSettings}
       />
@@ -1074,20 +1030,18 @@ export const BulletJournal: React.FC<BulletJournalProps> = ({
     const completedMicroStepsCount = microSteps.filter((s) => s.completed).length;
     const energyMeta = ENERGY_LEVELS.find((l) => l.id === entry.energyCost) || ENERGY_LEVELS[0];
     const linkedSpaceItem = entry.linkedItemId ? spaceItemMap.get(entry.linkedItemId) : undefined;
-    const LinkedSpaceIcon = linkedSpaceItem?.space === 'work' ? Briefcase : GraduationCap;
+    const LinkedSpaceIcon = linkedSpaceItem ? getSpaceIconComponent(linkedSpaceItem.icon) : null;
     const linkedFieldEnabled = effectiveCardFields.linkedItem ?? true;
 
     const showPriorityInSummary = effectiveCardFields.priority && Boolean(entry.isPriority);
     const showStepsInSummary = effectiveCardFields.steps && microSteps.length > 0;
     const showEnergyInSummary = effectiveCardFields.energy;
     const showDateInSummary = Boolean(entry.date && journalView === 'timeline' && !allJournalFieldsHidden);
-    const showCategoryInSummary = effectiveCardFields.category && Boolean(entry.category);
     const showLinkedItemInSummary = linkedFieldEnabled && Boolean(linkedSpaceItem);
     const showTimeInSummary = effectiveCardFields.time && Boolean(entry.time || entry.durationMinutes);
     const hasSummaryMetaRow =
       showEnergyInSummary ||
       showDateInSummary ||
-      showCategoryInSummary ||
       showLinkedItemInSummary ||
       showTimeInSummary ||
       isOverdue ||
@@ -1096,26 +1050,25 @@ export const BulletJournal: React.FC<BulletJournalProps> = ({
 
     const hiddenPriority = !effectiveCardFields.priority && Boolean(entry.isPriority);
     const hiddenEnergy = !effectiveCardFields.energy;
-    const hiddenCategory = !effectiveCardFields.category && Boolean(entry.category);
     const hiddenLinkedItem = !linkedFieldEnabled && Boolean(linkedSpaceItem);
     const hiddenTime = !effectiveCardFields.time && Boolean(entry.time || entry.durationMinutes);
     const hiddenSteps = !effectiveCardFields.steps && microSteps.length > 0;
     const hasHiddenExpandedMeta =
-      hiddenPriority || hiddenEnergy || hiddenCategory || hiddenLinkedItem || hiddenTime || hiddenSteps;
+      hiddenPriority || hiddenEnergy || hiddenLinkedItem || hiddenTime || hiddenSteps;
 
     return (
       <motion.div
         key={entry.id}
-        layout
-        initial={{ opacity: 0, y: 8 }}
-        animate={{ opacity: 1, y: 0 }}
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        transition={FAST_FADE}
         onClick={() => toggleExpandEntry(entry.id)}
-        className={`group p-4 sm:p-5 rounded-[24px] border transition-all cursor-pointer select-none ${
+        className={`group p-4 sm:p-5 rounded-[24px] border transition-colors duration-150 ease-out cursor-pointer select-none ${
           isCompleted
-            ? 'bg-[#E1F6D0] dark:bg-[#1B3618] border-[#72C833] dark:border-[#529E25] shadow-xs'
+            ? 'bg-accent-card-done dark:bg-accent-card-done border-accent-border-soft dark:border-accent-border-soft shadow-xs'
             : isMigrated
             ? 'bg-[#FFF8E1] dark:bg-[#2D291E] border-[#FFE082] dark:border-[#4C442E]'
-            : 'bg-white dark:bg-[#182316] border-[#DCEAD4] dark:border-[#263722] hover:border-[#80D141]/60 dark:hover:border-[#80D141]/40 shadow-xs'
+            : 'bg-white dark:bg-surface border-line dark:border-line hover:border-accent/60 dark:hover:border-accent/40 shadow-xs'
         }`}
       >
         <div className={`flex justify-between gap-2.5 sm:gap-3 ${hasSecondLine ? 'items-start' : 'items-center'}`}>
@@ -1131,10 +1084,10 @@ export const BulletJournal: React.FC<BulletJournalProps> = ({
               }}
               className={`w-8 h-8 ${hasSecondLine ? 'mt-0.5' : ''} shrink-0 rounded-xl flex items-center justify-center font-mono font-bold text-sm transition-all ${
                 isCompleted
-                  ? 'bg-[#80D141] text-[#0F2600] shadow-md font-bold'
+                  ? 'bg-accent text-accent-fg shadow-md font-bold'
                   : isMigrated
                   ? 'bg-amber-100 dark:bg-amber-900/60 text-amber-800 dark:text-amber-200'
-                  : 'bg-[#EDF6E8] dark:bg-[#202E1E] text-[#3B7E10] dark:text-[#80D141] hover:bg-[#DDF4CD]'
+                  : 'bg-surface-muted dark:bg-surface-muted text-accent-text dark:text-accent hover:bg-accent-tint-hover'
               }`}
               title={
                 isCompleted
@@ -1156,22 +1109,22 @@ export const BulletJournal: React.FC<BulletJournalProps> = ({
                   </span>
                 )}
 
-                <span className="text-sm font-bold leading-relaxed break-words text-[#151E14] dark:text-[#E8F2E4] transition-all">
-                  {getLocalizedTaskTitle(entry.content, language === 'fa')}
+                <span className="text-sm font-bold leading-relaxed break-words text-ink dark:text-ink transition-all">
+                  {getLocalizedTaskTitle(entry.content, language)}
                 </span>
               </div>
 
               {/* Micro-steps status banner if shown in summary */}
               {showStepsInSummary && (
                 <div className="mt-2 flex items-center gap-2 text-xs">
-                  <span className="text-[11px] font-bold text-[#3B7E10] dark:text-[#80D141]">
+                  <span className="text-[11px] font-bold text-accent-text dark:text-accent">
                     {t('journal.microStepsDone')
-                      .replace('{done}', language === 'fa' ? toPersianDigits(completedMicroStepsCount) : String(completedMicroStepsCount))
-                      .replace('{total}', language === 'fa' ? toPersianDigits(microSteps.length) : String(microSteps.length))}
+                      .replace('{done}', localizeDigits(completedMicroStepsCount))
+                      .replace('{total}', localizeDigits(microSteps.length))}
                   </span>
-                  <div className="w-20 h-1.5 rounded-full bg-[#EDF6E8] dark:bg-[#263722] overflow-hidden">
+                  <div className="w-20 h-1.5 rounded-full bg-surface-muted dark:bg-line overflow-hidden">
                     <div
-                      className="h-full bg-[#80D141] rounded-full"
+                      className="h-full bg-accent rounded-full"
                       style={{ width: `${(completedMicroStepsCount / microSteps.length) * 100}%` }}
                     />
                   </div>
@@ -1180,7 +1133,7 @@ export const BulletJournal: React.FC<BulletJournalProps> = ({
                       e.stopPropagation();
                       setUnstickEntry(entry);
                     }}
-                    className="text-[11px] text-[#3B7E10] dark:text-[#80D141] font-bold hover:underline"
+                    className="text-[11px] text-accent-text dark:text-accent font-bold hover:underline"
                   >
                     {t('journal.viewSteps')}
                   </button>
@@ -1189,35 +1142,27 @@ export const BulletJournal: React.FC<BulletJournalProps> = ({
 
               {/* Tags & Energy Meta & Date Badge */}
               {hasSummaryMetaRow && (
-                <div className="flex items-center gap-2 mt-2 text-[11px] text-[#485B44] dark:text-[#9EB598] flex-wrap font-medium">
+                <div className="flex items-center gap-2 mt-2 text-[11px] text-ink-muted dark:text-ink-muted flex-wrap font-medium">
                   {showEnergyInSummary && (
-                    <span className="px-2 py-0.5 rounded-full bg-[#E8F8D8] dark:bg-[#1E3800] text-[#1C3700] dark:text-[#80D141] font-bold flex items-center gap-1">
+                    <span className="px-2 py-0.5 rounded-full bg-accent-tint dark:bg-accent-tint text-accent-text-strong dark:text-accent font-bold flex items-center gap-1">
                       <span>{energyMeta.icon}</span>
                       <span className="capitalize">{getEnergyLabel(energyMeta.id, language)}</span>
                     </span>
                   )}
 
                   {showDateInSummary && (
-                    <span className="px-2 py-0.5 rounded-full bg-[#EDF6E8] dark:bg-[#202E1E] text-[#3B7E10] dark:text-[#80D141] font-semibold border border-[#DCEAD4] dark:border-[#263722] flex items-center gap-1">
+                    <span className="px-2 py-0.5 rounded-full bg-surface-muted dark:bg-surface-muted text-accent-text dark:text-accent font-semibold border border-line dark:border-line flex items-center gap-1">
                       <CalendarIcon className="w-3 h-3" />
                       <span>{getRelativeDayLabel(entry.date, language)}</span>
                     </span>
                   )}
 
-                  {showCategoryInSummary && (
-                    <span className="px-2 py-0.5 rounded-full bg-[#EDF6E8] dark:bg-[#202E1E] text-[#485B44] dark:text-[#80D141] font-semibold border border-[#DCEAD4] dark:border-[#263722]">
-                      {getCategoryLabel(entry.category!, language)}
-                    </span>
-                  )}
-
-                  {showLinkedItemInSummary && linkedSpaceItem && (
-                    <span className="inline-flex items-center gap-1.5 font-semibold text-[#151E14] dark:text-[#E8F2E4]">
+                  {showLinkedItemInSummary && linkedSpaceItem && LinkedSpaceIcon && (
+                    <span className="inline-flex items-center gap-1.5 font-semibold text-ink dark:text-ink">
                       <span
                         className="w-2 h-2 rounded-full shrink-0"
                         style={{
-                          backgroundColor:
-                            linkedSpaceItem.color ||
-                            (linkedSpaceItem.space === 'work' ? '#80D141' : '#3B82F6'),
+                          backgroundColor: linkedSpaceItem.color || DEFAULT_SPACE_COLOR,
                         }}
                         aria-hidden="true"
                       />
@@ -1230,12 +1175,12 @@ export const BulletJournal: React.FC<BulletJournalProps> = ({
                   {showTimeInSummary && (
                     <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold inline-flex items-center gap-1 shrink-0 ${
                       isCompleted
-                        ? 'bg-[#CCEBB6] dark:bg-[#254A20] text-[#14300B] dark:text-[#CFF3B8]'
-                        : 'bg-[#EDF6E8] dark:bg-[#202E1E] text-[#3B7E10] dark:text-[#9DD97A] border border-[#DCEAD4] dark:border-[#263722]'
+                        ? 'bg-accent-tint-done dark:bg-accent-tint-done text-accent-tint-fg dark:text-accent-tint-done-fg'
+                        : 'bg-surface-muted dark:bg-surface-muted text-accent-text dark:text-accent-soft-bright border border-line dark:border-line'
                     }`}>
                       <Clock className="w-3 h-3" />
                       <span>
-                        {entry.time ? (language === 'fa' ? toPersianDigits(entry.time) : entry.time) : ''}
+                        {entry.time ? localizeDigits(entry.time) : ''}
                         {entry.time && entry.durationMinutes ? ' • ' : ''}
                         {entry.durationMinutes ? formatMinutes(entry.durationMinutes, language) : ''}
                       </span>
@@ -1269,15 +1214,15 @@ export const BulletJournal: React.FC<BulletJournalProps> = ({
               }}
               className={`p-1.5 rounded-full transition-all ${
                 expandedEntryIds.has(entry.id)
-                  ? 'bg-[#EDF6E8] dark:bg-[#202E1E] text-[#151E14] dark:text-[#E8F2E4]'
-                  : 'text-[#485B44] dark:text-[#9EB598] hover:bg-[#EDF6E8] dark:hover:bg-[#202E1E] hover:text-[#151E14] dark:hover:text-[#E8F2E4]'
+                  ? 'bg-surface-muted dark:bg-surface-muted text-ink dark:text-ink'
+                  : 'text-ink-muted dark:text-ink-muted hover:bg-surface-muted dark:hover:bg-surface-muted hover:text-ink dark:hover:text-ink'
               }`}
               title={expandedEntryIds.has(entry.id) ? t('journal.hideButtons') : t('journal.showButtons')}
               aria-label={expandedEntryIds.has(entry.id) ? t('journal.hideButtons') : t('journal.showButtons')}
             >
               <ChevronDown
                 className={`w-4 h-4 transition-transform duration-200 ${
-                  expandedEntryIds.has(entry.id) ? 'rotate-180 text-[#3B7E10] dark:text-[#80D141]' : ''
+                  expandedEntryIds.has(entry.id) ? 'rotate-180 text-accent-text dark:text-accent' : ''
                 }`}
               />
             </button>
@@ -1292,50 +1237,40 @@ export const BulletJournal: React.FC<BulletJournalProps> = ({
               initial={{ opacity: 0, height: 0 }}
               animate={{ opacity: 1, height: 'auto' }}
               exit={{ opacity: 0, height: 0 }}
-              transition={{ duration: 0.2 }}
+              transition={COLLAPSE_TRANSITION}
               onClick={(e) => e.stopPropagation()}
               className="overflow-hidden cursor-default"
             >
-              <div className="mt-3 pt-3 border-t border-[#DCEAD4] dark:border-[#263722] space-y-2.5">
+              <div className="mt-3 pt-3 border-t border-line dark:border-line space-y-2.5">
                 {/* Hidden Fields Revealed on Expand */}
                 {hasHiddenExpandedMeta && (
                   <div className="space-y-1.5">
-                    {(hiddenPriority || hiddenEnergy || hiddenCategory || hiddenLinkedItem || hiddenTime) && (
-                      <div className="flex items-center gap-2 flex-wrap text-xs font-medium text-[#485B44] dark:text-[#9EB598]">
+                    {(hiddenPriority || hiddenEnergy || hiddenLinkedItem || hiddenTime) && (
+                      <div className="flex items-center gap-2 flex-wrap text-xs font-medium text-ink-muted dark:text-ink-muted">
                         {hiddenPriority && (
                           <span className="inline-flex items-center gap-1 font-bold text-[#B3261E] dark:text-[#F2B8B5]">
                             <Star className="w-3 h-3 fill-current" />
                             <span>{t('journal.priority')}</span>
                           </span>
                         )}
-                        {hiddenPriority && (hiddenEnergy || hiddenCategory || hiddenLinkedItem || hiddenTime) && (
+                        {hiddenPriority && (hiddenEnergy || hiddenLinkedItem || hiddenTime) && (
                           <span aria-hidden="true" className="opacity-50">·</span>
                         )}
                         {hiddenEnergy && (
-                          <span className="inline-flex items-center gap-1 font-semibold text-[#1C3700] dark:text-[#A2EB68]">
+                          <span className="inline-flex items-center gap-1 font-semibold text-accent-text-strong dark:text-accent-soft-bright">
                             <span>{energyMeta.icon}</span>
                             <span>{getEnergyLabel(energyMeta.id, language)}</span>
                           </span>
                         )}
-                        {hiddenEnergy && (hiddenCategory || hiddenLinkedItem || hiddenTime) && (
+                        {hiddenEnergy && (hiddenLinkedItem || hiddenTime) && (
                           <span aria-hidden="true" className="opacity-50">·</span>
                         )}
-                        {hiddenCategory && (
-                          <span className="font-semibold text-[#151E14] dark:text-[#E8F2E4]">
-                            {getCategoryLabel(entry.category!, language)}
-                          </span>
-                        )}
-                        {hiddenCategory && (hiddenLinkedItem || hiddenTime) && (
-                          <span aria-hidden="true" className="opacity-50">·</span>
-                        )}
-                        {hiddenLinkedItem && linkedSpaceItem && (
-                          <span className="inline-flex items-center gap-1.5 font-semibold text-[#151E14] dark:text-[#E8F2E4]">
+                        {hiddenLinkedItem && linkedSpaceItem && LinkedSpaceIcon && (
+                          <span className="inline-flex items-center gap-1.5 font-semibold text-ink dark:text-ink">
                             <span
                               className="w-2 h-2 rounded-full shrink-0"
                               style={{
-                                backgroundColor:
-                                  linkedSpaceItem.color ||
-                                  (linkedSpaceItem.space === 'work' ? '#80D141' : '#3B82F6'),
+                                backgroundColor: linkedSpaceItem.color || DEFAULT_SPACE_COLOR,
                               }}
                               aria-hidden="true"
                             />
@@ -1347,10 +1282,10 @@ export const BulletJournal: React.FC<BulletJournalProps> = ({
                           <span aria-hidden="true" className="opacity-50">·</span>
                         )}
                         {hiddenTime && (
-                          <span className="inline-flex items-center gap-1 font-semibold tabular-nums text-[#3B7E10] dark:text-[#9DD97A]">
+                          <span className="inline-flex items-center gap-1 font-semibold tabular-nums text-accent-text dark:text-accent-soft-bright">
                             <Clock className="w-3 h-3" />
                             <span>
-                              {entry.time ? (language === 'fa' ? toPersianDigits(entry.time) : entry.time) : ''}
+                              {entry.time ? localizeDigits(entry.time) : ''}
                               {entry.time && entry.durationMinutes ? ' • ' : ''}
                               {entry.durationMinutes ? formatMinutes(entry.durationMinutes, language) : ''}
                             </span>
@@ -1361,21 +1296,21 @@ export const BulletJournal: React.FC<BulletJournalProps> = ({
 
                     {hiddenSteps && (
                       <div className="flex items-center gap-2 text-xs">
-                        <span className="text-[11px] font-bold text-[#3B7E10] dark:text-[#80D141]">
+                        <span className="text-[11px] font-bold text-accent-text dark:text-accent">
                           {t('journal.microStepsDone')
-                            .replace('{done}', language === 'fa' ? toPersianDigits(completedMicroStepsCount) : String(completedMicroStepsCount))
-                            .replace('{total}', language === 'fa' ? toPersianDigits(microSteps.length) : String(microSteps.length))}
+                            .replace('{done}', localizeDigits(completedMicroStepsCount))
+                            .replace('{total}', localizeDigits(microSteps.length))}
                         </span>
-                        <div className="w-20 h-1.5 rounded-full bg-[#EDF6E8] dark:bg-[#263722] overflow-hidden">
+                        <div className="w-20 h-1.5 rounded-full bg-surface-muted dark:bg-line overflow-hidden">
                           <div
-                            className="h-full bg-[#80D141] rounded-full"
+                            className="h-full bg-accent rounded-full"
                             style={{ width: `${(completedMicroStepsCount / microSteps.length) * 100}%` }}
                           />
                         </div>
                         <button
                           type="button"
                           onClick={() => setUnstickEntry(entry)}
-                          className="text-[11px] text-[#3B7E10] dark:text-[#80D141] font-bold hover:underline cursor-pointer"
+                          className="text-[11px] text-accent-text dark:text-accent font-bold hover:underline cursor-pointer"
                         >
                           {t('journal.viewSteps')}
                         </button>
@@ -1389,23 +1324,21 @@ export const BulletJournal: React.FC<BulletJournalProps> = ({
                 <div className="flex items-center gap-1.5 flex-wrap">
                   {/* "Unstick Me" AI button on open tasks */}
                   {isTask && !isCompleted && !isMigrated && (
-                    <motion.button
-                      whileHover={{ scale: 1.05 }}
-                      whileTap={{ scale: 0.95 }}
+                    <button
                       onClick={() => setUnstickEntry(entry)}
-                      className="px-3 py-1.5 rounded-full bg-[#E8F8D8] dark:bg-[#1E3800] hover:bg-[#D5F7B8] text-[#1C3700] dark:text-[#A2EB68] text-xs font-bold flex items-center gap-1.5 transition-all shadow-2xs"
+                      className="px-3 py-1.5 rounded-full bg-accent-tint dark:bg-accent-tint hover:bg-accent-tint-done text-accent-text-strong dark:text-accent-soft-bright text-xs font-bold flex items-center gap-1.5 transition-colors duration-150 ease-out shadow-2xs cursor-pointer"
                       title={t('unstick.subtitle')}
                     >
                       <Sparkles className="w-3.5 h-3.5" />
                       <span>{t('journal.unstick')}</span>
-                    </motion.button>
+                    </button>
                   )}
 
                   {/* Send to Timer */}
                   {isTask && !isCompleted && !isMigrated && (
                     <button
                       onClick={() => onSendToFocusTimer(entry.content, entry.durationMinutes || 15)}
-                      className="px-3 py-1.5 rounded-full bg-[#EDF6E8] dark:bg-[#202E1E] hover:bg-[#DDF4CD] text-[#163300] dark:text-[#A2EB68] text-xs font-bold flex items-center gap-1.5 transition-all shadow-2xs"
+                      className="px-3 py-1.5 rounded-full bg-surface-muted dark:bg-surface-muted hover:bg-accent-tint-hover text-accent-text-strong dark:text-accent-soft-bright text-xs font-bold flex items-center gap-1.5 transition-all shadow-2xs"
                       title={`${t('focus.start')} (${formatMinutes(entry.durationMinutes || 15, language)})`}
                     >
                       <Play className="w-3.5 h-3.5 fill-current" />
@@ -1441,7 +1374,7 @@ export const BulletJournal: React.FC<BulletJournalProps> = ({
                     className={`p-1.5 rounded-full transition-all ${
                       entry.isPriority 
                         ? 'text-amber-500 bg-[#FFF8E1] dark:bg-[#332A15]' 
-                        : 'text-[#485B44] dark:text-[#9EB598] hover:bg-[#EDF6E8] dark:hover:bg-[#202E1E]'
+                        : 'text-ink-muted dark:text-ink-muted hover:bg-surface-muted dark:hover:bg-surface-muted'
                     }`}
                     title={t('journal.priorityStar')}
                   >
@@ -1454,7 +1387,7 @@ export const BulletJournal: React.FC<BulletJournalProps> = ({
                       soundEngine.playPop();
                       setEditingEntry(entry);
                     }}
-                    className="p-1.5 rounded-full text-[#485B44] dark:text-[#9EB598] hover:text-[#151E14] dark:hover:text-[#E8F2E4] hover:bg-[#EDF6E8] dark:hover:bg-[#202E1E] transition-colors"
+                    className="p-1.5 rounded-full text-ink-muted dark:text-ink-muted hover:text-ink dark:hover:text-ink hover:bg-surface-muted dark:hover:bg-surface-muted transition-colors"
                     title={t('common.edit')}
                   >
                     <Pencil className="w-4 h-4" />
@@ -1473,8 +1406,8 @@ export const BulletJournal: React.FC<BulletJournalProps> = ({
 
               {/* Inline Target Date Selector for Single-Task Migration */}
               {isTask && !isCompleted && !isMigrated && isMigratingThisCard && (
-                <div className="mt-2.5 pt-2.5 border-t border-dashed border-[#DCEAD4] dark:border-[#263722] flex flex-wrap items-center gap-2">
-                  <span className="text-[11px] font-bold text-[#485B44] dark:text-[#9EB598]">
+                <div className="mt-2.5 pt-2.5 border-t border-dashed border-line dark:border-line flex flex-wrap items-center gap-2">
+                  <span className="text-[11px] font-bold text-ink-muted dark:text-ink-muted">
                     {t('journal.migrateTo')}
                   </span>
 
@@ -1482,7 +1415,7 @@ export const BulletJournal: React.FC<BulletJournalProps> = ({
                     <button
                       type="button"
                       onClick={() => handleMigrateEntries([entry.id], todayStr)}
-                      className="px-3 py-1.5 rounded-xl bg-[#80D141] hover:bg-[#72BF36] text-[#0F2600] text-xs font-extrabold transition-colors cursor-pointer"
+                      className="px-3 py-1.5 rounded-xl bg-accent hover:bg-accent-hover text-accent-fg text-xs font-extrabold transition-colors cursor-pointer"
                     >
                       {t('journal.jumpToday')}
                     </button>
@@ -1492,7 +1425,7 @@ export const BulletJournal: React.FC<BulletJournalProps> = ({
                     <button
                       type="button"
                       onClick={() => handleMigrateEntries([entry.id], tomorrowStr)}
-                      className="px-3 py-1.5 rounded-xl bg-[#EDF6E8] dark:bg-[#202E1E] hover:bg-[#DCEAD4] text-[#151E14] dark:text-[#E8F2E4] border border-[#DCEAD4] dark:border-[#263722] text-xs font-bold transition-colors cursor-pointer"
+                      className="px-3 py-1.5 rounded-xl bg-surface-muted dark:bg-surface-muted hover:bg-line text-ink dark:text-ink border border-line dark:border-line text-xs font-bold transition-colors cursor-pointer"
                     >
                       {t('journal.tomorrow')}
                     </button>

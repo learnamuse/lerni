@@ -5,7 +5,7 @@ import {
   Mic,
   Square,
   Sparkles,
-  Loader2,
+  Hourglass,
   Check,
   PenLine,
   AlertCircle,
@@ -26,16 +26,17 @@ import {
   ParsedVoiceHabitDraft,
 } from '../../utils/aiScheduler';
 import { getTodayKey, getRelativeDayLabel } from '../../utils/dateUtils';
-import { DEFAULT_JOURNAL_CATEGORIES, getTodayDateString } from '../../utils/storage';
+import { getTodayDateString } from '../../utils/storage';
 import { soundEngine } from '../../utils/audioSynth';
 import {
   useI18n,
-  getCategoryLabel,
   getEnergyLabel,
-  toPersianDigits,
   formatMinutes,
+  formatHabitDaysLabel,
 } from '../../utils/i18n';
 import { SpaceItemPicker } from './SpaceItemPicker';
+import { FADE_TRANSITION, FAST_FADE } from '../../utils/motion';
+import { useUiPrefs } from '../../utils/uiPrefs';
 
 interface VoiceEntryModalProps {
   isOpen: boolean;
@@ -43,7 +44,7 @@ interface VoiceEntryModalProps {
   onClose: () => void;
   prefs: UserPreferences;
   defaultDate?: string;
-  categories?: string[];
+  defaultLinkedItemId?: string;
   spaceItems?: SpaceItem[];
   onSaveJournalEntry?: (entry: BujoEntry) => void;
   onOpenManualJournal?: (draft: Partial<BujoEntry>) => void;
@@ -58,7 +59,7 @@ export const VoiceEntryModal: React.FC<VoiceEntryModalProps> = ({
   onClose,
   prefs,
   defaultDate,
-  categories,
+  defaultLinkedItemId,
   spaceItems = [],
   onSaveJournalEntry,
   onOpenManualJournal,
@@ -66,10 +67,9 @@ export const VoiceEntryModal: React.FC<VoiceEntryModalProps> = ({
   onOpenManualHabit,
   onOpenSettings,
 }) => {
-  const { t, language } = useI18n();
-  const isFa = language === 'fa';
+  const { t, language, isRtl, localeMeta, localizeDigits } = useI18n();
+  const { hideExtraInfo } = useUiPrefs();
   const todayStr = getTodayKey();
-  const availableCategories = categories && categories.length > 0 ? categories : DEFAULT_JOURNAL_CATEGORIES;
   const aiConfigured = hasActiveAiKey(prefs);
 
   const [transcript, setTranscript] = useState('');
@@ -181,7 +181,7 @@ export const VoiceEntryModal: React.FC<VoiceEntryModalProps> = ({
     recognition.continuous = true;
     recognition.interimResults = true;
     recognition.maxAlternatives = 1;
-    recognition.lang = language === 'fa' ? 'fa-IR' : 'en-US';
+    recognition.lang = localeMeta.speechLang || 'en-US';
 
     recognition.onstart = () => {
       ignoreResultsRef.current = false;
@@ -230,15 +230,9 @@ export const VoiceEntryModal: React.FC<VoiceEntryModalProps> = ({
       interimRef.current = '';
       setInterimTranscript('');
       if (event.error === 'not-allowed') {
-        setSpeechError(
-          isFa ? 'دسترسی میکروفون رد شد.' : 'Microphone permission was denied.'
-        );
+        setSpeechError(t('voiceAdd.micDenied', 'Microphone permission was denied.'));
       } else if (event.error !== 'aborted') {
-        setSpeechError(
-          isFa
-            ? 'خطا در تایپ صوتی. می‌توانید متن را تایپ یا ویرایش کنید.'
-            : 'Voice dictation error. You can still type or edit below.'
-        );
+        setSpeechError(t('voiceAdd.speechError', 'Voice dictation error. Please try typing below.'));
       }
     };
 
@@ -268,14 +262,12 @@ export const VoiceEntryModal: React.FC<VoiceEntryModalProps> = ({
         recognitionRef.current = null;
       }
     };
-  }, [language, isFa]);
+  }, [localeMeta.speechLang]);
 
   const toggleRecording = () => {
     if (!recognitionRef.current) {
       setSpeechError(
-        isFa
-          ? 'تشخیص صدا در این مرورگر پشتیبانی نمی‌شود.'
-          : 'Speech recognition is not supported in this browser.'
+        t('voiceAdd.speechUnsupported', 'Speech recognition is not supported in this browser.')
       );
       return;
     }
@@ -334,14 +326,19 @@ export const VoiceEntryModal: React.FC<VoiceEntryModalProps> = ({
         const parsed = await parseVoiceToBujoEntry(combined, {
           todayDate: todayStr,
           defaultDate: defaultDate || todayStr,
-          categories: availableCategories,
           spaceItems,
           prefs,
         });
-        setJournalDraft(parsed);
+        setJournalDraft({
+          ...parsed,
+          linkedItemId: parsed.linkedItemId || defaultLinkedItemId,
+        });
       } else {
-        const parsed = await parseVoiceToHabit(combined, { prefs });
-        setHabitDraft(parsed);
+        const parsed = await parseVoiceToHabit(combined, { spaceItems, prefs });
+        setHabitDraft({
+          ...parsed,
+          linkedItemId: parsed.linkedItemId || defaultLinkedItemId,
+        });
       }
       soundEngine.playGentleChime();
     } catch (err: any) {
@@ -351,10 +348,7 @@ export const VoiceEntryModal: React.FC<VoiceEntryModalProps> = ({
         setAiError(t('voiceAdd.missingKeyBody'));
       } else {
         setAiError(
-          msg ||
-            (isFa
-              ? 'خطا در ارتباط با هوش مصنوعی. دوباره امتحان کنید یا به فرم دستی بروید.'
-              : 'Could not reach AI provider. Try again or continue in manual form.')
+          msg || t('voiceAdd.aiExtractError', 'Could not extract fields from voice note.')
         );
       }
     } finally {
@@ -374,9 +368,7 @@ export const VoiceEntryModal: React.FC<VoiceEntryModalProps> = ({
         content: journalDraft.content,
         energyCost: journalDraft.energyCost,
         isPriority: journalDraft.isPriority,
-        category: journalDraft.category,
-        tags: [journalDraft.category],
-        linkedItemId: journalDraft.linkedItemId,
+        linkedItemId: journalDraft.linkedItemId ?? defaultLinkedItemId,
         createdAt: Date.now(),
       };
       onSaveJournalEntry(entry);
@@ -392,6 +384,7 @@ export const VoiceEntryModal: React.FC<VoiceEntryModalProps> = ({
         activeDays: habitDraft.activeDays,
         energyCost: habitDraft.energyCost,
         unstickTip: habitDraft.unstickTip,
+        linkedItemId: habitDraft.linkedItemId ?? defaultLinkedItemId,
         color: '#80D141',
         createdAt: getTodayDateString(),
         completedDates: [],
@@ -417,13 +410,13 @@ export const VoiceEntryModal: React.FC<VoiceEntryModalProps> = ({
           durationMinutes: journalDraft.durationMinutes,
           energyCost: journalDraft.energyCost,
           isPriority: journalDraft.isPriority,
-          category: journalDraft.category,
-          linkedItemId: journalDraft.linkedItemId,
+          linkedItemId: journalDraft.linkedItemId ?? defaultLinkedItemId,
         });
       } else {
         onOpenManualJournal({
           content: combined,
           date: defaultDate || todayStr,
+          ...(defaultLinkedItemId ? { linkedItemId: defaultLinkedItemId } : {}),
         });
       }
     } else if (mode === 'habit' && onOpenManualHabit) {
@@ -436,38 +429,19 @@ export const VoiceEntryModal: React.FC<VoiceEntryModalProps> = ({
           activeDays: habitDraft.activeDays,
           energyCost: habitDraft.energyCost,
           unstickTip: habitDraft.unstickTip,
+          linkedItemId: habitDraft.linkedItemId ?? defaultLinkedItemId,
         });
       } else {
         onOpenManualHabit({
           title: combined,
+          ...(defaultLinkedItemId ? { linkedItemId: defaultLinkedItemId } : {}),
         });
       }
     }
   };
 
-  const formatHabitDaysText = (activeDays?: number[]) => {
-    if (!activeDays || activeDays.length === 0 || activeDays.length === 7) {
-      return t('habits.everyDay', 'Every Day');
-    }
-    const isWeekdays = isFa
-      ? activeDays.length === 5 && [6, 0, 1, 2, 3].every((d) => activeDays.includes(d))
-      : activeDays.length === 5 && [1, 2, 3, 4, 5].every((d) => activeDays.includes(d));
-    if (isWeekdays) return t('habits.weekdays', 'Weekdays');
-
-    const isWeekends = isFa
-      ? activeDays.length === 2 && [4, 5].every((d) => activeDays.includes(d))
-      : activeDays.length === 2 && [0, 6].every((d) => activeDays.includes(d));
-    if (isWeekends) return t('habits.weekends', 'Weekends');
-
-    const dayOrder = isFa ? [6, 0, 1, 2, 3, 4, 5] : [0, 1, 2, 3, 4, 5, 6];
-    const dayMap: Record<number, string> = isFa
-      ? { 6: 'ش', 0: 'ی', 1: 'د', 2: 'س', 3: 'چ', 4: 'پ', 5: 'ج' }
-      : { 0: 'Su', 1: 'Mo', 2: 'Tu', 3: 'We', 4: 'Th', 5: 'Fr', 6: 'Sa' };
-    return dayOrder
-      .filter((d) => activeDays.includes(d))
-      .map((d) => dayMap[d])
-      .join(isFa ? '، ' : ', ');
-  };
+  const formatHabitDaysText = (activeDays?: number[]) =>
+    formatHabitDaysLabel(activeDays, language) || t('habits.everyDay', 'Every Day');
 
   const getBucketLabel = (bucket: string) => {
     if (bucket === 'morning') return t('habits.bucketMorning');
@@ -505,18 +479,18 @@ export const VoiceEntryModal: React.FC<VoiceEntryModalProps> = ({
       {isOpen && (
         <motion.div
           id={`voice-entry-modal-${mode}`}
-          dir={isFa ? 'rtl' : 'ltr'}
-          initial={{ opacity: 0, y: '100%' }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: '100%' }}
-          transition={{ type: 'spring', damping: 28, stiffness: 280 }}
-          className="fixed inset-0 z-50 w-full h-full bg-[#F7FAF4] dark:bg-[#121B11] text-[#151E14] dark:text-[#E8F2E4] flex flex-col overflow-hidden text-start"
+          dir={isRtl ? 'rtl' : 'ltr'}
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={FADE_TRANSITION}
+          className="fixed inset-0 z-50 w-full h-full bg-canvas-soft dark:bg-canvas text-ink dark:text-ink flex flex-col overflow-hidden text-start"
           role="dialog"
           aria-modal="true"
           aria-label={mode === 'journal' ? t('voiceAdd.journalTitle') : t('voiceAdd.habitTitle')}
         >
           {/* Header with single Back dismiss control */}
-          <div className="shrink-0 sticky top-0 z-20 bg-[#F7FAF4]/95 dark:bg-[#121B11]/95 backdrop-blur-md px-4 sm:px-8 py-3.5 border-b border-[#DCEAD4] dark:border-[#22301F] flex items-center justify-between">
+          <div className="shrink-0 sticky top-0 z-20 bg-canvas-soft/95 dark:bg-canvas/95 backdrop-blur-md px-4 sm:px-8 py-3.5 border-b border-line dark:border-surface-hover flex items-center justify-between">
             <div className="flex items-center gap-3 min-w-0">
               <button
                 type="button"
@@ -525,23 +499,25 @@ export const VoiceEntryModal: React.FC<VoiceEntryModalProps> = ({
                   stopListeningCleanly();
                   onClose();
                 }}
-                className="min-w-[44px] min-h-[44px] px-2 -ms-2 rounded-xl text-[#485B44] dark:text-[#9EB598] hover:bg-[#EAEFE6] dark:hover:bg-[#1C281A] transition-colors flex items-center justify-center gap-1.5 font-medium text-sm cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#80D141]"
+                className="min-w-[44px] min-h-[44px] px-2 -ms-2 rounded-xl text-ink-muted dark:text-ink-muted hover:bg-surface-sunk dark:hover:bg-surface-sunk transition-colors flex items-center justify-center gap-1.5 font-medium text-sm cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                 aria-label={t('common.back', 'Back')}
               >
                 <ArrowLeft className="w-5 h-5 rtl:rotate-180" />
                 <span className="hidden sm:inline">{t('common.back', 'Back')}</span>
               </button>
               <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-9 h-9 rounded-xl bg-[#80D141] text-[#0F2600] flex items-center justify-center shrink-0">
+                <div className="w-9 h-9 rounded-xl bg-accent text-accent-fg flex items-center justify-center shrink-0">
                   <Mic className="w-5 h-5" />
                 </div>
                 <div className="min-w-0">
-                  <h2 className="font-display text-base sm:text-lg font-bold text-[#151E14] dark:text-[#E8F2E4] leading-tight truncate">
+                  <h2 className="font-display text-base sm:text-lg font-bold text-ink dark:text-ink leading-tight truncate">
                     {mode === 'journal' ? t('voiceAdd.journalTitle') : t('voiceAdd.habitTitle')}
                   </h2>
-                  <p className="text-xs text-[#485B44] dark:text-[#9EB598] font-medium hidden sm:block truncate">
-                    {mode === 'journal' ? t('voiceAdd.journalSub') : t('voiceAdd.habitSub')}
-                  </p>
+                  {!hideExtraInfo && (
+                    <p className="text-xs text-ink-muted dark:text-ink-muted font-medium hidden sm:block truncate">
+                      {mode === 'journal' ? t('voiceAdd.journalSub') : t('voiceAdd.habitSub')}
+                    </p>
+                  )}
                 </div>
               </div>
             </div>
@@ -553,19 +529,21 @@ export const VoiceEntryModal: React.FC<VoiceEntryModalProps> = ({
               {!hasDraft ? (
                 <>
                   {/* Concise "What to say" bullet guide + example */}
-                  <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#182316] border border-[#DCEAD4] dark:border-[#263722] space-y-2.5">
-                    <h3 className="text-sm font-bold text-[#151E14] dark:text-[#E8F2E4]">
-                      {t('voiceAdd.whatToSay')}
-                    </h3>
-                    <ul className="list-disc ps-5 space-y-1 text-xs sm:text-sm text-[#485B44] dark:text-[#9EB598] leading-relaxed">
-                      {bullets.map((item, idx) => (
-                        <li key={idx}>{item}</li>
-                      ))}
-                    </ul>
-                    <p className="text-[11px] sm:text-xs text-[#5A7055] dark:text-[#86A080] pt-1.5 border-t border-[#EDF4E8] dark:border-[#22301F] italic leading-relaxed">
-                      {mode === 'journal' ? t('voiceAdd.journalExample') : t('voiceAdd.habitExample')}
-                    </p>
-                  </div>
+                  {!hideExtraInfo && (
+                    <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-surface border border-line dark:border-line space-y-2.5">
+                      <h3 className="text-sm font-bold text-ink dark:text-ink">
+                        {t('voiceAdd.whatToSay')}
+                      </h3>
+                      <ul className="list-disc ps-5 space-y-1 text-xs sm:text-sm text-ink-muted dark:text-ink-muted leading-relaxed">
+                        {bullets.map((item, idx) => (
+                          <li key={idx}>{item}</li>
+                        ))}
+                      </ul>
+                      <p className="text-[11px] sm:text-xs text-ink-soft dark:text-ink-soft pt-1.5 border-t border-surface-muted dark:border-surface-hover italic leading-relaxed">
+                        {mode === 'journal' ? t('voiceAdd.journalExample') : t('voiceAdd.habitExample')}
+                      </p>
+                    </div>
+                  )}
 
                   {speechError && (
                     <div className="p-3.5 rounded-2xl bg-[#FFE9E9] dark:bg-[#3D1E22] border border-[#F2B8B5]/40 text-xs sm:text-sm text-[#B3261E] dark:text-[#F2B8B5] flex items-center gap-2">
@@ -579,12 +557,12 @@ export const VoiceEntryModal: React.FC<VoiceEntryModalProps> = ({
                     <div className="flex items-center justify-between gap-2">
                       <label
                         htmlFor={`voice-transcript-${mode}`}
-                        className="text-xs font-bold text-[#151E14] dark:text-[#E8F2E4]"
+                        className="text-xs font-bold text-ink dark:text-ink"
                       >
                         {t('voiceAdd.transcriptLabel')}
                       </label>
                       {isListening && (
-                        <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#3B7E10] dark:text-[#80D141]">
+                        <span className="inline-flex items-center gap-1.5 text-xs font-bold text-accent-text dark:text-accent">
                           <Mic className="w-3.5 h-3.5" />
                           <span>{t('voiceAdd.listeningStatus', 'Listening...')}</span>
                         </span>
@@ -613,21 +591,25 @@ export const VoiceEntryModal: React.FC<VoiceEntryModalProps> = ({
                         }
                       }}
                       placeholder={t('voiceAdd.transcriptPlaceholder')}
-                      className={`w-full p-4 rounded-2xl border text-sm sm:text-base text-[#151E14] dark:text-[#E8F2E4] placeholder:text-[#788D73] dark:placeholder:text-[#6D8567] focus:outline-none leading-relaxed resize-y transition-colors ${
+                      className={`w-full p-4 rounded-2xl border text-sm sm:text-base text-ink dark:text-ink placeholder:text-ink-soft dark:placeholder:text-ink-soft focus:outline-none leading-relaxed resize-y transition-colors ${
                         isListening
-                          ? 'bg-[#F3FCEB] dark:bg-[#192817] border-[#80D141] ring-2 ring-[#80D141]/40'
-                          : 'bg-white dark:bg-[#182316] border-[#DCEAD4] dark:border-[#263722] focus:ring-2 focus:ring-[#80D141]'
+                          ? 'bg-accent-tint dark:bg-surface border-accent ring-2 ring-accent/40'
+                          : 'bg-white dark:bg-surface border-line dark:border-line focus:ring-2 focus:ring-accent'
                       }`}
                     />
 
                     {/* Helper & Clear Action Row Directly Below the Text Box */}
                     {(isListening || transcript || interimTranscript) && (
                       <div className="flex items-center justify-between gap-3 pt-1">
-                        <div className="text-xs text-[#485B44] dark:text-[#9EB598] font-medium min-w-0 truncate">
+                        <div className="text-xs text-ink-muted dark:text-ink-muted font-medium min-w-0 truncate">
                           {isListening
-                            ? t('voiceAdd.listeningHint', 'Speak naturally — your words appear in the box above.')
-                            : `${combinedText.split(/\s+/).filter(Boolean).length} ${
-                                isFa ? 'کلمه' : combinedText.split(/\s+/).filter(Boolean).length === 1 ? 'word' : 'words'
+                            ? (!hideExtraInfo
+                                ? t('voiceAdd.listeningHint', 'Speak naturally — your words appear in the box above.')
+                                : null)
+                            : `${localizeDigits(combinedText.split(/\s+/).filter(Boolean).length)} ${
+                                combinedText.split(/\s+/).filter(Boolean).length === 1
+                                  ? t('voiceAdd.wordSingle', 'word')
+                                  : t('voiceAdd.wordPlural', 'words')
                               }`}
                         </div>
 
@@ -643,7 +625,7 @@ export const VoiceEntryModal: React.FC<VoiceEntryModalProps> = ({
                               setAiError(null);
                               textareaRef.current?.focus();
                             }}
-                            className="min-h-[40px] px-3.5 py-2 rounded-xl bg-white dark:bg-[#182316] border border-[#DCEAD4] dark:border-[#263722] hover:bg-[#FFE9E9] dark:hover:bg-[#3D1E22] hover:border-[#B3261E]/40 text-xs font-bold text-[#485B44] dark:text-[#9EB598] hover:text-[#B3261E] dark:hover:text-[#F2B8B5] flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#80D141]"
+                            className="min-h-[40px] px-3.5 py-2 rounded-xl bg-white dark:bg-surface border border-line dark:border-line hover:bg-[#FFE9E9] dark:hover:bg-[#3D1E22] hover:border-[#B3261E]/40 text-xs font-bold text-ink-muted dark:text-ink-muted hover:text-[#B3261E] dark:hover:text-[#F2B8B5] flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                           >
                             <Eraser className="w-3.5 h-3.5" />
                             <span>{t('voiceAdd.clearText')}</span>
@@ -680,7 +662,7 @@ export const VoiceEntryModal: React.FC<VoiceEntryModalProps> = ({
                               onClose();
                               onOpenSettings();
                             }}
-                            className="min-h-[44px] px-3.5 py-2 rounded-xl bg-white dark:bg-[#1C281A] border border-amber-300 dark:border-amber-700/60 text-xs font-bold text-[#151E14] dark:text-[#E8F2E4] flex items-center gap-1.5 cursor-pointer hover:bg-[#EDF6E8]"
+                            className="min-h-[44px] px-3.5 py-2 rounded-xl bg-white dark:bg-surface-sunk border border-amber-300 dark:border-amber-700/60 text-xs font-bold text-ink dark:text-ink flex items-center gap-1.5 cursor-pointer hover:bg-surface-muted"
                           >
                             <Settings className="w-3.5 h-3.5" />
                             <span>{t('voiceAdd.openSettings')}</span>
@@ -690,7 +672,7 @@ export const VoiceEntryModal: React.FC<VoiceEntryModalProps> = ({
                           <button
                             type="button"
                             onClick={() => handleOpenInManualForm(false)}
-                            className="min-h-[44px] px-3.5 py-2 rounded-xl bg-[#80D141] text-[#0F2600] text-xs font-bold flex items-center gap-1.5 cursor-pointer hover:bg-[#72BF36]"
+                            className="min-h-[44px] px-3.5 py-2 rounded-xl bg-accent text-accent-fg text-xs font-bold flex items-center gap-1.5 cursor-pointer hover:bg-accent-hover"
                           >
                             <PenLine className="w-3.5 h-3.5" />
                             <span>{t('voiceAdd.useInManual')}</span>
@@ -703,12 +685,13 @@ export const VoiceEntryModal: React.FC<VoiceEntryModalProps> = ({
               ) : (
                 /* Phase B: Structured AI Preview Card */
                 <motion.div
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  className="p-5 sm:p-6 rounded-2xl bg-white dark:bg-[#182316] border border-[#DCEAD4] dark:border-[#263722] space-y-5"
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  transition={FAST_FADE}
+                  className="p-5 sm:p-6 rounded-2xl bg-white dark:bg-surface border border-line dark:border-line space-y-5"
                 >
                   <div className="flex items-center justify-between gap-3">
-                    <span className="text-xs font-bold text-[#3B7E10] dark:text-[#80D141]">
+                    <span className="text-xs font-bold text-accent-text dark:text-accent">
                       {t('voiceAdd.previewTitle')}
                     </span>
                     <button
@@ -718,7 +701,7 @@ export const VoiceEntryModal: React.FC<VoiceEntryModalProps> = ({
                         setJournalDraft(null);
                         setHabitDraft(null);
                       }}
-                      className="text-xs font-semibold text-[#485B44] dark:text-[#9EB598] hover:text-[#151E14] dark:hover:text-[#E8F2E4] cursor-pointer px-2 py-1"
+                      className="text-xs font-semibold text-ink-muted dark:text-ink-muted hover:text-ink dark:hover:text-ink cursor-pointer px-2 py-1"
                     >
                       {t('voiceAdd.rerecord')}
                     </button>
@@ -726,81 +709,72 @@ export const VoiceEntryModal: React.FC<VoiceEntryModalProps> = ({
 
                   {mode === 'journal' && journalDraft && (
                     <div className="space-y-4">
-                      <h3 className="font-display text-lg sm:text-xl font-bold text-[#151E14] dark:text-[#E8F2E4] leading-snug">
+                      <h3 className="font-display text-lg sm:text-xl font-bold text-ink dark:text-ink leading-snug">
                         {journalDraft.content}
                       </h3>
 
-                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-3 pt-3 border-t border-[#DCEAD4] dark:border-[#263722] text-xs sm:text-sm">
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-3 pt-3 border-t border-line dark:border-line text-xs sm:text-sm">
                         <div>
-                          <div className="text-[11px] text-[#485B44] dark:text-[#9EB598]">
+                          <div className="text-[11px] text-ink-muted dark:text-ink-muted">
                             {t('voiceAdd.fieldType')}
                           </div>
-                          <div className="font-bold text-[#151E14] dark:text-[#E8F2E4] mt-0.5">
+                          <div className="font-bold text-ink dark:text-ink mt-0.5">
                             {getTypeLabel(journalDraft.type)}
                           </div>
                         </div>
 
                         <div>
-                          <div className="text-[11px] text-[#485B44] dark:text-[#9EB598]">
+                          <div className="text-[11px] text-ink-muted dark:text-ink-muted">
                             {t('voiceAdd.fieldDate')}
                           </div>
-                          <div className="font-bold text-[#151E14] dark:text-[#E8F2E4] mt-0.5 tabular-nums">
+                          <div className="font-bold text-ink dark:text-ink mt-0.5 tabular-nums">
                             {getRelativeDayLabel(journalDraft.date, language)}
                           </div>
                         </div>
 
                         {journalDraft.time && (
                           <div>
-                            <div className="text-[11px] text-[#485B44] dark:text-[#9EB598]">
+                            <div className="text-[11px] text-ink-muted dark:text-ink-muted">
                               {t('voiceAdd.fieldTime')}
                             </div>
-                            <div className="font-bold text-[#151E14] dark:text-[#E8F2E4] mt-0.5 tabular-nums">
-                              {isFa ? toPersianDigits(journalDraft.time) : journalDraft.time}
+                            <div className="font-bold text-ink dark:text-ink mt-0.5 tabular-nums">
+                              {localizeDigits(journalDraft.time)}
                             </div>
                           </div>
                         )}
 
                         {journalDraft.durationMinutes && (
                           <div>
-                            <div className="text-[11px] text-[#485B44] dark:text-[#9EB598]">
+                            <div className="text-[11px] text-ink-muted dark:text-ink-muted">
                               {t('voiceAdd.fieldDuration')}
                             </div>
-                            <div className="font-bold text-[#151E14] dark:text-[#E8F2E4] mt-0.5 tabular-nums">
+                            <div className="font-bold text-ink dark:text-ink mt-0.5 tabular-nums">
                               {formatMinutes(journalDraft.durationMinutes, language)}
                             </div>
                           </div>
                         )}
 
                         <div>
-                          <div className="text-[11px] text-[#485B44] dark:text-[#9EB598]">
-                            {t('voiceAdd.fieldCategory')}
-                          </div>
-                          <div className="font-bold text-[#151E14] dark:text-[#E8F2E4] mt-0.5">
-                            {getCategoryLabel(journalDraft.category, language)}
-                          </div>
-                        </div>
-
-                        <div>
-                          <div className="text-[11px] text-[#485B44] dark:text-[#9EB598]">
+                          <div className="text-[11px] text-ink-muted dark:text-ink-muted">
                             {t('voiceAdd.fieldEnergy')}
                           </div>
-                          <div className="font-bold text-[#151E14] dark:text-[#E8F2E4] mt-0.5">
+                          <div className="font-bold text-ink dark:text-ink mt-0.5">
                             {getEnergyLabel(journalDraft.energyCost, language)}
                           </div>
                         </div>
 
                         <div>
-                          <div className="text-[11px] text-[#485B44] dark:text-[#9EB598]">
+                          <div className="text-[11px] text-ink-muted dark:text-ink-muted">
                             {t('voiceAdd.fieldPriority')}
                           </div>
-                          <div className="font-bold text-[#151E14] dark:text-[#E8F2E4] mt-0.5">
+                          <div className="font-bold text-ink dark:text-ink mt-0.5">
                             {journalDraft.isPriority ? t('voiceAdd.yesPriority') : t('voiceAdd.noPriority')}
                           </div>
                         </div>
                       </div>
 
                       {spaceItems.length > 0 && (
-                        <div className="pt-3 border-t border-[#DCEAD4] dark:border-[#263722]">
+                        <div className="pt-3 border-t border-line dark:border-line">
                           <SpaceItemPicker
                             spaceItems={spaceItems}
                             selectedItemId={journalDraft.linkedItemId}
@@ -817,75 +791,89 @@ export const VoiceEntryModal: React.FC<VoiceEntryModalProps> = ({
 
                   {mode === 'habit' && habitDraft && (
                     <div className="space-y-4">
-                      <h3 className="font-display text-lg sm:text-xl font-bold text-[#151E14] dark:text-[#E8F2E4] leading-snug">
+                      <h3 className="font-display text-lg sm:text-xl font-bold text-ink dark:text-ink leading-snug">
                         {habitDraft.title}
                       </h3>
 
-                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-3 pt-3 border-t border-[#DCEAD4] dark:border-[#263722] text-xs sm:text-sm">
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-3 pt-3 border-t border-line dark:border-line text-xs sm:text-sm">
                         <div>
-                          <div className="text-[11px] text-[#485B44] dark:text-[#9EB598]">
+                          <div className="text-[11px] text-ink-muted dark:text-ink-muted">
                             {t('voiceAdd.fieldBucket')}
                           </div>
-                          <div className="font-bold text-[#151E14] dark:text-[#E8F2E4] mt-0.5">
+                          <div className="font-bold text-ink dark:text-ink mt-0.5">
                             {getBucketLabel(habitDraft.timeBucket)}
                           </div>
                         </div>
 
                         <div>
-                          <div className="text-[11px] text-[#485B44] dark:text-[#9EB598]">
+                          <div className="text-[11px] text-ink-muted dark:text-ink-muted">
                             {t('voiceAdd.fieldDays')}
                           </div>
-                          <div className="font-bold text-[#151E14] dark:text-[#E8F2E4] mt-0.5">
+                          <div className="font-bold text-ink dark:text-ink mt-0.5">
                             {formatHabitDaysText(habitDraft.activeDays)}
                           </div>
                         </div>
 
                         {habitDraft.time && (
                           <div>
-                            <div className="text-[11px] text-[#485B44] dark:text-[#9EB598]">
+                            <div className="text-[11px] text-ink-muted dark:text-ink-muted">
                               {t('voiceAdd.fieldTime')}
                             </div>
-                            <div className="font-bold text-[#151E14] dark:text-[#E8F2E4] mt-0.5 tabular-nums">
-                              {isFa ? toPersianDigits(habitDraft.time) : habitDraft.time}
+                            <div className="font-bold text-ink dark:text-ink mt-0.5 tabular-nums">
+                              {localizeDigits(habitDraft.time)}
                             </div>
                           </div>
                         )}
 
                         {habitDraft.durationMinutes && (
                           <div>
-                            <div className="text-[11px] text-[#485B44] dark:text-[#9EB598]">
+                            <div className="text-[11px] text-ink-muted dark:text-ink-muted">
                               {t('voiceAdd.fieldDuration')}
                             </div>
-                            <div className="font-bold text-[#151E14] dark:text-[#E8F2E4] mt-0.5 tabular-nums">
+                            <div className="font-bold text-ink dark:text-ink mt-0.5 tabular-nums">
                               {formatMinutes(habitDraft.durationMinutes, language)}
                             </div>
                           </div>
                         )}
 
                         <div>
-                          <div className="text-[11px] text-[#485B44] dark:text-[#9EB598]">
+                          <div className="text-[11px] text-ink-muted dark:text-ink-muted">
                             {t('voiceAdd.fieldEnergy')}
                           </div>
-                          <div className="font-bold text-[#151E14] dark:text-[#E8F2E4] mt-0.5">
+                          <div className="font-bold text-ink dark:text-ink mt-0.5">
                             {getEnergyLabel(habitDraft.energyCost, language)}
                           </div>
                         </div>
                       </div>
 
                       {habitDraft.unstickTip && (
-                        <div className="pt-3 border-t border-[#DCEAD4] dark:border-[#263722] text-xs sm:text-sm">
-                          <div className="text-[11px] font-bold text-[#3B7E10] dark:text-[#80D141] mb-1">
+                        <div className="pt-3 border-t border-line dark:border-line text-xs sm:text-sm">
+                          <div className="text-[11px] font-bold text-accent-text dark:text-accent mb-1">
                             {t('voiceAdd.fieldUnstickTip')}
                           </div>
-                          <p className="text-[#485B44] dark:text-[#9EB598] leading-relaxed">
+                          <p className="text-ink-muted dark:text-ink-muted leading-relaxed">
                             {habitDraft.unstickTip}
                           </p>
+                        </div>
+                      )}
+
+                      {spaceItems.length > 0 && (
+                        <div className="pt-3 border-t border-line dark:border-line">
+                          <SpaceItemPicker
+                            spaceItems={spaceItems}
+                            selectedItemId={habitDraft.linkedItemId}
+                            onChange={(nextId) =>
+                              setHabitDraft((prev) =>
+                                prev ? { ...prev, linkedItemId: nextId } : prev
+                              )
+                            }
+                          />
                         </div>
                       )}
                     </div>
                   )}
                   {combinedText && (
-                    <div className="pt-3 border-t border-[#DCEAD4] dark:border-[#263722] text-xs text-[#5A7055] dark:text-[#86A080] italic leading-relaxed">
+                    <div className="pt-3 border-t border-line dark:border-line text-xs text-ink-soft dark:text-ink-soft italic leading-relaxed">
                       “{combinedText}”
                     </div>
                   )}
@@ -895,7 +883,7 @@ export const VoiceEntryModal: React.FC<VoiceEntryModalProps> = ({
           </div>
 
           {/* Sticky Bottom Action Bar (Thumb Zone Below Text Box) */}
-          <div className="shrink-0 sticky bottom-0 z-20 bg-[#F7FAF4]/95 dark:bg-[#121B11]/95 backdrop-blur-md px-4 sm:px-8 py-3 border-t border-[#DCEAD4] dark:border-[#22301F] flex items-center justify-between gap-2.5">
+          <div className="shrink-0 sticky bottom-0 z-20 bg-canvas-soft/95 dark:bg-canvas/95 backdrop-blur-md px-4 sm:px-8 py-3 border-t border-line dark:border-surface-hover flex items-center justify-between gap-2.5">
             {!hasDraft ? (
               <>
                 <button
@@ -903,12 +891,12 @@ export const VoiceEntryModal: React.FC<VoiceEntryModalProps> = ({
                   type="button"
                   onClick={toggleRecording}
                   disabled={isProcessing}
-                  className={`min-h-[48px] px-4 sm:px-5 py-2.5 rounded-xl font-bold text-xs sm:text-sm flex items-center justify-center gap-2 transition-all cursor-pointer whitespace-nowrap active:scale-[0.98] disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#80D141] ${
+                  className={`min-h-[48px] px-4 sm:px-5 py-2.5 rounded-xl font-bold text-xs sm:text-sm flex items-center justify-center gap-2 transition-colors duration-150 ease-out cursor-pointer whitespace-nowrap disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                     isListening
                       ? 'flex-[1.2] sm:flex-none bg-[#FFE9E9] dark:bg-[#432125] text-[#B3261E] dark:text-[#F2B8B5] border border-[#B3261E]/40'
                       : !combinedText
-                      ? 'flex-[1.25] sm:flex-none bg-[#80D141] hover:bg-[#72BF36] text-[#0F2600] shadow-md'
-                      : 'flex-1 sm:flex-none bg-white dark:bg-[#1C281A] border border-[#DCEAD4] dark:border-[#263722] hover:bg-[#EDF6E8] dark:hover:bg-[#243421] text-[#151E14] dark:text-[#E8F2E4]'
+                      ? 'flex-[1.25] sm:flex-none bg-accent hover:bg-accent-hover text-accent-fg shadow-md'
+                      : 'flex-1 sm:flex-none bg-white dark:bg-surface-sunk border border-line dark:border-line hover:bg-surface-muted dark:hover:bg-surface-hover text-ink dark:text-ink'
                   }`}
                 >
                   {isListening ? (
@@ -930,15 +918,15 @@ export const VoiceEntryModal: React.FC<VoiceEntryModalProps> = ({
                   type="button"
                   onClick={handleGenerateWithAi}
                   disabled={!combinedText || isProcessing}
-                  className={`min-h-[48px] px-4 sm:px-6 py-2.5 rounded-xl font-bold text-xs sm:text-sm flex items-center justify-center gap-2 transition-all cursor-pointer whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#80D141] ${
+                  className={`min-h-[48px] px-4 sm:px-6 py-2.5 rounded-xl font-bold text-xs sm:text-sm flex items-center justify-center gap-2 transition-colors duration-150 ease-out cursor-pointer whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                     combinedText && !isListening
-                      ? 'flex-[1.25] sm:flex-none bg-[#80D141] hover:bg-[#72BF36] text-[#0F2600] shadow-md active:scale-[0.98]'
-                      : 'flex-1 sm:flex-none bg-[#E6EFE2] dark:bg-[#1E2B1C] text-[#3B4E37] dark:text-[#A4BAA0]'
+                      ? 'flex-[1.25] sm:flex-none bg-accent hover:bg-accent-hover text-accent-fg shadow-md'
+                      : 'flex-1 sm:flex-none bg-surface-sunk dark:bg-surface-sunk text-ink-muted dark:text-ink-muted'
                   }`}
                 >
                   {isProcessing ? (
                     <>
-                      <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                      <Hourglass className="w-4 h-4 shrink-0 opacity-80" />
                       <span className="sm:hidden">{t('voiceAdd.generatingShort', 'Generating...')}</span>
                       <span className="hidden sm:inline">{t('voiceAdd.generating')}</span>
                     </>
@@ -956,7 +944,7 @@ export const VoiceEntryModal: React.FC<VoiceEntryModalProps> = ({
                 <button
                   type="button"
                   onClick={() => handleOpenInManualForm(true)}
-                  className="flex-1 sm:flex-none min-h-[48px] px-4 py-2.5 rounded-xl bg-white dark:bg-[#1C281A] border border-[#DCEAD4] dark:border-[#263722] hover:bg-[#EDF6E8] text-[#151E14] dark:text-[#E8F2E4] font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#80D141]"
+                  className="flex-1 sm:flex-none min-h-[48px] px-4 py-2.5 rounded-xl bg-white dark:bg-surface-sunk border border-line dark:border-line hover:bg-surface-muted text-ink dark:text-ink font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                 >
                   <PenLine className="w-4 h-4" />
                   <span>{t('voiceAdd.editDetails')}</span>
@@ -965,7 +953,7 @@ export const VoiceEntryModal: React.FC<VoiceEntryModalProps> = ({
                   id={`btn-voice-save-${mode}`}
                   type="button"
                   onClick={handleSaveDirect}
-                  className="flex-1 sm:flex-none min-h-[48px] px-6 py-2.5 rounded-xl bg-[#80D141] hover:bg-[#72BF36] text-[#0F2600] font-bold text-xs sm:text-sm shadow-md flex items-center justify-center gap-1.5 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#80D141]"
+                  className="flex-1 sm:flex-none min-h-[48px] px-6 py-2.5 rounded-xl bg-accent hover:bg-accent-hover text-accent-fg font-bold text-xs sm:text-sm shadow-md flex items-center justify-center gap-1.5 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                 >
                   <Check className="w-4 h-4 stroke-[2.5]" />
                   <span>{mode === 'journal' ? t('voiceAdd.saveJournal') : t('voiceAdd.saveHabit')}</span>

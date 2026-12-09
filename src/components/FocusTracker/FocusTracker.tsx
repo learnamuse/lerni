@@ -1,35 +1,30 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import confetti from 'canvas-confetti';
 import { 
   Play, 
   Pause, 
   RotateCcw, 
   Zap, 
   Timer, 
-  Sparkles, 
-  Coffee, 
   CheckCircle2, 
   Sliders, 
   Radio, 
-  Heart,
-  TrendingUp,
   Award,
   Clock,
-  Layers,
   Plus,
   Pencil,
   Trash2,
   Check,
   AlertCircle,
-  ArrowLeft,
-  ArrowRight
+  ArrowLeft
 } from 'lucide-react';
-import { FocusTimerMode, FocusSession, AmbientSoundType, UserPreferences, FocusTab, DEFAULT_FOCUS_TAB_ORDER, FocusTimerPreset, DEFAULT_FOCUS_PRESETS } from '../../types';
+import { FocusTimerMode, FocusSession, AmbientSoundType, UserPreferences, FocusTab, DEFAULT_FOCUS_TAB_ORDER, FocusTimerPreset, DEFAULT_FOCUS_PRESETS, SpaceItem, TimeTask, TimeLog, TimeTrackerLaunchRequest } from '../../types';
 import { getTodayDateString } from '../../utils/storage';
 import { soundEngine } from '../../utils/audioSynth';
-import { useI18n, toPersianDigits, getLocalizedFocusPreset } from '../../utils/i18n';
+import { useI18n, getLocalizedFocusPreset } from '../../utils/i18n';
 import { TimeTracker } from './TimeTracker';
+import { FADE_EASE, FADE_TRANSITION, FAST_FADE, triggerCelebration } from '../../utils/motion';
+import { useUiPrefs } from '../../utils/uiPrefs';
 
 interface FocusTrackerProps {
   sessions: FocusSession[];
@@ -43,6 +38,14 @@ interface FocusTrackerProps {
   setIsRunningToNav?: (isRunning: boolean) => void;
   focusTabOrder?: FocusTab[];
   customFocusPresets?: FocusTimerPreset[];
+  spaceItems?: SpaceItem[];
+  onAddSpaceItem?: (item: SpaceItem) => void;
+  timeTasks?: TimeTask[];
+  timeLogs?: TimeLog[];
+  onUpdateTimeTasks?: (tasks: TimeTask[]) => void;
+  onUpdateTimeLogs?: (logs: TimeLog[]) => void;
+  timeTrackerLaunchRequest?: TimeTrackerLaunchRequest | null;
+  onConsumeTimeTrackerLaunchRequest?: () => void;
 }
 
 export const FocusTracker: React.FC<FocusTrackerProps> = ({
@@ -57,8 +60,17 @@ export const FocusTracker: React.FC<FocusTrackerProps> = ({
   setIsRunningToNav,
   focusTabOrder,
   customFocusPresets,
+  spaceItems = [],
+  onAddSpaceItem,
+  timeTasks,
+  timeLogs,
+  onUpdateTimeTasks,
+  onUpdateTimeLogs,
+  timeTrackerLaunchRequest,
+  onConsumeTimeTrackerLaunchRequest,
 }) => {
-  const { t, language } = useI18n();
+  const { t, language, isRtl, localizeDigits } = useI18n();
+  const { hideExtraInfo } = useUiPrefs();
 
   const effectiveTabOrder: FocusTab[] = (focusTabOrder && focusTabOrder.length === 2)
     ? focusTabOrder
@@ -119,7 +131,6 @@ export const FocusTracker: React.FC<FocusTrackerProps> = ({
   const [secondsElapsed, setSecondsElapsed] = useState(0);
   const [isRunning, setIsRunning] = useState(false);
   const [taskName, setTaskName] = useState(activeTaskAnchor || '');
-  const [category, setCategory] = useState('Focus');
 
   // If focusTabOrder changes externally (e.g. from settings) and no timer is running, update default active tab
   useEffect(() => {
@@ -166,6 +177,14 @@ export const FocusTracker: React.FC<FocusTrackerProps> = ({
       setActiveTab('focus');
     }
   }, [activeTaskAnchor]);
+
+  // Switch to Time Tracker tab if a launch request from Spaces arrives
+  useEffect(() => {
+    if (timeTrackerLaunchRequest) {
+      hasManuallySelectedTab.current = true;
+      setActiveTab('tracker');
+    }
+  }, [timeTrackerLaunchRequest]);
 
   // Update timer mode and duration when activeTaskDuration is provided
   useEffect(() => {
@@ -408,14 +427,12 @@ export const FocusTracker: React.FC<FocusTrackerProps> = ({
   const handleSessionComplete = () => {
     setIsRunning(false);
     soundEngine.playGentleChime();
-    try {
-      confetti({
-        particleCount: 50,
-        spread: 70,
-        origin: { y: 0.6 },
-        colors: ['#7e57c2', '#9c27b0', '#ffb74d', '#4caf50']
-      });
-    } catch (e) {}
+    triggerCelebration({
+      particleCount: 50,
+      spread: 70,
+      origin: { y: 0.6 },
+      colors: ['#7e57c2', '#9c27b0', '#ffb74d', '#4caf50']
+    });
 
     const totalSeconds = mode === 'flowmodoro' ? secondsElapsed : durationSeconds;
     setCompletedSessionDuration(totalSeconds);
@@ -429,8 +446,8 @@ export const FocusTracker: React.FC<FocusTrackerProps> = ({
       date: getTodayDateString(),
       durationSeconds: completedSessionDuration,
       mode,
-      taskTitle: taskName.trim() || 'General Focus Burst',
-      category: category.trim() || 'General',
+      taskTitle: taskName.trim() || t('focus.defaultTaskLabel', 'Focus'),
+      category: 'Focus',
       moodRating: reflectionRating,
       notes: reflectionNote.trim() || undefined,
     };
@@ -447,7 +464,7 @@ export const FocusTracker: React.FC<FocusTrackerProps> = ({
     const mins = Math.floor(totalSec / 60);
     const secs = totalSec % 60;
     const str = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
-    return language === 'fa' ? toPersianDigits(str) : str;
+    return localizeDigits(str);
   };
 
   // Progress percentage
@@ -469,7 +486,7 @@ export const FocusTracker: React.FC<FocusTrackerProps> = ({
       
       {/* Top Panel: Focus / Tracker Toggle */}
       <div className="flex items-center justify-center pt-1">
-        <div className="inline-flex items-center bg-[#EDF6E8] dark:bg-[#182316] p-1.5 rounded-2xl border border-[#DCEAD4] dark:border-[#263722] shadow-xs">
+        <div className="inline-flex items-center bg-surface-muted dark:bg-surface p-1.5 rounded-2xl border border-line dark:border-line shadow-xs">
           {effectiveTabOrder.map((tabId) => {
             const isFocus = tabId === 'focus';
             const Icon = isFocus ? Timer : Clock;
@@ -487,8 +504,8 @@ export const FocusTracker: React.FC<FocusTrackerProps> = ({
                 }}
                 className={`relative px-5 sm:px-6 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all flex items-center gap-2 cursor-pointer ${
                   isCurrent
-                    ? 'bg-[#80D141] text-[#0F2600] shadow-xs'
-                    : 'text-[#485B44] dark:text-[#9EB598] hover:text-[#151E14] dark:hover:text-[#E8F2E4]'
+                    ? 'bg-accent text-accent-fg shadow-xs'
+                    : 'text-ink-muted dark:text-ink-muted hover:text-ink dark:hover:text-ink'
                 }`}
               >
                 <Icon className="w-4 h-4" />
@@ -500,18 +517,26 @@ export const FocusTracker: React.FC<FocusTrackerProps> = ({
       </div>
 
       {activeTab === 'tracker' ? (
-        <TimeTracker setIsRunningToNav={setIsRunningToNav} />
+        <TimeTracker
+          setIsRunningToNav={setIsRunningToNav}
+          spaceItems={spaceItems}
+          onAddSpaceItem={onAddSpaceItem}
+          tasks={timeTasks}
+          timeLogs={timeLogs}
+          onUpdateTasks={onUpdateTimeTasks}
+          onUpdateLogs={onUpdateTimeLogs}
+          launchRequest={timeTrackerLaunchRequest}
+          onConsumeLaunchRequest={onConsumeTimeTrackerLaunchRequest}
+        />
       ) : (
         <>
           {/* Visual Timer Hero Container */}
-          <div className="p-6 sm:p-8 rounded-[28px] bg-white dark:bg-[#182316] border border-[#DCEAD4] dark:border-[#263722] shadow-xs relative overflow-hidden">
+          <div className="p-6 sm:p-8 rounded-[28px] bg-white dark:bg-surface border border-line dark:border-line shadow-xs relative overflow-hidden">
         
-        {/* Ambient Glow / Pulse Background */}
+        {/* Calm Static Ambient Tint when running (zero looping motion) */}
         {isRunning && (
-          <motion.div
-            animate={{ scale: [1, 1.12, 1], opacity: [0.15, 0.35, 0.15] }}
-            transition={{ repeat: Infinity, duration: 4, ease: 'easeInOut' }}
-            className="absolute -top-20 -left-20 w-96 h-96 rounded-full bg-gradient-to-br from-[#80D141] to-[#469B14] blur-3xl pointer-events-none -z-0"
+          <div
+            className="absolute -top-20 -left-20 w-96 h-96 rounded-full bg-gradient-to-br from-accent to-accent-deep blur-3xl opacity-20 pointer-events-none -z-0"
           />
         )}
 
@@ -521,7 +546,7 @@ export const FocusTracker: React.FC<FocusTrackerProps> = ({
           <div className="lg:col-span-6 space-y-4 flex flex-col justify-center order-2 lg:order-1">
             <div className="flex items-center justify-between px-1 flex-wrap gap-2">
               <div className="flex items-center gap-2">
-                <span className="text-[11px] font-bold text-[#485B44] dark:text-[#9EB598] uppercase tracking-wider">
+                <span className="text-[11px] font-bold text-ink-muted dark:text-ink-muted uppercase tracking-wider">
                   {t('focus.presetsAndModes')}
                 </span>
                 <button
@@ -531,16 +556,18 @@ export const FocusTracker: React.FC<FocusTrackerProps> = ({
                     soundEngine.playPop();
                     setShowPresetManagerModal(true);
                   }}
-                  className="px-2.5 py-1 rounded-xl bg-[#EDF6E8] dark:bg-[#1E2B1A] hover:bg-[#E2F2D9] dark:hover:bg-[#283A23] text-[#245209] dark:text-[#80D141] text-xs font-bold flex items-center gap-1.5 border border-[#DCEAD4] dark:border-[#263722] transition-colors cursor-pointer shadow-2xs active:scale-95"
+                  className="px-2.5 py-1 rounded-xl bg-surface-muted dark:bg-surface-sunk hover:bg-surface-hover dark:hover:bg-surface-hover text-accent-text dark:text-accent text-xs font-bold flex items-center gap-1.5 border border-line dark:border-line transition-colors duration-150 ease-out cursor-pointer shadow-2xs"
                   title={t('focus.managePresets', 'Manage Presets')}
                 >
                   <Sliders className="w-3.5 h-3.5" />
                   <span>{t('focus.managePresets', 'Manage Presets')}</span>
                 </button>
               </div>
-              <div className="text-[11px] font-bold text-[#3B7E10] dark:text-[#80D141]">
-                {modes.find((m) => m.id === mode)?.desc || ''}
-              </div>
+              {!hideExtraInfo && (
+                <div className="text-[11px] font-bold text-accent-text dark:text-accent">
+                  {modes.find((m) => m.id === mode)?.desc || ''}
+                </div>
+              )}
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 w-full">
@@ -550,8 +577,8 @@ export const FocusTracker: React.FC<FocusTrackerProps> = ({
                   onClick={() => handleSelectMode(m.id)}
                   className={`p-3 rounded-2xl text-xs font-bold transition-all flex flex-col items-center justify-between text-center min-h-[96px] gap-1.5 ${
                     mode === m.id
-                      ? 'bg-[#80D141] text-[#0F2600] shadow-md border border-[#80D141]'
-                      : 'bg-[#EDF6E8] dark:bg-[#1C281A] hover:bg-[#E8F8D8] text-[#485B44] dark:text-[#9EB598] border border-[#DCEAD4] dark:border-[#263722]'
+                      ? 'bg-accent text-accent-fg shadow-md border border-accent'
+                      : 'bg-surface-muted dark:bg-surface-sunk hover:bg-accent-tint text-ink-muted dark:text-ink-muted border border-line dark:border-line'
                   }`}
                 >
                   <span className="text-base">{m.icon}</span>
@@ -559,16 +586,16 @@ export const FocusTracker: React.FC<FocusTrackerProps> = ({
                   {m.minutes > 0 ? (
                     <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
                       mode === m.id
-                        ? 'bg-[#0F2600]/15 text-[#0F2600]'
-                        : 'bg-[#DCEAD4] dark:bg-[#263722] text-[#485B44] dark:text-[#9EB598]'
+                        ? 'bg-accent-fg/15 text-accent-fg'
+                        : 'bg-white/80 dark:bg-surface-hover text-ink dark:text-ink border border-line dark:border-line-strong'
                     }`}>
-                      {language === 'fa' ? toPersianDigits(m.minutes) : m.minutes}{t('focus.minsUnit')}
+                      {localizeDigits(m.minutes)}{t('focus.minsUnit')}
                     </span>
                   ) : (
                     <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
                       mode === m.id
-                        ? 'bg-[#0F2600]/15 text-[#0F2600]'
-                        : 'bg-[#DCEAD4] dark:bg-[#263722] text-[#485B44] dark:text-[#9EB598]'
+                        ? 'bg-accent-fg/15 text-accent-fg'
+                        : 'bg-white/80 dark:bg-surface-hover text-ink dark:text-ink border border-line dark:border-line-strong'
                     }`}>
                       {m.id === 'flowmodoro' ? t('focus.modeFlow') : t('focus.modeCustom')}
                     </span>
@@ -580,13 +607,14 @@ export const FocusTracker: React.FC<FocusTrackerProps> = ({
             {/* Custom Duration Controller (Active when Custom mode selected) */}
             {mode === 'custom' && (
               <motion.div
-                initial={{ opacity: 0, y: -6 }}
-                animate={{ opacity: 1, y: 0 }}
-                className="flex flex-col sm:flex-row items-center justify-between gap-3 p-3.5 rounded-2xl bg-[#EDF6E8] dark:bg-[#1C281A] border border-[#DCEAD4] dark:border-[#263722] w-full"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                transition={FAST_FADE}
+                className="flex flex-col sm:flex-row items-center justify-between gap-3 p-3.5 rounded-2xl bg-surface-muted dark:bg-surface-sunk border border-line dark:border-line w-full"
               >
                 {/* Quick preset values */}
                 <div className="flex items-center justify-center flex-wrap gap-1.5">
-                  <span className="text-[11px] font-bold text-[#485B44] dark:text-[#9EB598] mr-1">
+                  <span className="text-[11px] font-bold text-ink-muted dark:text-ink-muted mr-1">
                     {t('focus.quick')}
                   </span>
                   {[10, 20, 30, 45, 60, 90].map((preset) => (
@@ -598,18 +626,18 @@ export const FocusTracker: React.FC<FocusTrackerProps> = ({
                       }}
                       className={`px-2.5 py-1 rounded-xl text-xs font-bold transition-all ${
                         customMinutes === preset
-                          ? 'bg-[#80D141] text-[#0F2600] shadow-xs'
-                          : 'bg-[#F8FAF5] dark:bg-[#253522] text-[#485B44] dark:text-[#9EB598] hover:bg-[#E8F8D8]'
+                          ? 'bg-accent text-accent-fg shadow-xs'
+                          : 'bg-surface dark:bg-surface-hover text-ink-muted dark:text-ink-muted hover:bg-accent-tint'
                       }`}
                     >
-                      {language === 'fa' ? toPersianDigits(preset) : preset}{t('focus.minsUnit')}
+                      {localizeDigits(preset)}{t('focus.minsUnit')}
                     </button>
                   ))}
                 </div>
 
                 {/* Stepper & manual input */}
                 <div className="flex items-center justify-center gap-1.5">
-                  <span className="text-[11px] font-bold text-[#485B44] dark:text-[#9EB598] mr-1">
+                  <span className="text-[11px] font-bold text-ink-muted dark:text-ink-muted mr-1">
                     {t('focus.duration')}
                   </span>
                   <button
@@ -618,7 +646,7 @@ export const FocusTracker: React.FC<FocusTrackerProps> = ({
                       soundEngine.playPop();
                       handleCustomMinutesChange(customMinutes - 5);
                     }}
-                    className="w-8 h-8 rounded-xl bg-[#F8FAF5] dark:bg-[#253522] text-xs font-bold flex items-center justify-center hover:bg-[#E8F8D8] text-[#151E14] dark:text-[#E8F2E4] border border-[#DCEAD4] dark:border-[#263722]"
+                    className="w-8 h-8 rounded-xl bg-surface dark:bg-surface-hover text-xs font-bold flex items-center justify-center hover:bg-accent-tint text-ink dark:text-ink border border-line dark:border-line"
                     title="-5"
                   >
                     -5
@@ -632,16 +660,16 @@ export const FocusTracker: React.FC<FocusTrackerProps> = ({
                       const val = parseInt(e.target.value, 10);
                       if (!isNaN(val)) handleCustomMinutesChange(val);
                     }}
-                    className="w-14 text-center px-1.5 py-1 rounded-xl bg-[#F8FAF5] dark:bg-[#253522] text-xs font-bold text-[#151E14] dark:text-[#E8F2E4] border border-[#DCEAD4] dark:border-[#263722] focus:outline-none focus:ring-1 focus:ring-[#80D141]"
+                    className="w-14 text-center px-1.5 py-1 rounded-xl bg-surface dark:bg-surface-hover text-xs font-bold text-ink dark:text-ink border border-line dark:border-line focus:outline-none focus:ring-1 focus:ring-accent"
                   />
-                  <span className="text-xs text-[#485B44] dark:text-[#9EB598] font-semibold">{t('focus.minsUnit')}</span>
+                  <span className="text-xs text-ink-muted dark:text-ink-muted font-semibold">{t('focus.minsUnit')}</span>
                   <button
                     type="button"
                     onClick={() => {
                       soundEngine.playPop();
                       handleCustomMinutesChange(customMinutes + 5);
                     }}
-                    className="w-8 h-8 rounded-xl bg-[#F8FAF5] dark:bg-[#253522] text-xs font-bold flex items-center justify-center hover:bg-[#E8F8D8] text-[#151E14] dark:text-[#E8F2E4] border border-[#DCEAD4] dark:border-[#263722]"
+                    className="w-8 h-8 rounded-xl bg-surface dark:bg-surface-hover text-xs font-bold flex items-center justify-center hover:bg-accent-tint text-ink dark:text-ink border border-line dark:border-line"
                     title="+5"
                   >
                     +5
@@ -661,7 +689,7 @@ export const FocusTracker: React.FC<FocusTrackerProps> = ({
                 value={taskName}
                 onChange={(e) => setTaskName(e.target.value)}
                 placeholder={t('focus.anchorTaskPlaceholder')}
-                className="w-full px-4 py-2 rounded-2xl bg-[#EDF6E8] dark:bg-[#1C281A] border border-[#DCEAD4] dark:border-[#263722] text-center text-xs sm:text-sm font-semibold text-[#151E14] dark:text-[#E8F2E4] focus:outline-none focus:ring-2 focus:ring-[#80D141] placeholder:text-[#79747E]"
+                className="w-full px-4 py-2 rounded-2xl bg-surface-muted dark:bg-surface-sunk border border-line dark:border-line text-center text-xs sm:text-sm font-semibold text-ink dark:text-ink focus:outline-none focus:ring-2 focus:ring-accent placeholder:text-[#79747E]"
               />
             </div>
 
@@ -675,7 +703,7 @@ export const FocusTracker: React.FC<FocusTrackerProps> = ({
                   cx="50"
                   cy="50"
                   r="42"
-                  className="text-[#DCEAD4] dark:text-[#263722]"
+                  className="text-line dark:text-line"
                   strokeWidth="6"
                   stroke="currentColor"
                   fill="transparent"
@@ -689,25 +717,25 @@ export const FocusTracker: React.FC<FocusTrackerProps> = ({
                   strokeDasharray={263.89}
                   strokeDashoffset={263.89 - (263.89 * progressPct) / 100}
                   strokeLinecap="round"
-                  className="text-[#80D141]"
+                  className="text-accent"
                   stroke="currentColor"
                   fill="transparent"
-                  transition={{ duration: 0.5, ease: 'easeInOut' }}
+                  transition={{ duration: 0.25, ease: FADE_EASE }}
                 />
               </svg>
 
               {/* Time & State readout inside circle */}
               <div className="absolute flex flex-col items-center justify-center text-center">
-                <div className="font-display font-black text-4xl sm:text-5xl text-[#151E14] dark:text-[#E8F2E4] tracking-tight">
+                <div className="font-display font-black text-4xl sm:text-5xl text-ink dark:text-ink tracking-tight">
                   {mode === 'flowmodoro' ? formatTime(secondsElapsed) : formatTime(secondsRemaining)}
                 </div>
 
-                <div className="text-xs font-bold text-[#485B44] dark:text-[#9EB598] mt-1 flex items-center gap-1">
+                <div className="text-xs font-bold text-ink-muted dark:text-ink-muted mt-1 flex items-center gap-1">
                   <span>{isRunning ? `🔥 ${t('focus.flowActive')}` : `⏸️ ${t('focus.paused')}`}</span>
                 </div>
 
                 {taskName && (
-                  <div className="text-[11px] font-semibold text-[#3B7E10] dark:text-[#80D141] mt-1 max-w-[170px] truncate">
+                  <div className="text-[11px] font-semibold text-accent-text dark:text-accent mt-1 max-w-[170px] truncate">
                     "{taskName}"
                   </div>
                 )}
@@ -717,21 +745,17 @@ export const FocusTracker: React.FC<FocusTrackerProps> = ({
 
             {/* Primary Controls */}
             <div className="flex items-center gap-4">
-              <motion.button
-                whileHover={{ scale: 1.1 }}
-                whileTap={{ scale: 0.92 }}
+              <button
                 onClick={handleReset}
-                className="w-12 h-12 rounded-2xl bg-[#EDF6E8] dark:bg-[#1C281A] border border-[#DCEAD4] dark:border-[#263722] text-[#485B44] dark:text-[#9EB598] flex items-center justify-center shadow-xs active:scale-95"
+                className="w-12 h-12 rounded-2xl bg-surface-muted dark:bg-surface-sunk border border-line dark:border-line text-ink-muted dark:text-ink-muted hover:bg-surface-hover dark:hover:bg-surface-hover flex items-center justify-center shadow-xs transition-colors duration-150 ease-out cursor-pointer"
                 title={t('focus.reset')}
               >
                 <RotateCcw className="w-5 h-5" />
-              </motion.button>
+              </button>
 
-              <motion.button
-                whileHover={{ scale: 1.05 }}
-                whileTap={{ scale: 0.95 }}
+              <button
                 onClick={handleTogglePlay}
-                className="px-8 py-3.5 rounded-full bg-[#80D141] hover:bg-[#72BF36] text-[#0F2600] font-display font-bold text-base sm:text-lg shadow-md active:scale-95 flex items-center gap-2.5"
+                className="px-8 py-3.5 rounded-full bg-accent hover:bg-accent-hover text-accent-fg font-display font-bold text-base sm:text-lg shadow-md transition-colors duration-150 ease-out flex items-center gap-2.5 cursor-pointer"
               >
                 {isRunning ? (
                   <>
@@ -744,19 +768,17 @@ export const FocusTracker: React.FC<FocusTrackerProps> = ({
                     <span>{secondsElapsed > 0 ? t('focus.resume') : t('focus.start')}</span>
                   </>
                 )}
-              </motion.button>
+              </button>
 
               {/* Quick finish / Complete session early button */}
               {(isRunning || secondsElapsed > 30) && (
-                <motion.button
-                  whileHover={{ scale: 1.1 }}
-                  whileTap={{ scale: 0.92 }}
+                <button
                   onClick={handleSessionComplete}
-                  className="w-12 h-12 rounded-2xl bg-[#E8F8D8] dark:bg-[#1E301B] border border-[#80D141]/50 text-[#1C3700] dark:text-[#80D141] flex items-center justify-center shadow-xs active:scale-95"
+                  className="w-12 h-12 rounded-2xl bg-accent-tint dark:bg-surface-muted hover:bg-accent-tint-done dark:hover:bg-accent-tint-hover border border-accent/50 text-accent-text-strong dark:text-accent flex items-center justify-center shadow-xs transition-colors duration-150 ease-out cursor-pointer"
                   title={t('focus.finish')}
                 >
                   <CheckCircle2 className="w-5 h-5" />
-                </motion.button>
+                </button>
               )}
             </div>
 
@@ -767,10 +789,10 @@ export const FocusTracker: React.FC<FocusTrackerProps> = ({
       </div>
 
       {/* Ambient Sound Synthesizer Card */}
-      <div className="p-5 rounded-[28px] bg-white dark:bg-[#182316] border border-[#DCEAD4] dark:border-[#263722] space-y-4">
+      <div className="p-5 rounded-[28px] bg-white dark:bg-surface border border-line dark:border-line space-y-4">
         <div className="flex items-center gap-2">
-          <Radio className="w-4 h-4 text-[#80D141]" />
-          <h3 className="font-display text-sm font-bold text-[#151E14] dark:text-[#E8F2E4]">
+          <Radio className="w-4 h-4 text-accent" />
+          <h3 className="font-display text-sm font-bold text-ink dark:text-ink">
             {t('focus.synthTitle')}
           </h3>
         </div>
@@ -789,20 +811,22 @@ export const FocusTracker: React.FC<FocusTrackerProps> = ({
               }}
               className={`p-2.5 rounded-2xl border text-left transition-all flex flex-col justify-between ${
                 ambientSound === snd.id
-                  ? 'bg-[#E8F8D8] dark:bg-[#1E3800] border-[#80D141] text-[#1C3700] dark:text-[#80D141] font-bold shadow-xs'
-                  : 'bg-white dark:bg-[#1C281A] border-[#DCEAD4] dark:border-[#263722] text-[#485B44] dark:text-[#9EB598] hover:bg-[#EDF6E8]'
+                  ? 'bg-accent-tint dark:bg-accent-tint border-accent text-accent-text-strong dark:text-accent font-bold shadow-xs'
+                  : 'bg-white dark:bg-surface-sunk border-line dark:border-line text-ink-muted dark:text-ink-muted hover:bg-surface-muted'
               }`}
             >
               <div className="flex items-center justify-between mb-1">
                 <span className="text-base">{snd.icon}</span>
                 {ambientSound === snd.id && isRunning && (
-                  <span className="w-2 h-2 rounded-full bg-[#80D141] animate-ping" />
+                  <span className="w-2 h-2 rounded-full bg-accent" />
                 )}
               </div>
               <div className="text-xs font-bold truncate">{snd.label}</div>
-              <div className="text-[10px] text-[#485B44] dark:text-[#9EB598] line-clamp-1">
-                {snd.desc}
-              </div>
+              {!hideExtraInfo && (
+                <div className="text-[10px] text-ink-muted dark:text-ink-muted line-clamp-1">
+                  {snd.desc}
+                </div>
+              )}
             </button>
           ))}
         </div>
@@ -812,31 +836,31 @@ export const FocusTracker: React.FC<FocusTrackerProps> = ({
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         
         {/* Minutes Today */}
-        <div className="p-4 rounded-2xl bg-white dark:bg-[#182316] border border-[#DCEAD4] dark:border-[#263722] flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-[#E8F8D8] dark:bg-[#1E3800] text-[#1C3700] dark:text-[#80D141] flex items-center justify-center font-bold">
+        <div className="p-4 rounded-2xl bg-white dark:bg-surface border border-line dark:border-line flex items-center gap-3">
+          <div className="w-10 h-10 rounded-xl bg-accent-tint dark:bg-accent-tint text-accent-text-strong dark:text-accent flex items-center justify-center font-bold">
             <Zap className="w-5 h-5 fill-current" />
           </div>
           <div>
-            <div className="text-xs text-[#485B44] dark:text-[#9EB598] font-medium">
+            <div className="text-xs text-ink-muted dark:text-ink-muted font-medium">
               {t('focus.focusTimeToday')}
             </div>
-            <div className="font-display text-lg font-bold text-[#151E14] dark:text-[#E8F2E4]">
-              {language === 'fa' ? toPersianDigits(totalFocusMinutesToday) : totalFocusMinutesToday} {t('focus.minsUnit')}
+            <div className="font-display text-lg font-bold text-ink dark:text-ink">
+              {localizeDigits(totalFocusMinutesToday)} {t('focus.minsUnit')}
             </div>
           </div>
         </div>
 
         {/* Sessions Completed */}
-        <div className="p-4 rounded-2xl bg-white dark:bg-[#182316] border border-[#DCEAD4] dark:border-[#263722] flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-[#E8F8D8] dark:bg-[#1E3800] text-[#3B7E10] dark:text-[#80D141] flex items-center justify-center font-bold">
+        <div className="p-4 rounded-2xl bg-white dark:bg-surface border border-line dark:border-line flex items-center gap-3">
+          <div className="w-10 h-10 rounded-xl bg-accent-tint dark:bg-accent-tint text-accent-text dark:text-accent flex items-center justify-center font-bold">
             <Award className="w-5 h-5" />
           </div>
           <div>
-            <div className="text-xs text-[#485B44] dark:text-[#9EB598] font-medium">
+            <div className="text-xs text-ink-muted dark:text-ink-muted font-medium">
               {t('focus.completedSprints')}
             </div>
-            <div className="font-display text-lg font-bold text-[#151E14] dark:text-[#E8F2E4]">
-              {language === 'fa' ? toPersianDigits(todaySessions.length) : todaySessions.length} {t('focus.sessionsUnit')}
+            <div className="font-display text-lg font-bold text-ink dark:text-ink">
+              {localizeDigits(todaySessions.length)} {t('focus.sessionsUnit')}
             </div>
           </div>
         </div>
@@ -848,21 +872,26 @@ export const FocusTracker: React.FC<FocusTrackerProps> = ({
         {showCheckpoint && (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-xs">
             <motion.div
-              initial={{ opacity: 0, scale: 0.92 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.92 }}
-              className="w-full max-w-md p-6 rounded-[28px] bg-white dark:bg-[#182316] border border-[#DCEAD4] dark:border-[#263722] shadow-2xl text-center space-y-4"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={FADE_TRANSITION}
+              className="w-full max-w-md p-6 rounded-[28px] bg-white dark:bg-surface border border-line dark:border-line shadow-2xl text-center space-y-4"
             >
               <span className="text-3xl">⚓</span>
-              <h3 className="font-display text-base font-bold text-[#151E14] dark:text-[#E8F2E4]">
+              <h3 className="font-display text-base font-bold text-ink dark:text-ink">
                 {t('focus.checkpointTitle')}
               </h3>
-              <p className="text-xs text-[#485B44] dark:text-[#9EB598] leading-relaxed font-medium">
-                {t('focus.checkpointBody').replace('{task}', taskName || (language === 'fa' ? 'تمرکز' : 'your focus task'))}
-                <br />
-                <span className="italic text-[#3B7E10] dark:text-[#80D141]">
-                  {t('focus.checkpointSub')}
-                </span>
+              <p className="text-xs text-ink-muted dark:text-ink-muted leading-relaxed font-medium">
+                {t('focus.checkpointBody').replace('{task}', taskName || t('focus.defaultTaskPrompt', 'your focus task'))}
+                {!hideExtraInfo && (
+                  <>
+                    <br />
+                    <span className="italic text-accent-text dark:text-accent">
+                      {t('focus.checkpointSub')}
+                    </span>
+                  </>
+                )}
               </p>
 
               <div className="flex justify-center gap-2 pt-2">
@@ -871,7 +900,7 @@ export const FocusTracker: React.FC<FocusTrackerProps> = ({
                     setShowCheckpoint(false);
                     soundEngine.playPop();
                   }}
-                  className="px-5 py-2.5 rounded-full bg-[#EDF6E8] dark:bg-[#1C281A] text-xs font-bold text-[#485B44] dark:text-[#9EB598] hover:bg-[#E8F8D8]"
+                  className="px-5 py-2.5 rounded-full bg-surface-muted dark:bg-surface-sunk text-xs font-bold text-ink-muted dark:text-ink-muted hover:bg-accent-tint"
                 >
                   {t('focus.onTrack')}
                 </button>
@@ -880,7 +909,7 @@ export const FocusTracker: React.FC<FocusTrackerProps> = ({
                     setShowCheckpoint(false);
                     soundEngine.playGentleChime();
                   }}
-                  className="px-6 py-2.5 rounded-full bg-[#80D141] hover:bg-[#72BF36] text-[#0F2600] text-xs font-bold shadow-md"
+                  className="px-6 py-2.5 rounded-full bg-accent hover:bg-accent-hover text-accent-fg text-xs font-bold shadow-md"
                 >
                   {t('focus.reanchor')}
                 </button>
@@ -895,43 +924,44 @@ export const FocusTracker: React.FC<FocusTrackerProps> = ({
         {showReflectionModal && (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-xs">
             <motion.div
-              initial={{ opacity: 0, scale: 0.92, y: 12 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.92, y: 12 }}
-              className="w-full max-w-md p-6 rounded-[28px] bg-white dark:bg-[#182316] border border-[#DCEAD4] dark:border-[#263722] shadow-2xl space-y-4"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={FADE_TRANSITION}
+              className="w-full max-w-md p-6 rounded-[28px] bg-white dark:bg-surface border border-line dark:border-line shadow-2xl space-y-4"
             >
               <div className="text-center space-y-1">
                 <span className="text-3xl">🎉</span>
-                <h3 className="font-display text-lg font-bold text-[#151E14] dark:text-[#E8F2E4]">
+                <h3 className="font-display text-lg font-bold text-ink dark:text-ink">
                   {t('focus.sessionCompleted')}
                 </h3>
-                <p className="text-xs text-[#485B44] dark:text-[#9EB598] font-medium">
+                <p className="text-xs text-ink-muted dark:text-ink-muted font-medium">
                   {t('focus.focusedFor')
-                    .replace('{mins}', language === 'fa' ? toPersianDigits(Math.round(completedSessionDuration / 60)) : String(Math.round(completedSessionDuration / 60)))
-                    .replace('{task}', taskName || (language === 'fa' ? 'تمرکز' : 'Focus'))}
+                    .replace('{mins}', localizeDigits(Math.round(completedSessionDuration / 60)))
+                    .replace('{task}', taskName || t('focus.defaultTaskLabel', 'Focus'))}
                 </p>
               </div>
 
               {/* Mood / Flow Rating */}
               <div className="space-y-2">
-                <label className="block text-xs font-bold text-[#151E14] dark:text-[#E8F2E4] text-center">
+                <label className="block text-xs font-bold text-ink dark:text-ink text-center">
                   {t('focus.reflectionPrompt')}
                 </label>
                 <div className="flex justify-center gap-2">
                   {[
-                    { rating: 1, label: language === 'fa' ? '😫 سخت / مه مغزی' : '😫 Hard/Foggy' },
-                    { rating: 2, label: language === 'fa' ? '😐 متوسط' : '😐 Okay' },
-                    { rating: 3, label: language === 'fa' ? '🙂 خوب' : '🙂 Good' },
-                    { rating: 4, label: language === 'fa' ? '⚡ روان' : '⚡ Flowing' },
-                    { rating: 5, label: language === 'fa' ? '🚀 غوطه‌وری کامل' : '🚀 Hyperfocus' },
+                    { rating: 1, label: t('focus.rate1', '😫 Hard/Foggy') },
+                    { rating: 2, label: t('focus.rate2', '😐 Okay') },
+                    { rating: 3, label: t('focus.rate3', '🙂 Good') },
+                    { rating: 4, label: t('focus.rate4', '⚡ Flowing') },
+                    { rating: 5, label: t('focus.rate5', '🚀 Hyperfocus') },
                   ].map((r) => (
                     <button
                       key={r.rating}
                       onClick={() => setReflectionRating(r.rating)}
                       className={`p-2 rounded-xl text-xs transition-all flex flex-col items-center ${
                         reflectionRating === r.rating
-                          ? 'bg-[#80D141] text-[#0F2600] font-bold shadow-xs'
-                          : 'bg-[#EDF6E8] dark:bg-[#1C281A] text-[#485B44] dark:text-[#9EB598]'
+                          ? 'bg-accent text-accent-fg font-bold shadow-xs'
+                          : 'bg-surface-muted dark:bg-surface-sunk text-ink-muted dark:text-ink-muted'
                       }`}
                     >
                       <span>{r.label.split(' ')[0]}</span>
@@ -942,7 +972,7 @@ export const FocusTracker: React.FC<FocusTrackerProps> = ({
 
               {/* Quick Win Note */}
               <div>
-                <label className="block text-xs font-bold text-[#151E14] dark:text-[#E8F2E4] mb-1">
+                <label className="block text-xs font-bold text-ink dark:text-ink mb-1">
                   {t('focus.winPrompt')}
                 </label>
                 <input
@@ -950,7 +980,7 @@ export const FocusTracker: React.FC<FocusTrackerProps> = ({
                   value={reflectionNote}
                   onChange={(e) => setReflectionNote(e.target.value)}
                   placeholder={t('focus.winPlaceholder')}
-                  className="w-full px-3 py-2 rounded-2xl bg-[#EDF6E8] dark:bg-[#1C281A] border border-[#DCEAD4] dark:border-[#263722] text-xs text-[#151E14] dark:text-[#E8F2E4] focus:outline-none focus:ring-2 focus:ring-[#80D141]"
+                  className="w-full px-3 py-2 rounded-2xl bg-surface-muted dark:bg-surface-sunk border border-line dark:border-line text-xs text-ink dark:text-ink focus:outline-none focus:ring-2 focus:ring-accent"
                 />
               </div>
 
@@ -958,7 +988,7 @@ export const FocusTracker: React.FC<FocusTrackerProps> = ({
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   onClick={handleSaveReflection}
-                  className="w-full py-2.5 rounded-full bg-[#80D141] hover:bg-[#72BF36] text-[#0F2600] font-bold text-xs shadow-md"
+                  className="w-full py-2.5 rounded-full bg-accent hover:bg-accent-hover text-accent-fg font-bold text-xs shadow-md"
                 >
                   {t('focus.saveWin')}
                 </button>
@@ -972,14 +1002,15 @@ export const FocusTracker: React.FC<FocusTrackerProps> = ({
       <AnimatePresence>
         {showPresetManagerModal && (
           <motion.div
-            initial={{ opacity: 0, y: 16 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 16 }}
-            transition={{ duration: 0.22, ease: 'easeOut' }}
-            className="fixed inset-0 z-50 bg-[#F4F8F1] dark:bg-[#0E170C] flex flex-col overflow-hidden"
+            dir={isRtl ? 'rtl' : 'ltr'}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={FADE_TRANSITION}
+            className="fixed inset-0 z-50 bg-canvas dark:bg-canvas flex flex-col overflow-hidden"
           >
             {/* Top Navigation Bar */}
-            <header className="h-16 sm:h-20 bg-white/95 dark:bg-[#152014]/95 backdrop-blur-md border-b border-[#DCEAD4] dark:border-[#263722] px-4 sm:px-8 flex items-center justify-between shrink-0 shadow-xs z-10">
+            <header className="h-16 sm:h-20 bg-white/95 dark:bg-surface/95 backdrop-blur-md border-b border-line dark:border-line px-4 sm:px-8 flex items-center justify-between shrink-0 shadow-xs z-10">
               <div className="flex items-center gap-3 sm:gap-4 min-w-0">
                 <button
                   type="button"
@@ -995,9 +1026,9 @@ export const FocusTracker: React.FC<FocusTrackerProps> = ({
                       setPresetFormError(null);
                     }
                   }}
-                  className="flex items-center gap-2 px-3 sm:px-4 py-2 sm:py-2.5 rounded-2xl bg-[#EDF6E8] dark:bg-[#1E2B1A] hover:bg-[#DDF4CD] dark:hover:bg-[#283A23] text-[#245209] dark:text-[#80D141] font-bold text-xs sm:text-sm transition-all cursor-pointer shadow-xs active:scale-95 shrink-0"
+                  className="flex items-center gap-2 px-3 sm:px-4 py-2 sm:py-2.5 rounded-2xl bg-surface-muted dark:bg-surface-sunk hover:bg-accent-tint-hover dark:hover:bg-surface-hover text-accent-text dark:text-accent font-bold text-xs sm:text-sm transition-colors duration-150 ease-out cursor-pointer shadow-xs shrink-0"
                 >
-                  {language === 'fa' ? <ArrowRight className="w-4 h-4" /> : <ArrowLeft className="w-4 h-4" />}
+                  <ArrowLeft className="w-4 h-4 rtl:rotate-180" />
                   <span>
                     {(isCreatingNewPreset || editingPreset)
                       ? t('focus.backToPresets', 'Back to Presets')
@@ -1005,17 +1036,19 @@ export const FocusTracker: React.FC<FocusTrackerProps> = ({
                   </span>
                 </button>
 
-                <div className="hidden md:flex items-center gap-2.5 border-l rtl:border-l-0 rtl:border-r border-[#DCEAD4] dark:border-[#263722] pl-3.5 rtl:pl-0 rtl:pr-3.5 min-w-0">
-                  <div className="w-9 h-9 rounded-2xl bg-[#E8F8D8] dark:bg-[#1E3800] text-[#1E4300] dark:text-[#80D141] flex items-center justify-center shadow-xs shrink-0">
+                <div className="hidden md:flex items-center gap-2.5 border-l rtl:border-l-0 rtl:border-r border-line dark:border-line pl-3.5 rtl:pl-0 rtl:pr-3.5 min-w-0">
+                  <div className="w-9 h-9 rounded-2xl bg-accent-tint dark:bg-accent-tint text-accent-text dark:text-accent flex items-center justify-center shadow-xs shrink-0">
                     <Sliders className="w-4.5 h-4.5" />
                   </div>
                   <div className="min-w-0">
-                    <h2 className="text-base font-bold text-[#151E14] dark:text-[#E8F2E4] font-display truncate">
+                    <h2 className="text-base font-bold text-ink dark:text-ink font-display truncate">
                       {t('focus.presetsTitle', 'Focus Timer Presets')}
                     </h2>
-                    <p className="text-[11px] text-[#485B44] dark:text-[#9EB598] truncate">
-                      {t('focus.managePresetsSub', 'Customize timer durations, emoji icons, and focus modes')}
-                    </p>
+                    {!hideExtraInfo && (
+                      <p className="text-[11px] text-ink-muted dark:text-ink-muted truncate">
+                        {t('focus.managePresetsSub', 'Customize timer durations, emoji icons, and focus modes')}
+                      </p>
+                    )}
                   </div>
                 </div>
               </div>
@@ -1026,7 +1059,7 @@ export const FocusTracker: React.FC<FocusTrackerProps> = ({
                   <button
                     type="button"
                     onClick={handleResetPresets}
-                    className="px-3 sm:px-3.5 py-2 sm:py-2.5 rounded-xl bg-[#EDF6E8] dark:bg-[#1E2B1A] hover:bg-[#E2F2D9] dark:hover:bg-[#283A23] text-[#245209] dark:text-[#80D141] text-xs sm:text-sm font-bold border border-[#DCEAD4] dark:border-[#263722] flex items-center gap-1.5 transition-colors cursor-pointer shadow-xs active:scale-95"
+                    className="px-3 sm:px-3.5 py-2 sm:py-2.5 rounded-xl bg-surface-muted dark:bg-surface-sunk hover:bg-surface-hover dark:hover:bg-surface-hover text-accent-text dark:text-accent text-xs sm:text-sm font-bold border border-line dark:border-line flex items-center gap-1.5 transition-colors duration-150 ease-out cursor-pointer shadow-xs"
                     title={t('focus.resetPresets', 'Reset to Defaults')}
                     aria-label={t('focus.resetPresets', 'Reset Defaults')}
                   >
@@ -1038,7 +1071,7 @@ export const FocusTracker: React.FC<FocusTrackerProps> = ({
                     type="button"
                     id="btn-add-new-preset-header"
                     onClick={handleOpenAddPreset}
-                    className="px-3.5 sm:px-4 py-2 sm:py-2.5 rounded-xl bg-[#80D141] hover:bg-[#72BF36] text-[#0F2600] text-xs sm:text-sm font-bold shadow-xs flex items-center gap-1.5 transition-all cursor-pointer active:scale-95"
+                    className="px-3.5 sm:px-4 py-2 sm:py-2.5 rounded-xl bg-accent hover:bg-accent-hover text-accent-fg text-xs sm:text-sm font-bold shadow-xs flex items-center gap-1.5 transition-colors duration-150 ease-out cursor-pointer"
                   >
                     <Plus className="w-4 h-4 stroke-[2.5]" />
                     <span>{t('focus.addPreset', 'Add Preset')}</span>
@@ -1055,9 +1088,10 @@ export const FocusTracker: React.FC<FocusTrackerProps> = ({
                 <AnimatePresence>
                   {presetSuccessMsg && (
                     <motion.div
-                      initial={{ opacity: 0, y: -10 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, y: -10 }}
+                      initial={{ opacity: 0 }}
+                      animate={{ opacity: 1 }}
+                      exit={{ opacity: 0 }}
+                      transition={FAST_FADE}
                       className="p-3.5 rounded-2xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-300 dark:border-emerald-800 text-sm font-bold text-emerald-800 dark:text-emerald-200 flex items-center gap-2.5 shadow-sm"
                     >
                       <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
@@ -1070,9 +1104,10 @@ export const FocusTracker: React.FC<FocusTrackerProps> = ({
                 <AnimatePresence>
                   {presetFormError && (
                     <motion.div
-                      initial={{ opacity: 0, y: -10 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, y: -10 }}
+                      initial={{ opacity: 0 }}
+                      animate={{ opacity: 1 }}
+                      exit={{ opacity: 0 }}
+                      transition={FAST_FADE}
                       className="p-3.5 rounded-2xl bg-rose-50 dark:bg-rose-950/60 border border-rose-300 dark:border-rose-800 text-sm font-bold text-rose-800 dark:text-rose-200 flex items-center gap-2.5 shadow-sm"
                     >
                       <AlertCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
@@ -1088,21 +1123,23 @@ export const FocusTracker: React.FC<FocusTrackerProps> = ({
                       e.preventDefault();
                       handleSavePresetForm();
                     }}
-                    className="bg-white dark:bg-[#182316] rounded-3xl p-5 sm:p-8 shadow-sm border border-[#DCEAD4] dark:border-[#263722] space-y-6"
+                    className="bg-white dark:bg-surface rounded-3xl p-5 sm:p-8 shadow-sm border border-line dark:border-line space-y-6"
                   >
-                    <div className="flex items-center gap-3 pb-4 border-b border-[#DCEAD4] dark:border-[#263722]">
-                      <div className="w-10 h-10 rounded-2xl bg-[#E8F8D8] dark:bg-[#1E3800] text-[#1E4300] dark:text-[#80D141] flex items-center justify-center text-lg shrink-0">
+                    <div className="flex items-center gap-3 pb-4 border-b border-line dark:border-line">
+                      <div className="w-10 h-10 rounded-2xl bg-accent-tint dark:bg-accent-tint text-accent-text dark:text-accent flex items-center justify-center text-lg shrink-0">
                         {presetFormIcon || '⏱️'}
                       </div>
                       <div>
-                        <h3 className="font-bold text-base sm:text-lg text-[#151E14] dark:text-[#E8F2E4] font-display">
+                        <h3 className="font-bold text-base sm:text-lg text-ink dark:text-ink font-display">
                           {isCreatingNewPreset
                             ? t('focus.createPresetTitle', 'Create New Focus Preset')
                             : `${t('focus.editPresetTitle', 'Edit Preset')}${presetFormLabel ? `: ${presetFormLabel}` : ''}`}
                         </h3>
-                        <p className="text-xs text-[#485B44] dark:text-[#9EB598]">
-                          {t('focus.presetFormSub', 'Configure duration, icon, and label, and review live card appearance')}
-                        </p>
+                        {!hideExtraInfo && (
+                          <p className="text-xs text-ink-muted dark:text-ink-muted">
+                            {t('focus.presetFormSub', 'Configure duration, icon, and label, and review live card appearance')}
+                          </p>
+                        )}
                       </div>
                     </div>
 
@@ -1111,7 +1148,7 @@ export const FocusTracker: React.FC<FocusTrackerProps> = ({
                       <div className="lg:col-span-7 space-y-5">
                         {/* Preset Name */}
                         <div>
-                          <label className="block text-xs sm:text-sm font-bold text-[#151E14] dark:text-[#E8F2E4] mb-1.5">
+                          <label className="block text-xs sm:text-sm font-bold text-ink dark:text-ink mb-1.5">
                             {t('focus.presetName', 'Preset Name')} *
                           </label>
                           <input
@@ -1119,7 +1156,7 @@ export const FocusTracker: React.FC<FocusTrackerProps> = ({
                             value={presetFormLabel}
                             onChange={(e) => setPresetFormLabel(e.target.value)}
                             placeholder={t('focus.presetNamePlaceholder', 'e.g. Ultra Deep Work, Power Nap...')}
-                            className="w-full px-4 py-3 rounded-2xl bg-[#F8FAF5] dark:bg-[#202D1D] border border-[#DCEAD4] dark:border-[#2E402B] text-sm text-[#151E14] dark:text-[#E8F2E4] focus:outline-none focus:ring-2 focus:ring-[#80D141] font-semibold"
+                            className="w-full px-4 py-3 rounded-2xl bg-surface dark:bg-surface-muted border border-line dark:border-line-strong text-sm text-ink dark:text-ink focus:outline-none focus:ring-2 focus:ring-accent font-semibold"
                             required
                             autoFocus
                           />
@@ -1127,7 +1164,7 @@ export const FocusTracker: React.FC<FocusTrackerProps> = ({
 
                         {/* Duration in Minutes */}
                         <div>
-                          <label className="block text-xs sm:text-sm font-bold text-[#151E14] dark:text-[#E8F2E4] mb-1.5">
+                          <label className="block text-xs sm:text-sm font-bold text-ink dark:text-ink mb-1.5">
                             {t('focus.presetMinutes', 'Duration (Minutes, 0 for Flowmodoro)')} *
                           </label>
                           <div className="flex items-center gap-3">
@@ -1137,22 +1174,22 @@ export const FocusTracker: React.FC<FocusTrackerProps> = ({
                               max={360}
                               value={presetFormMinutes}
                               onChange={(e) => setPresetFormMinutes(Math.max(0, parseInt(e.target.value, 10) || 0))}
-                              className="w-32 px-4 py-3 rounded-2xl bg-[#F8FAF5] dark:bg-[#202D1D] border border-[#DCEAD4] dark:border-[#2E402B] text-base text-[#151E14] dark:text-[#E8F2E4] focus:outline-none focus:ring-2 focus:ring-[#80D141] font-mono text-center font-bold"
+                              className="w-32 px-4 py-3 rounded-2xl bg-surface dark:bg-surface-muted border border-line dark:border-line-strong text-base text-ink dark:text-ink focus:outline-none focus:ring-2 focus:ring-accent font-mono text-center font-bold"
                               required
                             />
-                            <span className="text-xs sm:text-sm text-[#485B44] dark:text-[#9EB598] font-medium">
+                            <span className="text-xs sm:text-sm text-ink-muted dark:text-ink-muted font-medium">
                               {presetFormMinutes === 0
                                 ? `🚀 ${t('focus.flowCountdownNote', 'Open-ended count-up flowmodoro')}`
                                 : t('focus.minsCountdownNote', '{mins} minutes countdown timer').replace(
                                     '{mins}',
-                                    language === 'fa' ? toPersianDigits(presetFormMinutes) : String(presetFormMinutes)
+                                    localizeDigits(presetFormMinutes)
                                   )}
                             </span>
                           </div>
 
                           {/* Quick pick buttons */}
                           <div className="flex items-center gap-1.5 mt-3 flex-wrap">
-                            <span className="text-xs text-[#485B44] dark:text-[#9EB598] font-bold me-1">
+                            <span className="text-xs text-ink-muted dark:text-ink-muted font-bold me-1">
                               {t('focus.quickSet', 'Quick set:')}
                             </span>
                             {[5, 15, 20, 25, 45, 60, 90, 0].map((mins) => (
@@ -1165,13 +1202,13 @@ export const FocusTracker: React.FC<FocusTrackerProps> = ({
                                 }}
                                 className={`px-2.5 py-1 rounded-xl text-xs font-bold transition-all cursor-pointer tabular-nums ${
                                   presetFormMinutes === mins
-                                    ? 'bg-[#80D141] text-[#0F2600] shadow-xs'
-                                    : 'bg-[#F8FAF5] dark:bg-[#202D1D] text-[#485B44] dark:text-[#9EB598] hover:bg-[#E8F8D8] border border-[#DCEAD4] dark:border-[#2E402B]'
+                                    ? 'bg-accent text-accent-fg shadow-xs'
+                                    : 'bg-surface dark:bg-surface-muted text-ink-muted dark:text-ink-muted hover:bg-accent-tint border border-line dark:border-line-strong'
                                 }`}
                               >
                                 {mins === 0
                                   ? t('focus.flowShort', 'Flow')
-                                  : `${language === 'fa' ? toPersianDigits(mins) : mins}${t('focus.minsShort', 'm')}`}
+                                  : `${localizeDigits(mins)}${t('focus.minsShort', 'm')}`}
                               </button>
                             ))}
                           </div>
@@ -1179,7 +1216,7 @@ export const FocusTracker: React.FC<FocusTrackerProps> = ({
 
                         {/* Emoji Icon Picker */}
                         <div>
-                          <label className="block text-xs sm:text-sm font-bold text-[#151E14] dark:text-[#E8F2E4] mb-1.5">
+                          <label className="block text-xs sm:text-sm font-bold text-ink dark:text-ink mb-1.5">
                             {t('focus.presetIcon', 'Emoji Icon')}
                           </label>
                           <div className="flex items-center gap-3 mb-2.5">
@@ -1188,9 +1225,9 @@ export const FocusTracker: React.FC<FocusTrackerProps> = ({
                               value={presetFormIcon}
                               onChange={(e) => setPresetFormIcon(e.target.value)}
                               maxLength={4}
-                              className="w-16 h-12 rounded-2xl bg-[#F8FAF5] dark:bg-[#202D1D] border border-[#DCEAD4] dark:border-[#2E402B] text-2xl text-center focus:outline-none focus:ring-2 focus:ring-[#80D141] shadow-inner"
+                              className="w-16 h-12 rounded-2xl bg-surface dark:bg-surface-muted border border-line dark:border-line-strong text-2xl text-center focus:outline-none focus:ring-2 focus:ring-accent shadow-inner"
                             />
-                            <span className="text-xs text-[#485B44] dark:text-[#9EB598]">
+                            <span className="text-xs text-ink-muted dark:text-ink-muted">
                               {t('focus.iconHint', 'or click any icon below to select:')}
                             </span>
                           </div>
@@ -1203,10 +1240,10 @@ export const FocusTracker: React.FC<FocusTrackerProps> = ({
                                   soundEngine.playPop();
                                   setPresetFormIcon(emoji);
                                 }}
-                                className={`w-10 h-10 rounded-2xl text-lg flex items-center justify-center transition-all cursor-pointer ${
+                                className={`w-10 h-10 rounded-2xl text-lg flex items-center justify-center transition-colors duration-150 ease-out cursor-pointer ${
                                   presetFormIcon === emoji
-                                    ? 'bg-[#80D141] scale-110 shadow-md ring-2 ring-[#80D141]'
-                                    : 'bg-[#F8FAF5] dark:bg-[#202D1D] hover:bg-[#E8F8D8] dark:hover:bg-[#2A3E26] border border-[#DCEAD4] dark:border-[#2E402B]'
+                                    ? 'bg-accent shadow-md ring-2 ring-accent'
+                                    : 'bg-surface dark:bg-surface-muted hover:bg-accent-tint dark:hover:bg-line-strong border border-line dark:border-line-strong'
                                 }`}
                               >
                                 {emoji}
@@ -1217,7 +1254,7 @@ export const FocusTracker: React.FC<FocusTrackerProps> = ({
 
                         {/* Description */}
                         <div>
-                          <label className="block text-xs sm:text-sm font-bold text-[#151E14] dark:text-[#E8F2E4] mb-1.5">
+                          <label className="block text-xs sm:text-sm font-bold text-ink dark:text-ink mb-1.5">
                             {t('focus.presetDesc', 'Description (Optional)')}
                           </label>
                           <input
@@ -1225,46 +1262,48 @@ export const FocusTracker: React.FC<FocusTrackerProps> = ({
                             value={presetFormDesc}
                             onChange={(e) => setPresetFormDesc(e.target.value)}
                             placeholder={t('focus.presetDescPlaceholder', 'e.g. 60 min sustained deep flow')}
-                            className="w-full px-4 py-3 rounded-2xl bg-[#F8FAF5] dark:bg-[#202D1D] border border-[#DCEAD4] dark:border-[#2E402B] text-xs sm:text-sm text-[#151E14] dark:text-[#E8F2E4] focus:outline-none focus:ring-2 focus:ring-[#80D141]"
+                            className="w-full px-4 py-3 rounded-2xl bg-surface dark:bg-surface-muted border border-line dark:border-line-strong text-xs sm:text-sm text-ink dark:text-ink focus:outline-none focus:ring-2 focus:ring-accent"
                           />
                         </div>
                       </div>
 
                       {/* Right: Live Interactive Tile Preview */}
-                      <div className="lg:col-span-5 flex flex-col justify-between p-5 sm:p-6 rounded-3xl bg-[#F8FAF5] dark:bg-[#1E2B1A] border border-[#DCEAD4] dark:border-[#2A3E26]">
+                      <div className="lg:col-span-5 flex flex-col justify-between p-5 sm:p-6 rounded-3xl bg-surface dark:bg-surface-sunk border border-line dark:border-line-strong">
                         <div>
-                          <span className="text-xs font-bold uppercase tracking-wider text-[#3B7E10] dark:text-[#80D141] block mb-2">
+                          <span className="text-xs font-bold uppercase tracking-wider text-accent-text dark:text-accent block mb-2">
                             {t('focus.livePreviewTitle', 'Live Tile Preview')}
                           </span>
-                          <p className="text-xs text-[#485B44] dark:text-[#9EB598] mb-5">
-                            {t('focus.livePreviewDesc', 'This is how your preset button will appear in the focus timer bar:')}
-                          </p>
+                          {!hideExtraInfo && (
+                            <p className="text-xs text-ink-muted dark:text-ink-muted mb-5">
+                              {t('focus.livePreviewDesc', 'This is how your preset button will appear in the focus timer bar:')}
+                            </p>
+                          )}
 
                           {/* Preview Tile */}
-                          <div className="max-w-[220px] mx-auto p-4 rounded-3xl bg-[#80D141] text-[#0F2600] shadow-md border border-[#80D141] flex flex-col items-center justify-between text-center min-h-[110px] gap-2">
+                          <div className="max-w-[220px] mx-auto p-4 rounded-3xl bg-accent text-accent-fg shadow-md border border-accent flex flex-col items-center justify-between text-center min-h-[110px] gap-2">
                             <span className="text-2xl">{presetFormIcon || '⏱️'}</span>
                             <span className="font-bold text-sm leading-tight">
                               {presetFormLabel.trim() || t('focus.presetName', 'Preset Name')}
                             </span>
-                            <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#0F2600]/15 text-[#0F2600] tabular-nums">
+                            <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-accent-fg/15 text-accent-fg tabular-nums">
                               {presetFormMinutes === 0
                                 ? t('focus.modeFlow', 'Flowmodoro')
-                                : `${language === 'fa' ? toPersianDigits(presetFormMinutes) : presetFormMinutes} ${t('focus.minsUnit')}`}
+                                : `${localizeDigits(presetFormMinutes)} ${t('focus.minsUnit')}`}
                             </span>
                           </div>
 
                           {presetFormDesc && (
-                            <p className="text-center text-xs text-[#485B44] dark:text-[#9EB598] mt-3 italic">
+                            <p className="text-center text-xs text-ink-muted dark:text-ink-muted mt-3 italic">
                               "{presetFormDesc}"
                             </p>
                           )}
                         </div>
 
                         {/* Form Save Button in Preview Column */}
-                        <div className="pt-6 mt-6 border-t border-[#DCEAD4] dark:border-[#2A3E26]">
+                        <div className="pt-6 mt-6 border-t border-line dark:border-line-strong">
                           <button
                             type="submit"
-                            className="w-full py-3 rounded-2xl bg-[#80D141] hover:bg-[#72BF36] text-[#0F2600] text-xs sm:text-sm font-bold shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer active:scale-95"
+                            className="w-full py-3 rounded-2xl bg-accent hover:bg-accent-hover text-accent-fg text-xs sm:text-sm font-bold shadow-md transition-colors duration-150 ease-out flex items-center justify-center gap-2 cursor-pointer"
                           >
                             <Check className="w-4 h-4 stroke-[3]" />
                             <span>{t('focus.savePreset', 'Save Preset')}</span>
@@ -1277,22 +1316,24 @@ export const FocusTracker: React.FC<FocusTrackerProps> = ({
                   /* View 2: Presets Grid List */
                   <div className="space-y-6">
                     {/* Header Banner & Stats */}
-                    <div className="bg-white dark:bg-[#182316] rounded-3xl p-5 sm:p-6 shadow-sm border border-[#DCEAD4] dark:border-[#263722] space-y-1">
+                    <div className="bg-white dark:bg-surface rounded-3xl p-5 sm:p-6 shadow-sm border border-line dark:border-line space-y-1">
                       <div className="flex items-center gap-2">
-                        <Sliders className="w-4 h-4 text-[#3B7E10] dark:text-[#80D141] shrink-0" />
-                        <h3 className="font-bold text-base text-[#151E14] dark:text-[#E8F2E4] font-display tabular-nums">
+                        <Sliders className="w-4 h-4 text-accent-text dark:text-accent shrink-0" />
+                        <h3 className="font-bold text-base text-ink dark:text-ink font-display tabular-nums">
                           {t('focus.presetsConfiguredCount', '{count} Focus Presets Configured').replace(
                             '{count}',
-                            language === 'fa' ? toPersianDigits(presetsList.length) : String(presetsList.length)
+                            localizeDigits(presetsList.length)
                           )}
                         </h3>
                       </div>
-                      <p className="text-xs text-[#485B44] dark:text-[#9EB598]">
-                        {t(
-                          'focus.presetsManagerHint',
-                          'Click any preset to activate it immediately in the timer, or use Edit/Delete to customize'
-                        )}
-                      </p>
+                      {!hideExtraInfo && (
+                        <p className="text-xs text-ink-muted dark:text-ink-muted">
+                          {t(
+                            'focus.presetsManagerHint',
+                            'Click any preset to activate it immediately in the timer, or use Edit/Delete to customize'
+                          )}
+                        </p>
+                      )}
                     </div>
 
                     {/* Presets Grid */}
@@ -1305,41 +1346,41 @@ export const FocusTracker: React.FC<FocusTrackerProps> = ({
                             key={preset.id || idx}
                             className={`p-5 rounded-3xl border transition-all flex flex-col justify-between gap-4 ${
                               isCurrentActive
-                                ? 'bg-[#80D141]/10 dark:bg-[#80D141]/15 border-[#80D141] ring-2 ring-[#80D141]/30 shadow-sm'
-                                : 'bg-white dark:bg-[#182316] border-[#DCEAD4] dark:border-[#263722] hover:border-[#80D141]/50 shadow-2xs'
+                                ? 'bg-accent/10 dark:bg-accent/15 border-accent ring-2 ring-accent/30 shadow-sm'
+                                : 'bg-white dark:bg-surface border-line dark:border-line hover:border-accent/50 shadow-2xs'
                             }`}
                           >
                             <div className="space-y-3">
                               <div className="flex items-start justify-between gap-2">
-                                <span className="w-12 h-12 rounded-2xl bg-[#EDF6E8] dark:bg-[#263722] border border-[#DCEAD4] dark:border-[#33482E] flex items-center justify-center text-2xl shrink-0 shadow-xs">
+                                <span className="w-12 h-12 rounded-2xl bg-surface-muted dark:bg-surface-muted border border-line dark:border-line-strong flex items-center justify-center text-2xl shrink-0 shadow-xs">
                                   {preset.icon || '⏱️'}
                                 </span>
 
                                 <div className="flex items-center gap-1.5 flex-wrap justify-end">
                                   {isCurrentActive && (
-                                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#80D141] text-[#0F2600] flex items-center gap-1 shadow-2xs">
+                                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-accent text-accent-fg flex items-center gap-1 shadow-2xs">
                                       <Check className="w-3 h-3 stroke-[3]" />
                                       <span>{t('focus.presetActiveBadge', 'Active')}</span>
                                     </span>
                                   )}
-                                  <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-[#EDF6E8] dark:bg-[#233520] text-[#3B7E10] dark:text-[#80D141] border border-[#D0E2C8] dark:border-[#2E432A] tabular-nums">
+                                  <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-surface-muted dark:bg-surface-hover text-accent-text dark:text-accent border border-line dark:border-line-strong tabular-nums">
                                     {preset.minutes === 0
                                       ? t('focus.modeFlow', 'Flowmodoro')
-                                      : `${language === 'fa' ? toPersianDigits(preset.minutes) : preset.minutes} ${t('focus.minsUnit')}`}
+                                      : `${localizeDigits(preset.minutes)} ${t('focus.minsUnit')}`}
                                   </span>
                                 </div>
                               </div>
 
                               <div>
-                                <h4 className="font-bold text-base text-[#151E14] dark:text-[#E8F2E4] truncate">
+                                <h4 className="font-bold text-base text-ink dark:text-ink truncate">
                                   {localized.label}
                                 </h4>
                                 {localized.desc ? (
-                                  <p className="text-xs text-[#485B44] dark:text-[#9EB598] line-clamp-2 mt-1">
+                                  <p className="text-xs text-ink-muted dark:text-ink-muted line-clamp-2 mt-1">
                                     {localized.desc}
                                   </p>
                                 ) : (
-                                  <p className="text-xs text-[#79747E] dark:text-[#7D9179] mt-1 italic">
+                                  <p className="text-xs text-ink-muted dark:text-ink-soft mt-1 italic">
                                     {t('focus.noDescription', 'No description')}
                                   </p>
                                 )}
@@ -1347,9 +1388,9 @@ export const FocusTracker: React.FC<FocusTrackerProps> = ({
                             </div>
 
                             {/* Card Footer Actions */}
-                            <div className="pt-3 border-t border-[#DCEAD4]/80 dark:border-[#263722] flex items-center justify-between gap-2">
+                            <div className="pt-3 border-t border-line/80 dark:border-line flex items-center justify-between gap-2">
                               {isCurrentActive ? (
-                                <span className="text-xs font-bold text-[#3B7E10] dark:text-[#80D141] flex items-center gap-1">
+                                <span className="text-xs font-bold text-accent-text dark:text-accent flex items-center gap-1">
                                   <Check className="w-3.5 h-3.5 stroke-[2.5]" />
                                   <span>{t('focus.currentMode', 'Current Mode')}</span>
                                 </span>
@@ -1364,7 +1405,7 @@ export const FocusTracker: React.FC<FocusTrackerProps> = ({
                                     );
                                     setTimeout(() => setPresetSuccessMsg(null), 2500);
                                   }}
-                                  className="px-3 py-1.5 rounded-xl bg-[#EDF6E8] dark:bg-[#22301F] hover:bg-[#DDF4CD] text-[#245209] dark:text-[#80D141] text-xs font-bold transition-all cursor-pointer shadow-2xs"
+                                  className="px-3 py-1.5 rounded-xl bg-surface-muted dark:bg-surface-hover hover:bg-accent-tint-hover dark:hover:bg-line-strong text-accent-text dark:text-accent border border-line dark:border-line-strong text-xs font-bold transition-all cursor-pointer shadow-2xs"
                                 >
                                   {t('focus.setAsActive', 'Set as Active')}
                                 </button>
@@ -1374,7 +1415,7 @@ export const FocusTracker: React.FC<FocusTrackerProps> = ({
                                 <button
                                   type="button"
                                   onClick={() => handleOpenEditPreset(preset)}
-                                  className="p-2 rounded-xl bg-[#F8FAF5] dark:bg-[#263722] hover:bg-[#E8F8D8] dark:hover:bg-[#2E4229] text-[#485B44] dark:text-[#9EB598] hover:text-[#151E14] dark:hover:text-[#E8F2E4] border border-[#DCEAD4] dark:border-[#33482E] transition-all cursor-pointer shadow-2xs"
+                                  className="p-2 rounded-xl bg-surface dark:bg-surface-muted hover:bg-accent-tint dark:hover:bg-surface-hover text-ink dark:text-ink border border-line-strong dark:border-line-strong transition-all cursor-pointer shadow-2xs"
                                   title={t('focus.editPreset', 'Edit Preset')}
                                 >
                                   <Pencil className="w-3.5 h-3.5" />
@@ -1384,7 +1425,7 @@ export const FocusTracker: React.FC<FocusTrackerProps> = ({
                                   type="button"
                                   onClick={() => handleDeletePreset(preset.id)}
                                   disabled={presetsList.length <= 1}
-                                  className="p-2 rounded-xl bg-[#F8FAF5] dark:bg-[#263722] hover:bg-rose-50 dark:hover:bg-rose-950/40 text-[#485B44] dark:text-[#9EB598] hover:text-rose-600 dark:hover:text-rose-400 border border-[#DCEAD4] dark:border-[#33482E] disabled:opacity-30 disabled:cursor-not-allowed transition-all cursor-pointer shadow-2xs"
+                                  className="p-2 rounded-xl bg-surface dark:bg-surface-muted hover:bg-rose-50 dark:hover:bg-rose-950/40 text-ink-muted dark:text-ink/80 hover:text-rose-600 dark:hover:text-rose-400 border border-line-strong dark:border-line-strong disabled:opacity-30 disabled:cursor-not-allowed transition-all cursor-pointer shadow-2xs"
                                   title={t('focus.deletePreset', 'Delete Preset')}
                                 >
                                   <Trash2 className="w-3.5 h-3.5" />
