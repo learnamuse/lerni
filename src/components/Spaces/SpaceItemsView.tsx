@@ -7,6 +7,7 @@ import {
   Search,
   X,
   ArrowLeft,
+  ArrowRight,
   Check,
   BookOpenText,
   ChevronDown,
@@ -27,6 +28,7 @@ import {
   getSpaceContrastColor,
 } from './spaceIcons';
 import { SpaceDetailView } from './SpaceDetailView';
+import { FloatingInput } from '../common/FloatingField';
 
 interface SpaceItemsViewProps {
   items: SpaceItem[];
@@ -78,6 +80,7 @@ export const SpaceItemsView: React.FC<SpaceItemsViewProps> = ({
   const [editingItem, setEditingItem] = useState<SpaceItem | null>(null);
 
   // Modal form state
+  const [modalStep, setModalStep] = useState(0);
   const [titleInput, setTitleInput] = useState('');
   const [iconInput, setIconInput] = useState<SpaceIconId>('Briefcase');
   const [colorInput, setColorInput] = useState<string>(DEFAULT_SPACE_COLOR);
@@ -220,6 +223,7 @@ export const SpaceItemsView: React.FC<SpaceItemsViewProps> = ({
 
   const openCreateModal = () => {
     setEditingItem(null);
+    setModalStep(0);
     setTitleInput('');
     setIconInput('Briefcase');
     setColorInput(DEFAULT_SPACE_COLOR);
@@ -230,6 +234,7 @@ export const SpaceItemsView: React.FC<SpaceItemsViewProps> = ({
   const openEditModal = (item: SpaceItem) => {
     soundEngine.playPop();
     setEditingItem(item);
+    setModalStep(0);
     setTitleInput(item.title);
     setIconInput(item.icon || 'Compass');
     setColorInput(item.color || DEFAULT_SPACE_COLOR);
@@ -262,6 +267,17 @@ export const SpaceItemsView: React.FC<SpaceItemsViewProps> = ({
 
     soundEngine.playGentleChime();
     setIsModalOpen(false);
+  };
+
+  const handleFormSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (modalStep < 2) {
+      if (!titleInput.trim()) return;
+      soundEngine.playPop();
+      setModalStep((s) => s + 1);
+      return;
+    }
+    handleSave();
   };
 
   const formatNum = (n: number) => localizeDigits(n);
@@ -403,26 +419,25 @@ export const SpaceItemsView: React.FC<SpaceItemsViewProps> = ({
               className="overflow-hidden"
             >
               <div className="pt-3 border-t border-line dark:border-line space-y-2.5">
-                <div className="relative">
-                  <Search className="w-4 h-4 absolute start-3.5 top-1/2 -translate-y-1/2 text-ink-soft dark:text-ink-soft pointer-events-none" />
-                  <input
-                    type="text"
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder={t('spaces.searchPlaceholder', 'Search spaces...')}
-                    className="w-full ps-9 pe-9 py-2.5 rounded-2xl bg-canvas dark:bg-canvas border border-line dark:border-line text-xs sm:text-sm text-ink dark:text-ink placeholder-ink-soft dark:placeholder-ink-soft focus:outline-none focus:ring-2 focus:ring-accent"
-                  />
-                  {searchQuery && (
-                    <button
-                      type="button"
-                      onClick={() => setSearchQuery('')}
-                      aria-label={t('common.close', 'Clear')}
-                      className="absolute end-2.5 top-1/2 -translate-y-1/2 p-1 text-ink-soft hover:text-ink dark:hover:text-ink cursor-pointer"
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
-                  )}
-                </div>
+                <FloatingInput
+                  label={t('spaces.searchPlaceholder', 'Search spaces...')}
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  startIcon={<Search className="w-4 h-4" />}
+                  labelBgClassName="bg-white dark:bg-surface"
+                  endAdornment={
+                    searchQuery ? (
+                      <button
+                        type="button"
+                        onClick={() => setSearchQuery('')}
+                        aria-label={t('common.close', 'Clear')}
+                        className="p-1.5 rounded-lg text-ink-soft hover:text-ink dark:hover:text-ink cursor-pointer"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    ) : undefined
+                  }
+                />
 
                 {usedIcons.length > 1 && (
                   <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
@@ -663,7 +678,7 @@ export const SpaceItemsView: React.FC<SpaceItemsViewProps> = ({
                 }
               >
                 {/* Sticky Header */}
-                <div className="shrink-0 sticky top-0 z-20 bg-canvas-soft/95 dark:bg-canvas/95 backdrop-blur-md px-4 sm:px-8 py-3.5 border-b border-line dark:border-surface-hover flex items-center justify-between">
+                <div className="shrink-0 sticky top-0 z-20 bg-canvas-soft/95 dark:bg-canvas/95 backdrop-blur-md px-4 sm:px-8 py-3.5 border-b border-line dark:border-surface-hover flex items-center justify-between gap-3">
                   <div className="flex items-center gap-3 min-w-0">
                     <button
                       type="button"
@@ -685,153 +700,208 @@ export const SpaceItemsView: React.FC<SpaceItemsViewProps> = ({
                       >
                         <PreviewIcon className="w-5 h-5" />
                       </div>
-                      <div className="min-w-0">
-                        <h2 className="font-display text-base sm:text-lg font-bold text-ink dark:text-ink leading-tight truncate">
-                          {editingItem
-                            ? t('spaces.editSpace', 'Edit Space')
-                            : t('spaces.addSpace', 'New Space')}
-                        </h2>
-                        {!hideExtraInfo && (
-                          <p className="text-xs text-ink-muted dark:text-ink-muted font-medium hidden sm:block truncate">
-                            {t(
-                              'spaces.modalSub',
-                              'Spaces defined here can be linked to entries in your Journal and Habits.'
-                            )}
-                          </p>
-                        )}
-                      </div>
+                      <h2 className="font-display text-base sm:text-lg font-bold text-ink dark:text-ink leading-tight truncate min-w-0">
+                        {editingItem
+                          ? t('spaces.editSpace', 'Edit Space')
+                          : t('spaces.addSpace', 'New Space')}
+                      </h2>
                     </div>
                   </div>
+
+                  {!editingItem && modalStep < 2 && titleInput.trim() && (
+                    <button
+                      type="button"
+                      onClick={() => handleSave()}
+                      className="min-h-[40px] px-3.5 py-2 rounded-xl bg-accent-tint dark:bg-accent-tint hover:bg-accent hover:text-accent-fg text-accent-text-strong dark:text-accent text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      <Check className="w-3.5 h-3.5 stroke-[2.5]" />
+                      <span>{t('common.saveNow', 'Save now')}</span>
+                    </button>
+                  )}
                 </div>
 
                 {/* Form Content */}
                 <form
-                  onSubmit={handleSave}
+                  onSubmit={handleFormSubmit}
                   className="flex-1 overflow-y-auto overscroll-contain px-4 sm:px-8 py-6"
                 >
-                  <div className="max-w-xl mx-auto space-y-6">
-                    {/* Space Name */}
-                    <div className="space-y-1.5">
-                      <label
-                        htmlFor="space-title-input"
-                        className="text-xs font-bold text-ink dark:text-ink block"
-                      >
-                        {t('spaces.spaceNameLabel', 'Space Name')}
-                      </label>
-                      <input
-                        ref={titleInputRef}
-                        id="space-title-input"
-                        type="text"
-                        value={titleInput}
-                        onChange={(e) => setTitleInput(e.target.value)}
-                        placeholder={t(
-                          'spaces.spaceTitlePlaceholder',
-                          'e.g., Product Redesign, Cognitive Psychology, Home Renovation...'
-                        )}
-                        className="w-full px-4 py-3 rounded-2xl bg-white dark:bg-surface border border-line dark:border-line text-sm text-ink dark:text-ink focus:outline-none focus:ring-2 focus:ring-accent"
-                        required
-                      />
-                    </div>
+                  <div className="max-w-xl mx-auto">
+                    <AnimatePresence mode="wait">
+                      {modalStep === 0 && (
+                        <motion.div
+                          key="space-step-name"
+                          initial={{ opacity: 0 }}
+                          animate={{ opacity: 1 }}
+                          exit={{ opacity: 0 }}
+                          transition={FAST_FADE}
+                          className="bg-white dark:bg-surface border border-line dark:border-line rounded-[24px] p-4 sm:p-5 shadow-2xs"
+                        >
+                          <FloatingInput
+                            ref={titleInputRef}
+                            id="space-title-input"
+                            type="text"
+                            label={t('spaces.spaceNameLabel', 'Space Name')}
+                            value={titleInput}
+                            onChange={(e) => setTitleInput(e.target.value)}
+                            placeholder={t(
+                              'spaces.spaceTitlePlaceholder',
+                              'e.g., Product Redesign, Cognitive Psychology, Home Renovation...'
+                            )}
+                            required
+                          />
+                        </motion.div>
+                      )}
 
-                    {/* Icon Picker */}
-                    <div className="space-y-2">
-                      <span className="text-xs font-bold text-ink dark:text-ink block">
-                        {t('spaces.spaceIconLabel', 'Icon')}
-                      </span>
-                      <div className="grid grid-cols-4 sm:grid-cols-8 gap-2">
-                        {SPACE_ICON_OPTIONS.map((opt) => {
-                          const IconComp = opt.icon;
-                          const isSelected = iconInput === opt.id;
-                          return (
-                            <button
-                              key={opt.id}
-                              type="button"
-                              aria-label={opt.ariaLabel}
-                              aria-pressed={isSelected}
-                              title={opt.ariaLabel}
-                              onClick={() => {
-                                soundEngine.playPop();
-                                setIconInput(opt.id);
-                              }}
-                              className={`h-11 rounded-2xl flex items-center justify-center border transition-colors duration-150 ease-out cursor-pointer ${
-                                isSelected
-                                  ? 'border-transparent shadow-xs'
-                                  : 'bg-white dark:bg-surface border-line dark:border-line text-ink-muted dark:text-ink-muted hover:bg-surface-muted dark:hover:bg-surface-muted hover:text-ink dark:hover:text-ink'
-                              }`}
-                              style={
-                                isSelected
-                                  ? { backgroundColor: colorInput, color: previewContrast }
-                                  : undefined
-                              }
-                            >
-                              <IconComp className="w-5 h-5" />
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
+                      {modalStep === 1 && (
+                        <motion.div
+                          key="space-step-icon"
+                          initial={{ opacity: 0 }}
+                          animate={{ opacity: 1 }}
+                          exit={{ opacity: 0 }}
+                          transition={FAST_FADE}
+                          className="bg-white dark:bg-surface border border-line dark:border-line rounded-[24px] p-4 sm:p-5 shadow-2xs space-y-3"
+                        >
+                          <span className="text-xs font-bold text-ink dark:text-ink block">
+                            {t('spaces.spaceIconLabel', 'Icon')}
+                          </span>
+                          <div className="grid grid-cols-4 sm:grid-cols-8 gap-2">
+                            {SPACE_ICON_OPTIONS.map((opt) => {
+                              const IconComp = opt.icon;
+                              const isSelected = iconInput === opt.id;
+                              return (
+                                <button
+                                  key={opt.id}
+                                  type="button"
+                                  aria-label={opt.ariaLabel}
+                                  aria-pressed={isSelected}
+                                  title={opt.ariaLabel}
+                                  onClick={() => {
+                                    soundEngine.playPop();
+                                    setIconInput(opt.id);
+                                  }}
+                                  className={`h-11 rounded-2xl flex items-center justify-center border transition-colors duration-150 ease-out cursor-pointer ${
+                                    isSelected
+                                      ? 'border-transparent shadow-xs'
+                                      : 'bg-canvas-soft dark:bg-surface-muted border-line dark:border-line text-ink-muted dark:text-ink-muted hover:bg-surface-muted dark:hover:bg-surface-hover hover:text-ink dark:hover:text-ink'
+                                  }`}
+                                  style={
+                                    isSelected
+                                      ? { backgroundColor: colorInput, color: previewContrast }
+                                      : undefined
+                                  }
+                                >
+                                  <IconComp className="w-5 h-5" />
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </motion.div>
+                      )}
 
-                    {/* Color Swatch Picker */}
-                    <div className="space-y-2">
-                      <span className="text-xs font-bold text-ink dark:text-ink block">
-                        {t('spaces.spaceColorLabel', 'Color')}
-                      </span>
-                      <div className="flex items-center gap-2.5 flex-wrap">
-                        {SPACE_COLOR_SWATCHES.map((swatch) => {
-                          const isSelected = colorInput === swatch;
-                          const checkColor = getSpaceContrastColor(swatch);
-                          return (
-                            <button
-                              key={swatch}
-                              type="button"
-                              aria-label={swatch}
-                              aria-pressed={isSelected}
-                              onClick={() => {
-                                soundEngine.playPop();
-                                setColorInput(swatch);
-                              }}
-                              className={`w-9 h-9 rounded-full flex items-center justify-center transition-shadow duration-150 ease-out cursor-pointer ${
-                                isSelected
-                                  ? 'ring-2 ring-offset-2 ring-ink dark:ring-ink ring-offset-canvas-soft dark:ring-offset-canvas'
-                                  : 'hover:opacity-90'
-                              }`}
-                              style={{ backgroundColor: swatch, color: checkColor }}
-                            >
-                              {isSelected && <Check className="w-4 h-4 stroke-[3]" />}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
+                      {modalStep === 2 && (
+                        <motion.div
+                          key="space-step-color"
+                          initial={{ opacity: 0 }}
+                          animate={{ opacity: 1 }}
+                          exit={{ opacity: 0 }}
+                          transition={FAST_FADE}
+                          className="bg-white dark:bg-surface border border-line dark:border-line rounded-[24px] p-4 sm:p-5 shadow-2xs space-y-3"
+                        >
+                          <span className="text-xs font-bold text-ink dark:text-ink block">
+                            {t('spaces.spaceColorLabel', 'Color')}
+                          </span>
+                          <div className="flex items-center gap-2.5 flex-wrap">
+                            {SPACE_COLOR_SWATCHES.map((swatch) => {
+                              const isSelected = colorInput === swatch;
+                              const checkColor = getSpaceContrastColor(swatch);
+                              return (
+                                <button
+                                  key={swatch}
+                                  type="button"
+                                  aria-label={swatch}
+                                  aria-pressed={isSelected}
+                                  onClick={() => {
+                                    soundEngine.playPop();
+                                    setColorInput(swatch);
+                                  }}
+                                  className={`w-10 h-10 rounded-full flex items-center justify-center transition-shadow duration-150 ease-out cursor-pointer ${
+                                    isSelected
+                                      ? 'ring-2 ring-offset-2 ring-ink dark:ring-ink ring-offset-white dark:ring-offset-surface'
+                                      : 'hover:opacity-90'
+                                  }`}
+                                  style={{ backgroundColor: swatch, color: checkColor }}
+                                >
+                                  {isSelected && <Check className="w-4 h-4 stroke-[3]" />}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
                   </div>
                 </form>
 
                 {/* Sticky Footer */}
-                <div className="shrink-0 sticky bottom-0 z-20 bg-canvas-soft/95 dark:bg-canvas/95 backdrop-blur-md px-4 sm:px-8 py-3.5 border-t border-line dark:border-surface-hover flex items-center justify-end gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      soundEngine.playPop();
-                      setIsModalOpen(false);
-                    }}
-                    className="min-h-[44px] px-4 py-2 rounded-xl text-xs font-bold text-ink-muted dark:text-ink-muted hover:bg-surface-muted dark:hover:bg-surface-sunk transition-colors cursor-pointer"
-                  >
-                    {t('common.cancel', 'Cancel')}
-                  </button>
-                  <button
-                    id="btn-save-space-item"
-                    type="button"
-                    onClick={() => handleSave()}
-                    disabled={!titleInput.trim()}
-                    className="min-h-[44px] px-6 py-2.5 rounded-xl bg-accent hover:bg-accent-hover disabled:opacity-40 text-accent-fg font-bold text-xs sm:text-sm shadow-md flex items-center gap-1.5 transition-colors duration-150 ease-out cursor-pointer"
-                  >
-                    <Check className="w-4 h-4 stroke-[2.5]" />
-                    <span>
-                      {editingItem
-                        ? t('spaces.saveSpace', 'Save Space')
-                        : t('spaces.createSpace', 'Add Space')}
-                    </span>
-                  </button>
+                <div className="shrink-0 sticky bottom-0 z-20 bg-canvas-soft/95 dark:bg-canvas/95 backdrop-blur-md px-4 sm:px-8 py-3.5 border-t border-line dark:border-surface-hover">
+                  <div className="max-w-xl mx-auto flex items-center justify-between gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundEngine.playPop();
+                        if (modalStep === 0) {
+                          setIsModalOpen(false);
+                        } else {
+                          setModalStep((s) => s - 1);
+                        }
+                      }}
+                      className="min-h-[44px] px-4 py-2 rounded-2xl border border-line dark:border-line bg-white dark:bg-surface text-xs sm:text-sm font-bold text-ink-muted dark:text-ink-muted hover:bg-surface-muted dark:hover:bg-surface-sunk inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                      {modalStep > 0 && <ArrowLeft className="w-4 h-4 rtl:rotate-180" />}
+                      <span>
+                        {modalStep === 0 ? t('common.cancel', 'Cancel') : t('common.back', 'Back')}
+                      </span>
+                    </button>
+
+                    <div className="flex items-center gap-2">
+                      {modalStep < 2 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (modalStep === 0 && !titleInput.trim()) return;
+                            soundEngine.playPop();
+                            setModalStep((s) => s + 1);
+                          }}
+                          disabled={modalStep === 0 && !titleInput.trim()}
+                          className={`min-h-[44px] px-5 py-2.5 rounded-2xl font-bold text-xs sm:text-sm inline-flex items-center gap-1.5 transition-colors duration-150 ease-out cursor-pointer disabled:opacity-40 ${
+                            editingItem
+                              ? 'border border-line dark:border-line bg-white dark:bg-surface hover:bg-surface-muted text-ink dark:text-ink'
+                              : 'bg-accent hover:bg-accent-hover text-accent-fg shadow-md'
+                          }`}
+                        >
+                          <span>{t('common.next', 'Next')}</span>
+                          <ArrowRight className="w-4 h-4 rtl:rotate-180" />
+                        </button>
+                      )}
+
+                      {(modalStep === 2 || Boolean(editingItem)) && (
+                        <button
+                          id="btn-save-space-item"
+                          type="button"
+                          onClick={() => handleSave()}
+                          disabled={!titleInput.trim()}
+                          className="min-h-[44px] px-6 py-2.5 rounded-2xl bg-accent hover:bg-accent-hover disabled:opacity-40 text-accent-fg font-bold text-xs sm:text-sm shadow-md flex items-center gap-1.5 transition-colors duration-150 ease-out cursor-pointer"
+                        >
+                          <Check className="w-4 h-4 stroke-[2.5]" />
+                          <span>
+                            {editingItem
+                              ? t('spaces.saveSpace', 'Save Space')
+                              : t('spaces.createSpace', 'Add Space')}
+                          </span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
                 </div>
               </motion.div>
             )}

@@ -14,6 +14,8 @@ import {
   RotateCcw,
   ChevronDown,
   AlertTriangle,
+  ArrowLeft,
+  ArrowRight,
 } from 'lucide-react';
 import {
   TimeTask,
@@ -25,10 +27,12 @@ import {
 } from '../../types';
 import { storage, getTodayDateString, getPastDateString } from '../../utils/storage';
 import { soundEngine } from '../../utils/audioSynth';
-import { useI18n } from '../../utils/i18n';
-import { FADE_TRANSITION } from '../../utils/motion';
+import { useI18n, formatMinutes } from '../../utils/i18n';
+import { FADE_TRANSITION, FAST_FADE } from '../../utils/motion';
 import { useUiPrefs } from '../../utils/uiPrefs';
 import { SpaceItemPicker } from '../common/SpaceItemPicker';
+import { MaterialExpressiveDatePicker } from '../common/MaterialExpressiveDatePicker';
+import { FloatingInput, FloatingSelect } from '../common/FloatingField';
 import {
   SPACE_COLOR_SWATCHES,
   SPACE_ICON_OPTIONS,
@@ -63,8 +67,18 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
   launchRequest,
   onConsumeLaunchRequest,
 }) => {
-  const { t, localizeDigits, isRtl } = useI18n();
+  const { t, language, localizeDigits, isRtl } = useI18n();
   const { hideExtraInfo } = useUiPrefs();
+
+  const durationPresets = [15, 30, 45, 60, 90, 120];
+  const formatDurationPresetLabel = (mins: number) => {
+    if (mins === 60 || mins === 120) {
+      const unit = t('tracker.hoursUnit', 'h');
+      const sep = unit.length > 1 ? ' ' : '';
+      return `${localizeDigits(mins / 60)}${sep}${unit}`;
+    }
+    return formatMinutes(mins, language);
+  };
 
   // Data states (use lifted props when available, with local fallback)
   const [localTasks, setLocalTasks] = useState<TimeTask[]>(() => storage.getTimeTasks());
@@ -127,18 +141,21 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
 
   // Task Create/Edit Modal
   const [isTaskModalOpen, setIsTaskModalOpen] = useState(false);
+  const [taskModalStep, setTaskModalStep] = useState<0 | 1>(0);
   const [editingTask, setEditingTask] = useState<TimeTask | null>(null);
   const [taskTitleInput, setTaskTitleInput] = useState('');
   const [taskSpaceInput, setTaskSpaceInput] = useState<string | undefined>(undefined);
 
   // Quick New Space Modal
   const [isNewSpaceModalOpen, setIsNewSpaceModalOpen] = useState(false);
+  const [newSpaceStep, setNewSpaceStep] = useState(0);
   const [newSpaceTitleInput, setNewSpaceTitleInput] = useState('');
   const [newSpaceIconInput, setNewSpaceIconInput] = useState<SpaceIconId>('Briefcase');
   const [newSpaceColorInput, setNewSpaceColorInput] = useState<string>(DEFAULT_SPACE_COLOR);
 
   // Manual entry modal
   const [isManualModalOpen, setIsManualModalOpen] = useState(false);
+  const [manualStep, setManualStep] = useState(0);
   const [manualSpaceId, setManualSpaceId] = useState('');
   const [manualTaskId, setManualTaskId] = useState('');
   const [manualDate, setManualDate] = useState(getTodayDateString());
@@ -147,11 +164,46 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
 
   // Edit Log modal
   const [editingLog, setEditingLog] = useState<TimeLog | null>(null);
+  const [editLogStep, setEditLogStep] = useState(0);
   const [editLogSpaceId, setEditLogSpaceId] = useState('');
   const [editLogTaskId, setEditLogTaskId] = useState('');
   const [editLogDurationMins, setEditLogDurationMins] = useState(30);
   const [editLogDate, setEditLogDate] = useState('');
   const [editLogDesc, setEditLogDesc] = useState('');
+
+  type LogStepId = 'space' | 'task' | 'date' | 'duration' | 'note';
+
+  const manualAvailableTasks = useMemo(
+    () => tasks.filter((tk) => (manualSpaceId ? tk.spaceId === manualSpaceId : !tk.spaceId)),
+    [tasks, manualSpaceId]
+  );
+
+  const manualStepIds = useMemo<LogStepId[]>(() => {
+    const ids: LogStepId[] = [];
+    if (spaceItems.length > 0) ids.push('space');
+    if (manualAvailableTasks.length > 0) ids.push('task');
+    ids.push('date', 'duration', 'note');
+    return ids;
+  }, [spaceItems.length, manualAvailableTasks.length]);
+
+  const safeManualStep = Math.min(manualStep, manualStepIds.length - 1);
+  const activeManualStep = manualStepIds[safeManualStep];
+
+  const editLogAvailableTasks = useMemo(
+    () => tasks.filter((tk) => (editLogSpaceId ? tk.spaceId === editLogSpaceId : !tk.spaceId)),
+    [tasks, editLogSpaceId]
+  );
+
+  const editLogStepIds = useMemo<LogStepId[]>(() => {
+    const ids: LogStepId[] = [];
+    if (spaceItems.length > 0) ids.push('space');
+    if (editLogAvailableTasks.length > 0) ids.push('task');
+    ids.push('date', 'duration', 'note');
+    return ids;
+  }, [spaceItems.length, editLogAvailableTasks.length]);
+
+  const safeEditLogStep = Math.min(editLogStep, editLogStepIds.length - 1);
+  const activeEditLogStep = editLogStepIds[safeEditLogStep];
 
   // Delete confirmation modals
   const [taskToDelete, setTaskToDelete] = useState<TimeTask | null>(null);
@@ -394,6 +446,7 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
   const handleOpenNewTaskModal = (defaultSpaceId?: string) => {
     soundEngine.playPop();
     setEditingTask(null);
+    setTaskModalStep(0);
     setTaskTitleInput('');
     const preferredSpace =
       defaultSpaceId !== undefined
@@ -408,6 +461,7 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
   const handleOpenEditTaskModal = (task: TimeTask) => {
     soundEngine.playPop();
     setEditingTask(task);
+    setTaskModalStep(0);
     setTaskTitleInput(task.title);
     setTaskSpaceInput(task.spaceId);
     setIsTaskModalOpen(true);
@@ -473,6 +527,7 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
   // Quick Create Space right from Time Tracker
   const handleOpenNewSpaceModal = () => {
     soundEngine.playPop();
+    setNewSpaceStep(0);
     setNewSpaceTitleInput('');
     setNewSpaceIconInput('Briefcase');
     setNewSpaceColorInput(DEFAULT_SPACE_COLOR);
@@ -866,6 +921,7 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
                   type="button"
                   onClick={() => {
                     soundEngine.playPop();
+                    setManualStep(0);
                     setManualSpaceId(selectedSpaceId);
                     setManualTaskId(selectedTaskId);
                     setManualDate(getTodayDateString());
@@ -965,14 +1021,17 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
 
             {/* Space Filter */}
             {(spaceItems.length > 0 || hasUnassignedLogs || unassignedTasks.length > 0) && (
-              <select
+              <FloatingSelect
+                label={t('tracker.taskSpace', 'Space')}
                 value={spaceFilter}
                 onChange={(e) => {
                   soundEngine.playPop();
                   setSpaceFilter(e.target.value);
                 }}
                 aria-label={t('journal.filterSpaceAll', 'All Spaces')}
-                className="text-xs font-bold px-3 py-1.5 rounded-xl bg-white dark:bg-surface-sunk border border-line dark:border-line text-ink dark:text-ink focus:outline-none focus:ring-1 focus:ring-accent"
+                roundedClassName="rounded-xl"
+                containerClassName="min-w-[145px]"
+                selectClassName="py-1.5 min-h-[38px] text-xs pe-8"
               >
                 <option value="all">{t('journal.filterSpaceAll', 'All Spaces')}</option>
                 {spaceItems.map((sp) => (
@@ -985,7 +1044,7 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
                     {t('tracker.noSpace', 'General (No Space)')}
                   </option>
                 )}
-              </select>
+              </FloatingSelect>
             )}
           </div>
         </div>
@@ -1097,6 +1156,7 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
                         type="button"
                         onClick={() => {
                           soundEngine.playPop();
+                          setEditLogStep(0);
                           setEditingLog(log);
                           setEditLogSpaceId(resolvedSpaceId || '');
                           setEditLogTaskId(log.taskId || '');
@@ -1314,9 +1374,10 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
                   </div>
 
                   {/* Quick Inline Add Task into this Space */}
-                  <div className="flex items-center gap-2 pt-2 border-t border-line dark:border-line">
-                    <input
+                  <div className="flex items-center gap-2 pt-2.5 border-t border-line dark:border-line">
+                    <FloatingInput
                       type="text"
+                      label={t('tracker.taskTitleLabel', 'Task Title')}
                       value={inlineTaskInputs[sp.id] || ''}
                       onChange={(e) =>
                         setInlineTaskInputs((prev) => ({ ...prev, [sp.id]: e.target.value }))
@@ -1327,14 +1388,19 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
                           handleAddInlineTask(sp.id);
                         }
                       }}
-                      placeholder={t('tracker.taskName')}
-                      className="flex-1 min-w-0 px-3 py-2 rounded-xl bg-surface dark:bg-surface-sunk border border-line dark:border-line text-xs text-ink dark:text-ink placeholder:text-[#79747E] dark:placeholder:text-ink-soft focus:outline-none focus:ring-2 focus:ring-accent"
+                      placeholder={t(
+                        'tracker.taskTitlePlaceholder',
+                        'e.g., Draft quarterly report, Deep study session...'
+                      )}
+                      roundedClassName="rounded-xl"
+                      containerClassName="flex-1 min-w-0"
+                      inputClassName="py-2 min-h-[40px] text-xs"
                     />
                     <button
                       type="button"
                       onClick={() => handleAddInlineTask(sp.id)}
                       disabled={!(inlineTaskInputs[sp.id] || '').trim()}
-                      className="px-3 py-2 rounded-xl bg-accent hover:bg-accent-hover disabled:opacity-40 text-accent-fg text-xs font-bold inline-flex items-center gap-1 transition-colors shrink-0 cursor-pointer"
+                      className="min-h-[40px] px-3 py-2 rounded-xl bg-accent hover:bg-accent-hover disabled:opacity-40 text-accent-fg text-xs font-bold inline-flex items-center gap-1 transition-colors shrink-0 cursor-pointer"
                       aria-label={t('tracker.addTask')}
                       title={t('tracker.addTask')}
                     >
@@ -1451,9 +1517,10 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
                   )}
                 </div>
 
-                <div className="flex items-center gap-2 pt-2 border-t border-line dark:border-line">
-                  <input
+                <div className="flex items-center gap-2 pt-2.5 border-t border-line dark:border-line">
+                  <FloatingInput
                     type="text"
+                    label={t('tracker.taskTitleLabel', 'Task Title')}
                     value={inlineTaskInputs[UNASSIGNED_KEY] || ''}
                     onChange={(e) =>
                       setInlineTaskInputs((prev) => ({
@@ -1467,14 +1534,19 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
                         handleAddInlineTask(UNASSIGNED_KEY);
                       }
                     }}
-                    placeholder={t('tracker.taskName')}
-                    className="flex-1 min-w-0 px-3 py-2 rounded-xl bg-surface dark:bg-surface-sunk border border-line dark:border-line text-xs text-ink dark:text-ink placeholder:text-[#79747E] dark:placeholder:text-ink-soft focus:outline-none focus:ring-2 focus:ring-accent"
+                    placeholder={t(
+                      'tracker.taskTitlePlaceholder',
+                      'e.g., Draft quarterly report, Deep study session...'
+                    )}
+                    roundedClassName="rounded-xl"
+                    containerClassName="flex-1 min-w-0"
+                    inputClassName="py-2 min-h-[40px] text-xs"
                   />
                   <button
                     type="button"
                     onClick={() => handleAddInlineTask(UNASSIGNED_KEY)}
                     disabled={!(inlineTaskInputs[UNASSIGNED_KEY] || '').trim()}
-                    className="px-3 py-2 rounded-xl bg-accent hover:bg-accent-hover disabled:opacity-40 text-accent-fg text-xs font-bold inline-flex items-center gap-1 transition-colors shrink-0 cursor-pointer"
+                    className="min-h-[40px] px-3 py-2 rounded-xl bg-accent hover:bg-accent-hover disabled:opacity-40 text-accent-fg text-xs font-bold inline-flex items-center gap-1 transition-colors shrink-0 cursor-pointer"
                     aria-label={t('tracker.addTask')}
                     title={t('tracker.addTask')}
                   >
@@ -1496,7 +1568,16 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
             className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs text-start"
           >
             <motion.form
-              onSubmit={handleSaveTaskModal}
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (taskModalStep === 0 && spaceItems.length > 0) {
+                  if (!taskTitleInput.trim()) return;
+                  soundEngine.playPop();
+                  setTaskModalStep(1);
+                  return;
+                }
+                handleSaveTaskModal(e);
+              }}
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
@@ -1510,51 +1591,120 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
                 <h3 className="font-display text-lg font-bold text-ink dark:text-ink">
                   {editingTask ? t('tracker.editTask') : t('tracker.addTask')}
                 </h3>
-                <button
-                  type="button"
-                  onClick={() => setIsTaskModalOpen(false)}
-                  aria-label={t('common.close', 'Close')}
-                  className="w-8 h-8 rounded-full bg-surface-muted dark:bg-surface-sunk hover:bg-line dark:hover:bg-line text-ink-muted dark:text-ink-muted flex items-center justify-center transition-colors cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {!editingTask && taskModalStep === 0 && spaceItems.length > 0 && taskTitleInput.trim() && (
+                    <button
+                      type="button"
+                      onClick={() => handleSaveTaskModal()}
+                      className="min-h-[32px] px-2.5 py-1 rounded-xl bg-accent-tint dark:bg-accent-tint hover:bg-accent hover:text-accent-fg text-accent-text-strong dark:text-accent text-[11px] font-bold flex items-center gap-1 transition-colors cursor-pointer"
+                    >
+                      <Check className="w-3 h-3 stroke-[2.5]" />
+                      <span>{t('common.saveNow', 'Save now')}</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setIsTaskModalOpen(false)}
+                    aria-label={t('common.close', 'Close')}
+                    className="w-8 h-8 rounded-full bg-surface-muted dark:bg-surface-sunk hover:bg-line dark:hover:bg-line text-ink-muted dark:text-ink-muted flex items-center justify-center transition-colors cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
               </div>
 
-              <div className="space-y-1.5">
-                <label className="text-xs font-bold text-ink dark:text-ink block">
-                  {t('tracker.taskName')} *
-                </label>
-                <input
-                  type="text"
-                  autoFocus
-                  value={taskTitleInput}
-                  onChange={(e) => setTaskTitleInput(e.target.value)}
-                  placeholder={t('tracker.taskName')}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-surface dark:bg-surface-sunk border border-line dark:border-line text-xs font-semibold text-ink dark:text-ink placeholder:text-[#79747E] dark:placeholder:text-ink-soft focus:outline-none focus:ring-2 focus:ring-accent"
-                />
-              </div>
+              <AnimatePresence mode="wait">
+                {taskModalStep === 0 && (
+                  <motion.div
+                    key="tracker-task-step-0"
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={FAST_FADE}
+                  >
+                    <FloatingInput
+                      id="tracker-modal-task-title"
+                      type="text"
+                      autoFocus
+                      label={`${t('tracker.taskTitleLabel', 'Task Title')} *`}
+                      value={taskTitleInput}
+                      onChange={(e) => setTaskTitleInput(e.target.value)}
+                      placeholder={t(
+                        'tracker.taskTitlePlaceholder',
+                        'e.g., Draft quarterly report, Deep study session...'
+                      )}
+                      inputClassName="font-semibold"
+                    />
+                  </motion.div>
+                )}
 
-              <SpaceItemPicker
-                spaceItems={spaceItems}
-                selectedItemId={taskSpaceInput}
-                onChange={setTaskSpaceInput}
-              />
+                {taskModalStep === 1 && spaceItems.length > 0 && (
+                  <motion.div
+                    key="tracker-task-step-1"
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={FAST_FADE}
+                  >
+                    <SpaceItemPicker
+                      spaceItems={spaceItems}
+                      selectedItemId={taskSpaceInput}
+                      onChange={setTaskSpaceInput}
+                    />
+                  </motion.div>
+                )}
+              </AnimatePresence>
 
-              <div className="flex items-center justify-end gap-2 pt-2">
+              <div className="flex items-center justify-between gap-2 pt-2 border-t border-line dark:border-line">
                 <button
                   type="button"
-                  onClick={() => setIsTaskModalOpen(false)}
-                  className="px-4 py-2.5 rounded-full bg-surface-muted dark:bg-surface-sunk border border-line-strong dark:border-line-strong text-xs font-bold text-ink dark:text-ink hover:bg-surface-hover dark:hover:bg-surface-hover cursor-pointer"
+                  onClick={() => {
+                    soundEngine.playPop();
+                    if (taskModalStep === 0) {
+                      setIsTaskModalOpen(false);
+                    } else {
+                      setTaskModalStep(0);
+                    }
+                  }}
+                  className="min-h-[42px] px-4 py-2 rounded-full bg-surface-muted dark:bg-surface-sunk border border-line-strong dark:border-line-strong text-xs font-bold text-ink dark:text-ink hover:bg-surface-hover dark:hover:bg-surface-hover inline-flex items-center gap-1.5 cursor-pointer"
                 >
-                  {t('common.cancel')}
+                  {taskModalStep === 1 && <ArrowLeft className="w-3.5 h-3.5 rtl:rotate-180" />}
+                  <span>{taskModalStep === 0 ? t('common.cancel') : t('common.back', 'Back')}</span>
                 </button>
-                <button
-                  type="submit"
-                  disabled={!taskTitleInput.trim()}
-                  className="px-6 py-2.5 rounded-full bg-accent hover:bg-accent-hover disabled:opacity-40 text-accent-fg text-xs font-bold shadow-md cursor-pointer"
-                >
-                  {editingTask ? t('common.save') : t('tracker.addTask')}
-                </button>
+
+                <div className="flex items-center gap-2">
+                  {taskModalStep === 0 && spaceItems.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!taskTitleInput.trim()) return;
+                        soundEngine.playPop();
+                        setTaskModalStep(1);
+                      }}
+                      disabled={!taskTitleInput.trim()}
+                      className={`min-h-[42px] px-5 py-2 rounded-full text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-40 ${
+                        editingTask
+                          ? 'bg-surface-muted dark:bg-surface-sunk border border-line-strong dark:border-line-strong hover:bg-surface-hover text-ink dark:text-ink'
+                          : 'bg-accent hover:bg-accent-hover text-accent-fg shadow-md'
+                      }`}
+                    >
+                      <span>{t('common.next', 'Next')}</span>
+                      <ArrowRight className="w-3.5 h-3.5 rtl:rotate-180" />
+                    </button>
+                  )}
+
+                  {(taskModalStep === 1 || spaceItems.length === 0 || Boolean(editingTask)) && (
+                    <button
+                      type="button"
+                      onClick={() => handleSaveTaskModal()}
+                      disabled={!taskTitleInput.trim()}
+                      className="min-h-[42px] px-6 py-2 rounded-full bg-accent hover:bg-accent-hover disabled:opacity-40 text-accent-fg text-xs font-bold shadow-md inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Check className="w-3.5 h-3.5 stroke-[2.5]" />
+                      <span>{editingTask ? t('common.save') : t('tracker.addTask')}</span>
+                    </button>
+                  )}
+                </div>
               </div>
             </motion.form>
           </div>
@@ -1569,7 +1719,16 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
             className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs text-start"
           >
             <motion.form
-              onSubmit={handleCreateSpace}
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (newSpaceStep < 2) {
+                  if (!newSpaceTitleInput.trim()) return;
+                  soundEngine.playPop();
+                  setNewSpaceStep((s) => s + 1);
+                  return;
+                }
+                handleCreateSpace();
+              }}
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
@@ -1580,7 +1739,7 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
               aria-label={t('spaces.addSpace', 'New Space')}
             >
               <div className="flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2.5">
+                <div className="flex items-center gap-2.5 min-w-0">
                   <div
                     className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
                     style={{
@@ -1592,121 +1751,185 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
                       className: 'w-4.5 h-4.5',
                     })}
                   </div>
-                  <h3 className="font-display text-lg font-bold text-ink dark:text-ink">
+                  <h3 className="font-display text-lg font-bold text-ink dark:text-ink truncate">
                     {t('spaces.addSpace', 'New Space')}
                   </h3>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setIsNewSpaceModalOpen(false)}
-                  aria-label={t('common.close', 'Close')}
-                  className="w-8 h-8 rounded-full bg-surface-muted dark:bg-surface-sunk hover:bg-line dark:hover:bg-line text-ink-muted dark:text-ink-muted flex items-center justify-center transition-colors cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="text-xs font-bold text-ink dark:text-ink block">
-                  {t('spaces.spaceNameLabel', 'Space Name')} *
-                </label>
-                <input
-                  type="text"
-                  autoFocus
-                  value={newSpaceTitleInput}
-                  onChange={(e) => setNewSpaceTitleInput(e.target.value)}
-                  placeholder={t('spaces.spaceTitlePlaceholder')}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-surface dark:bg-surface-sunk border border-line dark:border-line text-xs font-semibold text-ink dark:text-ink placeholder:text-[#79747E] dark:placeholder:text-ink-soft focus:outline-none focus:ring-2 focus:ring-accent"
-                />
-              </div>
-
-              <div className="space-y-2">
-                <span className="text-xs font-bold text-ink dark:text-ink block">
-                  {t('spaces.spaceIconLabel', 'Icon')}
-                </span>
-                <div className="grid grid-cols-8 gap-1.5">
-                  {SPACE_ICON_OPTIONS.map((opt) => {
-                    const IconComp = opt.icon;
-                    const isSelected = newSpaceIconInput === opt.id;
-                    return (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={() => {
-                          soundEngine.playPop();
-                          setNewSpaceIconInput(opt.id);
-                        }}
-                        aria-label={opt.ariaLabel}
-                        title={opt.ariaLabel}
-                        className={`h-9 rounded-xl flex items-center justify-center border transition-colors cursor-pointer ${
-                          isSelected
-                            ? 'border-transparent shadow-xs'
-                            : 'bg-surface dark:bg-surface-sunk border-line dark:border-line text-ink-muted dark:text-ink-muted hover:text-ink dark:hover:text-ink'
-                        }`}
-                        style={
-                          isSelected
-                            ? {
-                                backgroundColor: newSpaceColorInput,
-                                color: getSpaceContrastColor(newSpaceColorInput),
-                              }
-                            : undefined
-                        }
-                      >
-                        <IconComp className="w-4 h-4" />
-                      </button>
-                    );
-                  })}
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {newSpaceStep < 2 && newSpaceTitleInput.trim() && (
+                    <button
+                      type="button"
+                      onClick={() => handleCreateSpace()}
+                      className="min-h-[32px] px-2.5 py-1 rounded-xl bg-accent-tint dark:bg-accent-tint hover:bg-accent hover:text-accent-fg text-accent-text-strong dark:text-accent text-[11px] font-bold flex items-center gap-1 transition-colors cursor-pointer"
+                    >
+                      <Check className="w-3 h-3 stroke-[2.5]" />
+                      <span>{t('common.saveNow', 'Save now')}</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setIsNewSpaceModalOpen(false)}
+                    aria-label={t('common.close', 'Close')}
+                    className="w-8 h-8 rounded-full bg-surface-muted dark:bg-surface-sunk hover:bg-line dark:hover:bg-line text-ink-muted dark:text-ink-muted flex items-center justify-center transition-colors cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
                 </div>
               </div>
 
-              <div className="space-y-2">
-                <span className="text-xs font-bold text-ink dark:text-ink block">
-                  {t('spaces.spaceColorLabel', 'Color')}
-                </span>
-                <div className="flex items-center gap-2 flex-wrap">
-                  {SPACE_COLOR_SWATCHES.map((swatch) => {
-                    const isSelected = newSpaceColorInput === swatch;
-                    return (
-                      <button
-                        key={swatch}
-                        type="button"
-                        onClick={() => {
-                          soundEngine.playPop();
-                          setNewSpaceColorInput(swatch);
-                        }}
-                        className={`w-8 h-8 rounded-full flex items-center justify-center cursor-pointer ${
-                          isSelected
-                            ? 'ring-2 ring-offset-2 ring-ink dark:ring-ink ring-offset-white dark:ring-offset-surface'
-                            : 'hover:opacity-90'
-                        }`}
-                        style={{
-                          backgroundColor: swatch,
-                          color: getSpaceContrastColor(swatch),
-                        }}
-                        aria-label={swatch}
-                      >
-                        {isSelected && <Check className="w-3.5 h-3.5 stroke-[3]" />}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
+              <AnimatePresence mode="wait">
+                {newSpaceStep === 0 && (
+                  <motion.div
+                    key="tracker-new-space-step-0"
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={FAST_FADE}
+                  >
+                    <FloatingInput
+                      type="text"
+                      autoFocus
+                      label={`${t('spaces.spaceNameLabel', 'Space Name')} *`}
+                      value={newSpaceTitleInput}
+                      onChange={(e) => setNewSpaceTitleInput(e.target.value)}
+                      placeholder={t('spaces.spaceTitlePlaceholder')}
+                      inputClassName="font-semibold"
+                    />
+                  </motion.div>
+                )}
 
-              <div className="flex items-center justify-end gap-2 pt-2">
+                {newSpaceStep === 1 && (
+                  <motion.div
+                    key="tracker-new-space-step-1"
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={FAST_FADE}
+                    className="space-y-2.5"
+                  >
+                    <span className="text-xs font-bold text-ink dark:text-ink block">
+                      {t('spaces.spaceIconLabel', 'Icon')}
+                    </span>
+                    <div className="grid grid-cols-8 gap-1.5">
+                      {SPACE_ICON_OPTIONS.map((opt) => {
+                        const IconComp = opt.icon;
+                        const isSelected = newSpaceIconInput === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => {
+                              soundEngine.playPop();
+                              setNewSpaceIconInput(opt.id);
+                            }}
+                            aria-label={opt.ariaLabel}
+                            title={opt.ariaLabel}
+                            className={`h-9 rounded-xl flex items-center justify-center border transition-colors cursor-pointer ${
+                              isSelected
+                                ? 'border-transparent shadow-xs'
+                                : 'bg-surface dark:bg-surface-sunk border-line dark:border-line text-ink-muted dark:text-ink-muted hover:text-ink dark:hover:text-ink'
+                            }`}
+                            style={
+                              isSelected
+                                ? {
+                                    backgroundColor: newSpaceColorInput,
+                                    color: getSpaceContrastColor(newSpaceColorInput),
+                                  }
+                                : undefined
+                            }
+                          >
+                            <IconComp className="w-4 h-4" />
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </motion.div>
+                )}
+
+                {newSpaceStep === 2 && (
+                  <motion.div
+                    key="tracker-new-space-step-2"
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={FAST_FADE}
+                    className="space-y-2.5"
+                  >
+                    <span className="text-xs font-bold text-ink dark:text-ink block">
+                      {t('spaces.spaceColorLabel', 'Color')}
+                    </span>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      {SPACE_COLOR_SWATCHES.map((swatch) => {
+                        const isSelected = newSpaceColorInput === swatch;
+                        return (
+                          <button
+                            key={swatch}
+                            type="button"
+                            onClick={() => {
+                              soundEngine.playPop();
+                              setNewSpaceColorInput(swatch);
+                            }}
+                            className={`w-9 h-9 rounded-full flex items-center justify-center cursor-pointer ${
+                              isSelected
+                                ? 'ring-2 ring-offset-2 ring-ink dark:ring-ink ring-offset-white dark:ring-offset-surface'
+                                : 'hover:opacity-90'
+                            }`}
+                            style={{
+                              backgroundColor: swatch,
+                              color: getSpaceContrastColor(swatch),
+                            }}
+                            aria-label={swatch}
+                          >
+                            {isSelected && <Check className="w-4 h-4 stroke-[3]" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+
+              <div className="flex items-center justify-between gap-2 pt-2 border-t border-line dark:border-line">
                 <button
                   type="button"
-                  onClick={() => setIsNewSpaceModalOpen(false)}
-                  className="px-4 py-2.5 rounded-full bg-surface-muted dark:bg-surface-sunk border border-line-strong dark:border-line-strong text-xs font-bold text-ink dark:text-ink cursor-pointer"
+                  onClick={() => {
+                    soundEngine.playPop();
+                    if (newSpaceStep === 0) {
+                      setIsNewSpaceModalOpen(false);
+                    } else {
+                      setNewSpaceStep((s) => s - 1);
+                    }
+                  }}
+                  className="min-h-[42px] px-4 py-2 rounded-full bg-surface-muted dark:bg-surface-sunk border border-line-strong dark:border-line-strong text-xs font-bold text-ink dark:text-ink inline-flex items-center gap-1.5 cursor-pointer"
                 >
-                  {t('common.cancel')}
+                  {newSpaceStep > 0 && <ArrowLeft className="w-3.5 h-3.5 rtl:rotate-180" />}
+                  <span>{newSpaceStep === 0 ? t('common.cancel') : t('common.back', 'Back')}</span>
                 </button>
-                <button
-                  type="submit"
-                  disabled={!newSpaceTitleInput.trim()}
-                  className="px-6 py-2.5 rounded-full bg-accent hover:bg-accent-hover disabled:opacity-40 text-accent-fg text-xs font-bold shadow-md cursor-pointer"
-                >
-                  {t('spaces.createSpace', 'Add Space')}
-                </button>
+
+                {newSpaceStep < 2 ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!newSpaceTitleInput.trim()) return;
+                      soundEngine.playPop();
+                      setNewSpaceStep((s) => s + 1);
+                    }}
+                    disabled={!newSpaceTitleInput.trim()}
+                    className="min-h-[42px] px-6 py-2 rounded-full bg-accent hover:bg-accent-hover disabled:opacity-40 text-accent-fg text-xs font-bold shadow-md inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <span>{t('common.next', 'Next')}</span>
+                    <ArrowRight className="w-3.5 h-3.5 rtl:rotate-180" />
+                  </button>
+                ) : (
+                  <button
+                    type="submit"
+                    disabled={!newSpaceTitleInput.trim()}
+                    className="min-h-[42px] px-6 py-2 rounded-full bg-accent hover:bg-accent-hover disabled:opacity-40 text-accent-fg text-xs font-bold shadow-md inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Check className="w-3.5 h-3.5 stroke-[2.5]" />
+                    <span>{t('spaces.createSpace', 'Add Space')}</span>
+                  </button>
+                )}
               </div>
             </motion.form>
           </div>
@@ -1716,136 +1939,249 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
       {/* Modal: Manual Time Entry */}
       <AnimatePresence>
         {isManualModalOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-xs">
-            <motion.div
+          <div
+            dir={isRtl ? 'rtl' : 'ltr'}
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-xs text-start"
+          >
+            <motion.form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (safeManualStep < manualStepIds.length - 1) {
+                  if (activeManualStep === 'duration' && manualMinutes <= 0) return;
+                  soundEngine.playPop();
+                  setManualStep((s) => Math.min(manualStepIds.length - 1, s + 1));
+                  return;
+                }
+                handleSaveManualLog();
+              }}
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               transition={FADE_TRANSITION}
-              className="w-full max-w-md p-6 rounded-[28px] bg-white dark:bg-surface border border-line dark:border-line shadow-2xl space-y-4"
+              className="w-full max-w-md p-6 rounded-[28px] bg-white dark:bg-surface border border-line dark:border-line shadow-2xl space-y-5 max-h-[92vh] overflow-y-auto"
+              role="dialog"
+              aria-modal="true"
+              aria-label={t('tracker.manualEntry')}
             >
-              <div className="flex items-center justify-between">
-                <h3 className="font-display text-lg font-bold text-ink dark:text-ink">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="font-display text-lg font-bold text-ink dark:text-ink truncate">
                   {t('tracker.manualEntry')}
                 </h3>
-                <button
-                  type="button"
-                  onClick={() => setIsManualModalOpen(false)}
-                  aria-label={t('common.close', 'Close')}
-                  className="w-8 h-8 rounded-full bg-surface-muted dark:bg-surface-sunk hover:bg-line dark:hover:bg-line text-ink-muted dark:text-ink-muted flex items-center justify-center transition-colors cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              {/* Space Select */}
-              <div className="space-y-1">
-                <label className="text-xs font-bold text-ink dark:text-ink">
-                  {t('tracker.selectSpace', 'Select Space')}
-                </label>
-                <select
-                  value={manualSpaceId}
-                  onChange={(e) => {
-                    setManualSpaceId(e.target.value);
-                    setManualTaskId('');
-                  }}
-                  className="w-full px-3 py-2 rounded-xl bg-white dark:bg-surface-sunk border border-line dark:border-line text-xs text-ink dark:text-ink focus:outline-none focus:ring-1 focus:ring-accent"
-                >
-                  <option value="">{t('tracker.noSpace', 'General (No Space)')}</option>
-                  {spaceItems.map((sp) => (
-                    <option key={sp.id} value={sp.id}>
-                      {sp.title}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              {/* Task Select */}
-              {tasks.filter((tk) => (manualSpaceId ? tk.spaceId === manualSpaceId : !tk.spaceId))
-                .length > 0 && (
-                <div className="space-y-1">
-                  <label className="text-xs font-bold text-ink dark:text-ink">
-                    {t('tracker.taskOptional')}
-                  </label>
-                  <select
-                    value={manualTaskId}
-                    onChange={(e) => setManualTaskId(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-white dark:bg-surface-sunk border border-line dark:border-line text-xs text-ink dark:text-ink focus:outline-none focus:ring-1 focus:ring-accent"
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {safeManualStep < manualStepIds.length - 1 && manualMinutes > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleSaveManualLog}
+                      className="min-h-[32px] px-2.5 py-1 rounded-xl bg-accent-tint dark:bg-accent-tint hover:bg-accent hover:text-accent-fg text-accent-text-strong dark:text-accent text-[11px] font-bold flex items-center gap-1 transition-colors cursor-pointer"
+                    >
+                      <Check className="w-3 h-3 stroke-[2.5]" />
+                      <span>{t('common.saveNow', 'Save now')}</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setIsManualModalOpen(false)}
+                    aria-label={t('common.close', 'Close')}
+                    className="w-8 h-8 rounded-full bg-surface-muted dark:bg-surface-sunk hover:bg-line dark:hover:bg-line text-ink-muted dark:text-ink-muted flex items-center justify-center transition-colors cursor-pointer"
                   >
-                    <option value="">{t('tracker.selectTask')}</option>
-                    {tasks
-                      .filter((tk) => (manualSpaceId ? tk.spaceId === manualSpaceId : !tk.spaceId))
-                      .map((tk) => (
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+
+              <AnimatePresence mode="wait">
+                {activeManualStep === 'space' && (
+                  <motion.div
+                    key="manual-log-step-space"
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={FAST_FADE}
+                  >
+                    <FloatingSelect
+                      label={t('tracker.selectSpace', 'Select Space')}
+                      value={manualSpaceId}
+                      onChange={(e) => {
+                        setManualSpaceId(e.target.value);
+                        setManualTaskId('');
+                      }}
+                    >
+                      <option value="">{t('tracker.noSpace', 'General (No Space)')}</option>
+                      {spaceItems.map((sp) => (
+                        <option key={sp.id} value={sp.id}>
+                          {sp.title}
+                        </option>
+                      ))}
+                    </FloatingSelect>
+                  </motion.div>
+                )}
+
+                {activeManualStep === 'task' && (
+                  <motion.div
+                    key="manual-log-step-task"
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={FAST_FADE}
+                  >
+                    <FloatingSelect
+                      label={t('tracker.taskOptional')}
+                      value={manualTaskId}
+                      onChange={(e) => setManualTaskId(e.target.value)}
+                    >
+                      <option value="">{t('tracker.selectTask')}</option>
+                      {manualAvailableTasks.map((tk) => (
                         <option key={tk.id} value={tk.id}>
                           {tk.title}
                         </option>
                       ))}
-                  </select>
-                </div>
-              )}
+                    </FloatingSelect>
+                  </motion.div>
+                )}
 
-              {/* Date & Duration (Mins) */}
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <label className="text-xs font-bold text-ink dark:text-ink">
-                    {t('tracker.date')}
-                  </label>
-                  <input
-                    type="date"
-                    value={manualDate}
-                    onChange={(e) => setManualDate(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-white dark:bg-surface-sunk border border-line dark:border-line text-xs text-ink dark:text-ink focus:outline-none focus:ring-1 focus:ring-accent"
-                  />
-                </div>
+                {activeManualStep === 'date' && (
+                  <motion.div
+                    key="manual-log-step-date"
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={FAST_FADE}
+                    className="space-y-2"
+                  >
+                    <label className="text-xs font-bold text-ink dark:text-ink block">
+                      {t('tracker.date')}
+                    </label>
+                    <MaterialExpressiveDatePicker
+                      id="manual-log-date-picker"
+                      value={manualDate}
+                      onChange={(newDate) => setManualDate(newDate)}
+                      label={t('tracker.date')}
+                      presetMode="past"
+                      className="w-full"
+                      buttonClassName="w-full justify-between"
+                    />
+                  </motion.div>
+                )}
 
-                <div className="space-y-1">
-                  <label className="text-xs font-bold text-ink dark:text-ink">
-                    {t('tracker.durationMinutes')}
-                  </label>
-                  <input
-                    type="number"
-                    min={1}
-                    max={600}
-                    value={manualMinutes}
-                    onChange={(e) => setManualMinutes(parseInt(e.target.value, 10) || 0)}
-                    className="w-full px-3 py-2 rounded-xl bg-white dark:bg-surface-sunk border border-line dark:border-line text-xs text-ink dark:text-ink focus:outline-none focus:ring-1 focus:ring-accent"
-                  />
-                </div>
-              </div>
+                {activeManualStep === 'duration' && (
+                  <motion.div
+                    key="manual-log-step-duration"
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={FAST_FADE}
+                    className="space-y-3"
+                  >
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      {durationPresets.map((mins) => {
+                        const isSelected = manualMinutes === mins;
+                        return (
+                          <button
+                            key={mins}
+                            type="button"
+                            aria-pressed={isSelected}
+                            onClick={() => {
+                              soundEngine.playPop();
+                              setManualMinutes(mins);
+                            }}
+                            className={`min-h-[34px] px-3 py-1 rounded-xl text-xs font-bold border transition-colors duration-150 ease-out tabular-nums whitespace-nowrap cursor-pointer ${
+                              isSelected
+                                ? 'bg-accent text-accent-fg border-accent shadow-2xs'
+                                : 'bg-canvas-soft dark:bg-surface-muted text-ink-muted dark:text-ink-muted border-line dark:border-line hover:bg-surface-muted dark:hover:bg-surface-hover'
+                            }`}
+                          >
+                            {formatDurationPresetLabel(mins)}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <FloatingInput
+                      type="number"
+                      min={1}
+                      max={600}
+                      label={t('tracker.durationMinutes')}
+                      value={manualMinutes}
+                      onChange={(e) => setManualMinutes(parseInt(e.target.value, 10) || 0)}
+                    />
+                  </motion.div>
+                )}
 
-              {/* Note / Memo */}
-              <div className="space-y-1">
-                <label className="text-xs font-bold text-ink dark:text-ink">
-                  {t('tracker.description')}
-                </label>
-                <input
-                  type="text"
-                  value={manualDescription}
-                  onChange={(e) => setManualDescription(e.target.value)}
-                  placeholder={t('tracker.descriptionPlaceholder', 'e.g. Reviewed user feedback notes')}
-                  className="w-full px-3 py-2 rounded-xl bg-white dark:bg-surface-sunk border border-line dark:border-line text-xs text-ink dark:text-ink focus:outline-none focus:ring-2 focus:ring-accent"
-                />
-              </div>
+                {activeManualStep === 'note' && (
+                  <motion.div
+                    key="manual-log-step-note"
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={FAST_FADE}
+                    className="space-y-3"
+                  >
+                    <FloatingInput
+                      type="text"
+                      autoFocus
+                      label={t('tracker.description')}
+                      value={manualDescription}
+                      onChange={(e) => setManualDescription(e.target.value)}
+                      placeholder={t('tracker.descriptionPlaceholder', 'e.g. Reviewed user feedback notes')}
+                    />
+                    <div className="px-3.5 py-2.5 rounded-2xl bg-canvas-soft dark:bg-surface-sunk border border-line dark:border-line text-xs font-medium text-ink-muted dark:text-ink-muted flex items-center gap-2 flex-wrap tabular-nums">
+                      <span className="font-bold text-ink dark:text-ink truncate">
+                        {(manualTaskId && taskMap.get(manualTaskId)?.title) ||
+                          (manualSpaceId && spaceMap.get(manualSpaceId)?.title) ||
+                          t('tracker.noSpace', 'General (No Space)')}
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span>{localizeDigits(manualDate)}</span>
+                      <span aria-hidden="true">·</span>
+                      <span>{formatMinutes(manualMinutes, language)}</span>
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
 
               {/* Submit Buttons */}
-              <div className="flex justify-end gap-2 pt-2">
+              <div className="flex items-center justify-between gap-2 pt-2 border-t border-line dark:border-line">
                 <button
                   type="button"
-                  onClick={() => setIsManualModalOpen(false)}
-                  className="px-4 py-2.5 rounded-full bg-surface-muted dark:bg-surface-sunk border border-line-strong dark:border-line-strong text-xs font-bold text-ink dark:text-ink cursor-pointer"
+                  onClick={() => {
+                    soundEngine.playPop();
+                    if (safeManualStep === 0) {
+                      setIsManualModalOpen(false);
+                    } else {
+                      setManualStep(Math.max(0, safeManualStep - 1));
+                    }
+                  }}
+                  className="min-h-[42px] px-4 py-2 rounded-full bg-surface-muted dark:bg-surface-sunk border border-line-strong dark:border-line-strong text-xs font-bold text-ink dark:text-ink inline-flex items-center gap-1.5 cursor-pointer"
                 >
-                  {t('common.cancel')}
+                  {safeManualStep > 0 && <ArrowLeft className="w-3.5 h-3.5 rtl:rotate-180" />}
+                  <span>{safeManualStep === 0 ? t('common.cancel') : t('common.back', 'Back')}</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={handleSaveManualLog}
-                  disabled={manualMinutes <= 0}
-                  className="px-6 py-2.5 rounded-full bg-accent hover:bg-accent-hover disabled:opacity-50 text-accent-fg text-xs font-bold shadow-md cursor-pointer"
-                >
-                  {t('tracker.saveEntry')}
-                </button>
+
+                {safeManualStep < manualStepIds.length - 1 ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (activeManualStep === 'duration' && manualMinutes <= 0) return;
+                      soundEngine.playPop();
+                      setManualStep(Math.min(manualStepIds.length - 1, safeManualStep + 1));
+                    }}
+                    disabled={activeManualStep === 'duration' && manualMinutes <= 0}
+                    className="min-h-[42px] px-6 py-2 rounded-full bg-accent hover:bg-accent-hover disabled:opacity-40 text-accent-fg text-xs font-bold shadow-md inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <span>{t('common.next', 'Next')}</span>
+                    <ArrowRight className="w-3.5 h-3.5 rtl:rotate-180" />
+                  </button>
+                ) : (
+                  <button
+                    type="submit"
+                    disabled={manualMinutes <= 0}
+                    className="min-h-[42px] px-6 py-2 rounded-full bg-accent hover:bg-accent-hover disabled:opacity-50 text-accent-fg text-xs font-bold shadow-md inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Check className="w-3.5 h-3.5 stroke-[2.5]" />
+                    <span>{t('tracker.saveEntry')}</span>
+                  </button>
+                )}
               </div>
-            </motion.div>
+            </motion.form>
           </div>
         )}
       </AnimatePresence>
@@ -1853,16 +2189,32 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
       {/* Modal: Edit Time Log */}
       <AnimatePresence>
         {editingLog && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-xs">
-            <motion.div
+          <div
+            dir={isRtl ? 'rtl' : 'ltr'}
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-xs text-start"
+          >
+            <motion.form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (safeEditLogStep < editLogStepIds.length - 1) {
+                  if (activeEditLogStep === 'duration' && editLogDurationMins <= 0) return;
+                  soundEngine.playPop();
+                  setEditLogStep(Math.min(editLogStepIds.length - 1, safeEditLogStep + 1));
+                  return;
+                }
+                handleSaveEditLog();
+              }}
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               transition={FADE_TRANSITION}
-              className="w-full max-w-md p-6 rounded-[28px] bg-white dark:bg-surface border border-line dark:border-line shadow-2xl space-y-4"
+              className="w-full max-w-md p-6 rounded-[28px] bg-white dark:bg-surface border border-line dark:border-line shadow-2xl space-y-5 max-h-[92vh] overflow-y-auto"
+              role="dialog"
+              aria-modal="true"
+              aria-label={t('tracker.editLog')}
             >
-              <div className="flex items-center justify-between">
-                <h3 className="font-display text-lg font-bold text-ink dark:text-ink">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="font-display text-lg font-bold text-ink dark:text-ink truncate">
                   {t('tracker.editLog')}
                 </h3>
                 <button
@@ -1875,112 +2227,201 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
                 </button>
               </div>
 
-              {/* Space Select */}
-              <div className="space-y-1">
-                <label className="text-xs font-bold text-ink dark:text-ink">
-                  {t('tracker.selectSpace', 'Select Space')}
-                </label>
-                <select
-                  value={editLogSpaceId}
-                  onChange={(e) => {
-                    setEditLogSpaceId(e.target.value);
-                    setEditLogTaskId('');
-                  }}
-                  className="w-full px-3 py-2 rounded-xl bg-white dark:bg-surface-sunk border border-line dark:border-line text-xs text-ink dark:text-ink focus:outline-none focus:ring-1 focus:ring-accent"
-                >
-                  <option value="">{t('tracker.noSpace', 'General (No Space)')}</option>
-                  {spaceItems.map((sp) => (
-                    <option key={sp.id} value={sp.id}>
-                      {sp.title}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              {/* Task Select */}
-              {tasks.filter((tk) => (editLogSpaceId ? tk.spaceId === editLogSpaceId : !tk.spaceId))
-                .length > 0 && (
-                <div className="space-y-1">
-                  <label className="text-xs font-bold text-ink dark:text-ink">
-                    {t('tracker.taskOptional')}
-                  </label>
-                  <select
-                    value={editLogTaskId}
-                    onChange={(e) => setEditLogTaskId(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-white dark:bg-surface-sunk border border-line dark:border-line text-xs text-ink dark:text-ink focus:outline-none focus:ring-1 focus:ring-accent"
+              <AnimatePresence mode="wait">
+                {activeEditLogStep === 'space' && (
+                  <motion.div
+                    key="edit-log-step-space"
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={FAST_FADE}
                   >
-                    <option value="">{t('tracker.selectTask')}</option>
-                    {tasks
-                      .filter((tk) => (editLogSpaceId ? tk.spaceId === editLogSpaceId : !tk.spaceId))
-                      .map((tk) => (
+                    <FloatingSelect
+                      label={t('tracker.selectSpace', 'Select Space')}
+                      value={editLogSpaceId}
+                      onChange={(e) => {
+                        setEditLogSpaceId(e.target.value);
+                        setEditLogTaskId('');
+                      }}
+                    >
+                      <option value="">{t('tracker.noSpace', 'General (No Space)')}</option>
+                      {spaceItems.map((sp) => (
+                        <option key={sp.id} value={sp.id}>
+                          {sp.title}
+                        </option>
+                      ))}
+                    </FloatingSelect>
+                  </motion.div>
+                )}
+
+                {activeEditLogStep === 'task' && (
+                  <motion.div
+                    key="edit-log-step-task"
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={FAST_FADE}
+                  >
+                    <FloatingSelect
+                      label={t('tracker.taskOptional')}
+                      value={editLogTaskId}
+                      onChange={(e) => setEditLogTaskId(e.target.value)}
+                    >
+                      <option value="">{t('tracker.selectTask')}</option>
+                      {editLogAvailableTasks.map((tk) => (
                         <option key={tk.id} value={tk.id}>
                           {tk.title}
                         </option>
                       ))}
-                  </select>
-                </div>
-              )}
+                    </FloatingSelect>
+                  </motion.div>
+                )}
 
-              {/* Date & Duration */}
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <label className="text-xs font-bold text-ink dark:text-ink">
-                    {t('tracker.date')}
-                  </label>
-                  <input
-                    type="date"
-                    value={editLogDate}
-                    onChange={(e) => setEditLogDate(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-white dark:bg-surface-sunk border border-line dark:border-line text-xs text-ink dark:text-ink focus:outline-none focus:ring-1 focus:ring-accent"
-                  />
-                </div>
+                {activeEditLogStep === 'date' && (
+                  <motion.div
+                    key="edit-log-step-date"
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={FAST_FADE}
+                    className="space-y-2"
+                  >
+                    <label className="text-xs font-bold text-ink dark:text-ink block">
+                      {t('tracker.date')}
+                    </label>
+                    <MaterialExpressiveDatePicker
+                      id="edit-log-date-picker"
+                      value={editLogDate}
+                      onChange={(newDate) => setEditLogDate(newDate)}
+                      label={t('tracker.date')}
+                      presetMode="past"
+                      className="w-full"
+                      buttonClassName="w-full justify-between"
+                    />
+                  </motion.div>
+                )}
 
-                <div className="space-y-1">
-                  <label className="text-xs font-bold text-ink dark:text-ink">
-                    {t('tracker.durationMinutes')}
-                  </label>
-                  <input
-                    type="number"
-                    min={1}
-                    max={600}
-                    value={editLogDurationMins}
-                    onChange={(e) => setEditLogDurationMins(parseInt(e.target.value, 10) || 0)}
-                    className="w-full px-3 py-2 rounded-xl bg-white dark:bg-surface-sunk border border-line dark:border-line text-xs text-ink dark:text-ink focus:outline-none focus:ring-1 focus:ring-accent"
-                  />
-                </div>
-              </div>
+                {activeEditLogStep === 'duration' && (
+                  <motion.div
+                    key="edit-log-step-duration"
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={FAST_FADE}
+                    className="space-y-3"
+                  >
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      {durationPresets.map((mins) => {
+                        const isSelected = editLogDurationMins === mins;
+                        return (
+                          <button
+                            key={mins}
+                            type="button"
+                            aria-pressed={isSelected}
+                            onClick={() => {
+                              soundEngine.playPop();
+                              setEditLogDurationMins(mins);
+                            }}
+                            className={`min-h-[34px] px-3 py-1 rounded-xl text-xs font-bold border transition-colors duration-150 ease-out tabular-nums whitespace-nowrap cursor-pointer ${
+                              isSelected
+                                ? 'bg-accent text-accent-fg border-accent shadow-2xs'
+                                : 'bg-canvas-soft dark:bg-surface-muted text-ink-muted dark:text-ink-muted border-line dark:border-line hover:bg-surface-muted dark:hover:bg-surface-hover'
+                            }`}
+                          >
+                            {formatDurationPresetLabel(mins)}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <FloatingInput
+                      type="number"
+                      min={1}
+                      max={600}
+                      label={t('tracker.durationMinutes')}
+                      value={editLogDurationMins}
+                      onChange={(e) => setEditLogDurationMins(parseInt(e.target.value, 10) || 0)}
+                    />
+                  </motion.div>
+                )}
 
-              {/* Description */}
-              <div className="space-y-1">
-                <label className="text-xs font-bold text-ink dark:text-ink">
-                  {t('tracker.description')}
-                </label>
-                <input
-                  type="text"
-                  value={editLogDesc}
-                  onChange={(e) => setEditLogDesc(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl bg-white dark:bg-surface-sunk border border-line dark:border-line text-xs text-ink dark:text-ink focus:outline-none focus:ring-1 focus:ring-accent"
-                />
-              </div>
+                {activeEditLogStep === 'note' && (
+                  <motion.div
+                    key="edit-log-step-note"
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={FAST_FADE}
+                    className="space-y-3"
+                  >
+                    <FloatingInput
+                      type="text"
+                      autoFocus
+                      label={t('tracker.description')}
+                      value={editLogDesc}
+                      onChange={(e) => setEditLogDesc(e.target.value)}
+                      placeholder={t('tracker.descriptionPlaceholder', 'e.g. Reviewed user feedback notes')}
+                    />
+                    <div className="px-3.5 py-2.5 rounded-2xl bg-canvas-soft dark:bg-surface-sunk border border-line dark:border-line text-xs font-medium text-ink-muted dark:text-ink-muted flex items-center gap-2 flex-wrap tabular-nums">
+                      <span className="font-bold text-ink dark:text-ink truncate">
+                        {(editLogTaskId && taskMap.get(editLogTaskId)?.title) ||
+                          (editLogSpaceId && spaceMap.get(editLogSpaceId)?.title) ||
+                          t('tracker.noSpace', 'General (No Space)')}
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span>{localizeDigits(editLogDate)}</span>
+                      <span aria-hidden="true">·</span>
+                      <span>{formatMinutes(editLogDurationMins, language)}</span>
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
 
               {/* Submit Buttons */}
-              <div className="flex justify-end gap-2 pt-2">
+              <div className="flex items-center justify-between gap-2 pt-2 border-t border-line dark:border-line">
                 <button
                   type="button"
-                  onClick={() => setEditingLog(null)}
-                  className="px-4 py-2.5 rounded-full bg-surface-muted dark:bg-surface-sunk border border-line-strong dark:border-line-strong text-xs font-bold text-ink dark:text-ink cursor-pointer"
+                  onClick={() => {
+                    soundEngine.playPop();
+                    if (safeEditLogStep === 0) {
+                      setEditingLog(null);
+                    } else {
+                      setEditLogStep(Math.max(0, safeEditLogStep - 1));
+                    }
+                  }}
+                  className="min-h-[42px] px-4 py-2 rounded-full bg-surface-muted dark:bg-surface-sunk border border-line-strong dark:border-line-strong text-xs font-bold text-ink dark:text-ink inline-flex items-center gap-1.5 cursor-pointer"
                 >
-                  {t('common.cancel')}
+                  {safeEditLogStep > 0 && <ArrowLeft className="w-3.5 h-3.5 rtl:rotate-180" />}
+                  <span>{safeEditLogStep === 0 ? t('common.cancel') : t('common.back', 'Back')}</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={handleSaveEditLog}
-                  className="px-6 py-2.5 rounded-full bg-accent hover:bg-accent-hover text-accent-fg text-xs font-bold shadow-md cursor-pointer"
-                >
-                  {t('common.save')}
-                </button>
+
+                <div className="flex items-center gap-2">
+                  {safeEditLogStep < editLogStepIds.length - 1 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (activeEditLogStep === 'duration' && editLogDurationMins <= 0) return;
+                        soundEngine.playPop();
+                        setEditLogStep(Math.min(editLogStepIds.length - 1, safeEditLogStep + 1));
+                      }}
+                      disabled={activeEditLogStep === 'duration' && editLogDurationMins <= 0}
+                      className="min-h-[42px] px-4 py-2 rounded-full bg-surface-muted dark:bg-surface-sunk border border-line-strong dark:border-line-strong hover:bg-surface-hover text-xs font-bold text-ink dark:text-ink inline-flex items-center gap-1 cursor-pointer disabled:opacity-40"
+                    >
+                      <span>{t('common.next', 'Next')}</span>
+                      <ArrowRight className="w-3.5 h-3.5 rtl:rotate-180" />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={handleSaveEditLog}
+                    disabled={editLogDurationMins <= 0}
+                    className="min-h-[42px] px-6 py-2 rounded-full bg-accent hover:bg-accent-hover disabled:opacity-40 text-accent-fg text-xs font-bold shadow-md inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Check className="w-3.5 h-3.5 stroke-[2.5]" />
+                    <span>{t('common.save')}</span>
+                  </button>
+                </div>
               </div>
-            </motion.div>
+            </motion.form>
           </div>
         )}
       </AnimatePresence>

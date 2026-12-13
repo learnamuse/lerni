@@ -30,6 +30,7 @@ interface MaterialExpressiveDatePickerProps {
   onChange: (newDate: string) => void;
   label?: string;
   showQuickPresets?: boolean;
+  presetMode?: 'future' | 'past';
   className?: string;
   buttonClassName?: string;
   id?: string;
@@ -42,6 +43,7 @@ export const MaterialExpressiveDatePicker: React.FC<MaterialExpressiveDatePicker
   onChange,
   label,
   showQuickPresets = true,
+  presetMode = 'future',
   className = '',
   buttonClassName = '',
   id,
@@ -168,9 +170,22 @@ export const MaterialExpressiveDatePicker: React.FC<MaterialExpressiveDatePicker
   const yearRange = Array.from({ length: 21 }, (_, i) => viewYear - 10 + i);
 
   // Quick preset dates
+  const yesterdayStr = shiftDate(todayStr, -1);
   const tomorrowStr = shiftDate(todayStr, 1);
   const nextTwoDaysStr = shiftDate(todayStr, 2);
   const nextWeekStr = shiftDate(todayStr, 7);
+  const quickPresets =
+    presetMode === 'past'
+      ? [
+          { label: t('date.today', 'Today'), date: todayStr },
+          { label: t('date.yesterday', 'Yesterday'), date: yesterdayStr },
+        ]
+      : [
+          { label: t('date.today', 'Today'), date: todayStr },
+          { label: t('date.tomorrow', 'Tomorrow'), date: tomorrowStr },
+          { label: t('date.inTwoDays', '+2 Days'), date: nextTwoDaysStr },
+          { label: t('date.inOneWeek', '+1 Week'), date: nextWeekStr },
+        ];
 
   const monthTitle = isJalali
     ? `${getJalaliMonthName(viewMonth)} ${localizeDigits(viewYear)}`
@@ -191,14 +206,14 @@ export const MaterialExpressiveDatePicker: React.FC<MaterialExpressiveDatePicker
           onClick={handleOpen}
           className={`flex items-center gap-2 px-3 py-2 rounded-2xl bg-surface-muted dark:bg-surface-sunk border border-line dark:border-line hover:border-accent dark:hover:border-accent text-xs font-bold text-ink dark:text-ink transition-colors duration-150 ease-out cursor-pointer shadow-2xs group ${buttonClassName}`}
         >
-          <CalendarIcon className="w-3.5 h-3.5 text-accent-text dark:text-accent" />
-          <span>
+          <CalendarIcon className="w-3.5 h-3.5 text-accent-text dark:text-accent shrink-0" />
+          <span className="truncate">
             {value
               ? formatDateDisplay(value, { showDayOfWeek: true, includeYear: true, lang: language })
               : placeholder}
           </span>
           {value === todayStr && (
-            <span className="px-1.5 py-0.5 rounded-md bg-accent/20 text-accent-text-strong dark:text-accent-soft-bright text-[10px] font-bold">
+            <span className="px-1.5 py-0.5 rounded-md bg-accent/20 text-accent-text-strong dark:text-accent-soft-bright text-[10px] font-bold shrink-0">
               {t('date.today', 'Today')}
             </span>
           )}
@@ -254,12 +269,7 @@ export const MaterialExpressiveDatePicker: React.FC<MaterialExpressiveDatePicker
                 {/* Quick Presets Bar */}
                 {showQuickPresets && (
                   <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-3">
-                    {[
-                      { label: t('date.today', 'Today'), date: todayStr },
-                      { label: t('date.tomorrow', 'Tomorrow'), date: tomorrowStr },
-                      { label: t('date.inTwoDays', '+2 Days'), date: nextTwoDaysStr },
-                      { label: t('date.inOneWeek', '+1 Week'), date: nextWeekStr },
-                    ].map((preset) => {
+                    {quickPresets.map((preset) => {
                       const isSelected = tempDate === preset.date;
                       return (
                         <button

@@ -16,7 +16,8 @@ import {
   Trash2,
   Check,
   AlertCircle,
-  ArrowLeft
+  ArrowLeft,
+  ArrowRight
 } from 'lucide-react';
 import { FocusTimerMode, FocusSession, AmbientSoundType, UserPreferences, FocusTab, DEFAULT_FOCUS_TAB_ORDER, FocusTimerPreset, DEFAULT_FOCUS_PRESETS, SpaceItem, TimeTask, TimeLog, TimeTrackerLaunchRequest } from '../../types';
 import { getTodayDateString } from '../../utils/storage';
@@ -25,6 +26,7 @@ import { useI18n, getLocalizedFocusPreset } from '../../utils/i18n';
 import { TimeTracker } from './TimeTracker';
 import { FADE_EASE, FADE_TRANSITION, FAST_FADE, triggerCelebration } from '../../utils/motion';
 import { useUiPrefs } from '../../utils/uiPrefs';
+import { FloatingInput } from '../common/FloatingField';
 
 interface FocusTrackerProps {
   sessions: FocusSession[];
@@ -96,6 +98,7 @@ export const FocusTracker: React.FC<FocusTrackerProps> = ({
   const [presetFormDesc, setPresetFormDesc] = useState('');
   const [presetFormError, setPresetFormError] = useState<string | null>(null);
   const [presetSuccessMsg, setPresetSuccessMsg] = useState<string | null>(null);
+  const [presetFormStep, setPresetFormStep] = useState(0);
 
   // Dispatch modal state change when preset manager full screen view opens/closes
   useEffect(() => {
@@ -241,6 +244,7 @@ export const FocusTracker: React.FC<FocusTrackerProps> = ({
     soundEngine.playPop();
     setEditingPreset(null);
     setIsCreatingNewPreset(true);
+    setPresetFormStep(0);
     setPresetFormLabel('');
     setPresetFormMinutes(25);
     setPresetFormIcon('🎯');
@@ -253,6 +257,7 @@ export const FocusTracker: React.FC<FocusTrackerProps> = ({
     const localized = getLocalizedFocusPreset(preset, language);
     setEditingPreset(preset);
     setIsCreatingNewPreset(false);
+    setPresetFormStep(0);
     setPresetFormLabel(localized.label);
     setPresetFormMinutes(preset.minutes);
     setPresetFormIcon(preset.icon || '⏱️');
@@ -264,6 +269,7 @@ export const FocusTracker: React.FC<FocusTrackerProps> = ({
     soundEngine.playPop();
     setEditingPreset(null);
     setIsCreatingNewPreset(false);
+    setPresetFormStep(0);
     setPresetFormError(null);
   };
 
@@ -683,13 +689,15 @@ export const FocusTracker: React.FC<FocusTrackerProps> = ({
           <div className="lg:col-span-6 flex flex-col items-center justify-center space-y-5 sm:space-y-6 order-1 lg:order-2">
             
             {/* Current Task Anchor Input */}
-            <div className="w-full max-w-sm text-center">
-              <input
+            <div className="w-full max-w-sm">
+              <FloatingInput
                 type="text"
+                centerLabel
+                label={t('focus.anchorTaskLabel', 'Task Anchor')}
                 value={taskName}
                 onChange={(e) => setTaskName(e.target.value)}
                 placeholder={t('focus.anchorTaskPlaceholder')}
-                className="w-full px-4 py-2 rounded-2xl bg-surface-muted dark:bg-surface-sunk border border-line dark:border-line text-center text-xs sm:text-sm font-semibold text-ink dark:text-ink focus:outline-none focus:ring-2 focus:ring-accent placeholder:text-[#79747E]"
+                inputClassName="text-center font-semibold py-2.5 min-h-[44px]"
               />
             </div>
 
@@ -971,16 +979,13 @@ export const FocusTracker: React.FC<FocusTrackerProps> = ({
               </div>
 
               {/* Quick Win Note */}
-              <div>
-                <label className="block text-xs font-bold text-ink dark:text-ink mb-1">
-                  {t('focus.winPrompt')}
-                </label>
-                <input
+              <div className="pt-1">
+                <FloatingInput
                   type="text"
+                  label={t('focus.winPrompt')}
                   value={reflectionNote}
                   onChange={(e) => setReflectionNote(e.target.value)}
                   placeholder={t('focus.winPlaceholder')}
-                  className="w-full px-3 py-2 rounded-2xl bg-surface-muted dark:bg-surface-sunk border border-line dark:border-line text-xs text-ink dark:text-ink focus:outline-none focus:ring-2 focus:ring-accent"
                 />
               </div>
 
@@ -1121,163 +1126,235 @@ export const FocusTracker: React.FC<FocusTrackerProps> = ({
                   <form
                     onSubmit={(e) => {
                       e.preventDefault();
+                      if (presetFormStep < 3) {
+                        if (presetFormStep === 0 && !presetFormLabel.trim()) {
+                          setPresetFormError(t('focus.presetNameRequired', 'Please enter a preset name.'));
+                          return;
+                        }
+                        setPresetFormError(null);
+                        soundEngine.playPop();
+                        setPresetFormStep((s) => s + 1);
+                        return;
+                      }
                       handleSavePresetForm();
                     }}
                     className="bg-white dark:bg-surface rounded-3xl p-5 sm:p-8 shadow-sm border border-line dark:border-line space-y-6"
                   >
-                    <div className="flex items-center gap-3 pb-4 border-b border-line dark:border-line">
-                      <div className="w-10 h-10 rounded-2xl bg-accent-tint dark:bg-accent-tint text-accent-text dark:text-accent flex items-center justify-center text-lg shrink-0">
-                        {presetFormIcon || '⏱️'}
-                      </div>
-                      <div>
+                    <div className="flex items-center justify-between gap-3 pb-4 border-b border-line dark:border-line flex-wrap">
+                      <div className="flex items-center gap-3">
+                        <div className="w-10 h-10 rounded-2xl bg-accent-tint dark:bg-accent-tint text-accent-text dark:text-accent flex items-center justify-center text-lg shrink-0">
+                          {presetFormIcon || '⏱️'}
+                        </div>
                         <h3 className="font-bold text-base sm:text-lg text-ink dark:text-ink font-display">
                           {isCreatingNewPreset
                             ? t('focus.createPresetTitle', 'Create New Focus Preset')
                             : `${t('focus.editPresetTitle', 'Edit Preset')}${presetFormLabel ? `: ${presetFormLabel}` : ''}`}
                         </h3>
-                        {!hideExtraInfo && (
-                          <p className="text-xs text-ink-muted dark:text-ink-muted">
-                            {t('focus.presetFormSub', 'Configure duration, icon, and label, and review live card appearance')}
-                          </p>
-                        )}
                       </div>
                     </div>
 
                     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-8">
-                      {/* Left: Form Controls */}
-                      <div className="lg:col-span-7 space-y-5">
-                        {/* Preset Name */}
+                      {/* Left: Step-by-Step Form Controls */}
+                      <div className="lg:col-span-7 flex flex-col justify-between space-y-5">
                         <div>
-                          <label className="block text-xs sm:text-sm font-bold text-ink dark:text-ink mb-1.5">
-                            {t('focus.presetName', 'Preset Name')} *
-                          </label>
-                          <input
-                            type="text"
-                            value={presetFormLabel}
-                            onChange={(e) => setPresetFormLabel(e.target.value)}
-                            placeholder={t('focus.presetNamePlaceholder', 'e.g. Ultra Deep Work, Power Nap...')}
-                            className="w-full px-4 py-3 rounded-2xl bg-surface dark:bg-surface-muted border border-line dark:border-line-strong text-sm text-ink dark:text-ink focus:outline-none focus:ring-2 focus:ring-accent font-semibold"
-                            required
-                            autoFocus
-                          />
-                        </div>
-
-                        {/* Duration in Minutes */}
-                        <div>
-                          <label className="block text-xs sm:text-sm font-bold text-ink dark:text-ink mb-1.5">
-                            {t('focus.presetMinutes', 'Duration (Minutes, 0 for Flowmodoro)')} *
-                          </label>
-                          <div className="flex items-center gap-3">
-                            <input
-                              type="number"
-                              min={0}
-                              max={360}
-                              value={presetFormMinutes}
-                              onChange={(e) => setPresetFormMinutes(Math.max(0, parseInt(e.target.value, 10) || 0))}
-                              className="w-32 px-4 py-3 rounded-2xl bg-surface dark:bg-surface-muted border border-line dark:border-line-strong text-base text-ink dark:text-ink focus:outline-none focus:ring-2 focus:ring-accent font-mono text-center font-bold"
-                              required
-                            />
-                            <span className="text-xs sm:text-sm text-ink-muted dark:text-ink-muted font-medium">
-                              {presetFormMinutes === 0
-                                ? `🚀 ${t('focus.flowCountdownNote', 'Open-ended count-up flowmodoro')}`
-                                : t('focus.minsCountdownNote', '{mins} minutes countdown timer').replace(
-                                    '{mins}',
-                                    localizeDigits(presetFormMinutes)
-                                  )}
-                            </span>
-                          </div>
-
-                          {/* Quick pick buttons */}
-                          <div className="flex items-center gap-1.5 mt-3 flex-wrap">
-                            <span className="text-xs text-ink-muted dark:text-ink-muted font-bold me-1">
-                              {t('focus.quickSet', 'Quick set:')}
-                            </span>
-                            {[5, 15, 20, 25, 45, 60, 90, 0].map((mins) => (
-                              <button
-                                key={mins}
-                                type="button"
-                                onClick={() => {
-                                  soundEngine.playPop();
-                                  setPresetFormMinutes(mins);
-                                }}
-                                className={`px-2.5 py-1 rounded-xl text-xs font-bold transition-all cursor-pointer tabular-nums ${
-                                  presetFormMinutes === mins
-                                    ? 'bg-accent text-accent-fg shadow-xs'
-                                    : 'bg-surface dark:bg-surface-muted text-ink-muted dark:text-ink-muted hover:bg-accent-tint border border-line dark:border-line-strong'
-                                }`}
+                          <AnimatePresence mode="wait">
+                            {presetFormStep === 0 && (
+                              <motion.div
+                                key="focus-preset-step-0"
+                                initial={{ opacity: 0 }}
+                                animate={{ opacity: 1 }}
+                                exit={{ opacity: 0 }}
+                                transition={FAST_FADE}
+                                className="space-y-3"
                               >
-                                {mins === 0
-                                  ? t('focus.flowShort', 'Flow')
-                                  : `${localizeDigits(mins)}${t('focus.minsShort', 'm')}`}
-                              </button>
-                            ))}
-                          </div>
-                        </div>
+                                <FloatingInput
+                                  type="text"
+                                  label={`${t('focus.presetName', 'Preset Name')} *`}
+                                  value={presetFormLabel}
+                                  onChange={(e) => {
+                                    setPresetFormLabel(e.target.value);
+                                    if (presetFormError) setPresetFormError(null);
+                                  }}
+                                  placeholder={t('focus.presetNamePlaceholder', 'e.g. Ultra Deep Work, Power Nap...')}
+                                  inputClassName="font-semibold"
+                                  required
+                                  autoFocus
+                                />
+                                {presetFormError && (
+                                  <p className="text-xs font-semibold text-rose-600 dark:text-rose-400">
+                                    {presetFormError}
+                                  </p>
+                                )}
+                              </motion.div>
+                            )}
 
-                        {/* Emoji Icon Picker */}
-                        <div>
-                          <label className="block text-xs sm:text-sm font-bold text-ink dark:text-ink mb-1.5">
-                            {t('focus.presetIcon', 'Emoji Icon')}
-                          </label>
-                          <div className="flex items-center gap-3 mb-2.5">
-                            <input
-                              type="text"
-                              value={presetFormIcon}
-                              onChange={(e) => setPresetFormIcon(e.target.value)}
-                              maxLength={4}
-                              className="w-16 h-12 rounded-2xl bg-surface dark:bg-surface-muted border border-line dark:border-line-strong text-2xl text-center focus:outline-none focus:ring-2 focus:ring-accent shadow-inner"
-                            />
-                            <span className="text-xs text-ink-muted dark:text-ink-muted">
-                              {t('focus.iconHint', 'or click any icon below to select:')}
-                            </span>
-                          </div>
-                          <div className="flex items-center gap-2 flex-wrap">
-                            {['⚡', '🎯', '🍅', '🌊', '🚀', '⏱️', '🧘', '☕', '💡', '🔥', '🏆', '🧠', '📚', '💻', '🌿', '✨', '⭐', '🎨'].map((emoji) => (
-                              <button
-                                key={emoji}
-                                type="button"
-                                onClick={() => {
-                                  soundEngine.playPop();
-                                  setPresetFormIcon(emoji);
-                                }}
-                                className={`w-10 h-10 rounded-2xl text-lg flex items-center justify-center transition-colors duration-150 ease-out cursor-pointer ${
-                                  presetFormIcon === emoji
-                                    ? 'bg-accent shadow-md ring-2 ring-accent'
-                                    : 'bg-surface dark:bg-surface-muted hover:bg-accent-tint dark:hover:bg-line-strong border border-line dark:border-line-strong'
-                                }`}
+                            {presetFormStep === 1 && (
+                              <motion.div
+                                key="focus-preset-step-1"
+                                initial={{ opacity: 0 }}
+                                animate={{ opacity: 1 }}
+                                exit={{ opacity: 0 }}
+                                transition={FAST_FADE}
+                                className="space-y-3"
                               >
-                                {emoji}
-                              </button>
-                            ))}
-                          </div>
+                                <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-3">
+                                  <FloatingInput
+                                    type="number"
+                                    min={0}
+                                    max={360}
+                                    label={`${t('focus.presetMinutes', 'Duration (Minutes, 0 for Flowmodoro)')} *`}
+                                    value={presetFormMinutes}
+                                    onChange={(e) => setPresetFormMinutes(Math.max(0, parseInt(e.target.value, 10) || 0))}
+                                    containerClassName="w-full sm:w-64 shrink-0"
+                                    inputClassName="text-base font-mono text-center font-bold"
+                                    required
+                                    autoFocus
+                                  />
+                                  <span className="text-xs sm:text-sm text-ink-muted dark:text-ink-muted font-medium">
+                                    {presetFormMinutes === 0
+                                      ? `🚀 ${t('focus.flowCountdownNote', 'Open-ended count-up flowmodoro')}`
+                                      : t('focus.minsCountdownNote', '{mins} minutes countdown timer').replace(
+                                          '{mins}',
+                                          localizeDigits(presetFormMinutes)
+                                        )}
+                                  </span>
+                                </div>
+
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  {[5, 15, 20, 25, 45, 60, 90, 0].map((mins) => (
+                                    <button
+                                      key={mins}
+                                      type="button"
+                                      onClick={() => {
+                                        soundEngine.playPop();
+                                        setPresetFormMinutes(mins);
+                                      }}
+                                      className={`px-2.5 py-1 rounded-xl text-xs font-bold transition-all cursor-pointer tabular-nums ${
+                                        presetFormMinutes === mins
+                                          ? 'bg-accent text-accent-fg shadow-xs'
+                                          : 'bg-surface dark:bg-surface-muted text-ink-muted dark:text-ink-muted hover:bg-accent-tint border border-line dark:border-line-strong'
+                                      }`}
+                                    >
+                                      {mins === 0
+                                        ? t('focus.flowShort', 'Flow')
+                                        : `${localizeDigits(mins)}${t('focus.minsShort', 'm')}`}
+                                    </button>
+                                  ))}
+                                </div>
+                              </motion.div>
+                            )}
+
+                            {presetFormStep === 2 && (
+                              <motion.div
+                                key="focus-preset-step-2"
+                                initial={{ opacity: 0 }}
+                                animate={{ opacity: 1 }}
+                                exit={{ opacity: 0 }}
+                                transition={FAST_FADE}
+                                className="space-y-3"
+                              >
+                                <label className="block text-xs sm:text-sm font-bold text-ink dark:text-ink">
+                                  {t('focus.presetIcon', 'Emoji Icon')}
+                                </label>
+                                <div className="flex items-center gap-3">
+                                  <input
+                                    type="text"
+                                    value={presetFormIcon}
+                                    onChange={(e) => setPresetFormIcon(e.target.value)}
+                                    maxLength={4}
+                                    className="w-16 h-12 rounded-2xl bg-surface dark:bg-surface-muted border border-line dark:border-line-strong text-2xl text-center focus:outline-none focus:ring-2 focus:ring-accent shadow-inner"
+                                  />
+                                </div>
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  {['⚡', '🎯', '🍅', '🌊', '🚀', '⏱️', '🧘', '☕', '💡', '🔥', '🏆', '🧠', '📚', '💻', '🌿', '✨', '⭐', '🎨'].map((emoji) => (
+                                    <button
+                                      key={emoji}
+                                      type="button"
+                                      onClick={() => {
+                                        soundEngine.playPop();
+                                        setPresetFormIcon(emoji);
+                                      }}
+                                      className={`w-10 h-10 rounded-2xl text-lg flex items-center justify-center transition-colors duration-150 ease-out cursor-pointer ${
+                                        presetFormIcon === emoji
+                                          ? 'bg-accent shadow-md ring-2 ring-accent'
+                                          : 'bg-surface dark:bg-surface-muted hover:bg-accent-tint dark:hover:bg-line-strong border border-line dark:border-line-strong'
+                                      }`}
+                                    >
+                                      {emoji}
+                                    </button>
+                                  ))}
+                                </div>
+                              </motion.div>
+                            )}
+
+                            {presetFormStep === 3 && (
+                              <motion.div
+                                key="focus-preset-step-3"
+                                initial={{ opacity: 0 }}
+                                animate={{ opacity: 1 }}
+                                exit={{ opacity: 0 }}
+                                transition={FAST_FADE}
+                              >
+                                <FloatingInput
+                                  type="text"
+                                  label={t('focus.presetDesc', 'Description (Optional)')}
+                                  value={presetFormDesc}
+                                  onChange={(e) => setPresetFormDesc(e.target.value)}
+                                  placeholder={t('focus.presetDescPlaceholder', 'e.g. 60 min sustained deep flow')}
+                                  autoFocus
+                                />
+                              </motion.div>
+                            )}
+                          </AnimatePresence>
                         </div>
 
-                        {/* Description */}
-                        <div>
-                          <label className="block text-xs sm:text-sm font-bold text-ink dark:text-ink mb-1.5">
-                            {t('focus.presetDesc', 'Description (Optional)')}
-                          </label>
-                          <input
-                            type="text"
-                            value={presetFormDesc}
-                            onChange={(e) => setPresetFormDesc(e.target.value)}
-                            placeholder={t('focus.presetDescPlaceholder', 'e.g. 60 min sustained deep flow')}
-                            className="w-full px-4 py-3 rounded-2xl bg-surface dark:bg-surface-muted border border-line dark:border-line-strong text-xs sm:text-sm text-ink dark:text-ink focus:outline-none focus:ring-2 focus:ring-accent"
-                          />
+                        {/* Step Navigation Controls */}
+                        <div className="flex items-center justify-between gap-2 pt-4 border-t border-line dark:border-line">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (presetFormStep === 0) {
+                                handleCancelPresetForm();
+                              } else {
+                                soundEngine.playPop();
+                                setPresetFormStep((s) => s - 1);
+                              }
+                            }}
+                            className="min-h-[42px] px-4 py-2 rounded-2xl border border-line dark:border-line bg-canvas-soft dark:bg-surface-muted hover:bg-surface-hover text-xs sm:text-sm font-bold text-ink-muted dark:text-ink-muted inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                          >
+                            {presetFormStep > 0 && <ArrowLeft className="w-4 h-4 rtl:rotate-180" />}
+                            <span>
+                              {presetFormStep === 0 ? t('common.cancel', 'Cancel') : t('common.back', 'Back')}
+                            </span>
+                          </button>
+
+                          {presetFormStep < 3 && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (presetFormStep === 0 && !presetFormLabel.trim()) {
+                                  setPresetFormError(t('focus.presetNameRequired', 'Please enter a preset name.'));
+                                  return;
+                                }
+                                setPresetFormError(null);
+                                soundEngine.playPop();
+                                setPresetFormStep((s) => s + 1);
+                              }}
+                              className="min-h-[42px] px-5 py-2 rounded-2xl bg-accent hover:bg-accent-hover text-accent-fg text-xs sm:text-sm font-bold shadow-xs inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                            >
+                              <span>{t('common.next', 'Next')}</span>
+                              <ArrowRight className="w-4 h-4 rtl:rotate-180" />
+                            </button>
+                          )}
                         </div>
                       </div>
 
                       {/* Right: Live Interactive Tile Preview */}
                       <div className="lg:col-span-5 flex flex-col justify-between p-5 sm:p-6 rounded-3xl bg-surface dark:bg-surface-sunk border border-line dark:border-line-strong">
                         <div>
-                          <span className="text-xs font-bold uppercase tracking-wider text-accent-text dark:text-accent block mb-2">
+                          <span className="text-xs font-bold uppercase tracking-wider text-accent-text dark:text-accent block mb-4">
                             {t('focus.livePreviewTitle', 'Live Tile Preview')}
                           </span>
-                          {!hideExtraInfo && (
-                            <p className="text-xs text-ink-muted dark:text-ink-muted mb-5">
-                              {t('focus.livePreviewDesc', 'This is how your preset button will appear in the focus timer bar:')}
-                            </p>
-                          )}
 
                           {/* Preview Tile */}
                           <div className="max-w-[220px] mx-auto p-4 rounded-3xl bg-accent text-accent-fg shadow-md border border-accent flex flex-col items-center justify-between text-center min-h-[110px] gap-2">
@@ -1302,11 +1379,17 @@ export const FocusTracker: React.FC<FocusTrackerProps> = ({
                         {/* Form Save Button in Preview Column */}
                         <div className="pt-6 mt-6 border-t border-line dark:border-line-strong">
                           <button
-                            type="submit"
-                            className="w-full py-3 rounded-2xl bg-accent hover:bg-accent-hover text-accent-fg text-xs sm:text-sm font-bold shadow-md transition-colors duration-150 ease-out flex items-center justify-center gap-2 cursor-pointer"
+                            type="button"
+                            onClick={handleSavePresetForm}
+                            disabled={!presetFormLabel.trim()}
+                            className="w-full py-3 rounded-2xl bg-accent hover:bg-accent-hover disabled:opacity-40 text-accent-fg text-xs sm:text-sm font-bold shadow-md transition-colors duration-150 ease-out flex items-center justify-center gap-2 cursor-pointer"
                           >
                             <Check className="w-4 h-4 stroke-[3]" />
-                            <span>{t('focus.savePreset', 'Save Preset')}</span>
+                            <span>
+                              {isCreatingNewPreset && presetFormStep < 3 && presetFormLabel.trim()
+                                ? t('common.saveNow', 'Save now')
+                                : t('focus.savePreset', 'Save Preset')}
+                            </span>
                           </button>
                         </div>
                       </div>

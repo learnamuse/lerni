@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   ArrowLeft,
+  ArrowRight,
   BookOpenText,
   Sprout,
   Plus,
@@ -51,6 +52,7 @@ import { AddHabitModal } from '../HabitTracker/AddHabitModal';
 import { EditHabitModal } from '../HabitTracker/EditHabitModal';
 import { AddEntryModeChooser } from '../common/AddEntryModeChooser';
 import { VoiceEntryModal } from '../common/VoiceEntryModal';
+import { FloatingInput, FloatingSelect } from '../common/FloatingField';
 import {
   FADE_TRANSITION,
   FAST_FADE,
@@ -185,6 +187,7 @@ export const SpaceDetailView: React.FC<SpaceDetailViewProps> = ({
   const [newTaskTitleInput, setNewTaskTitleInput] = useState('');
 
   const [editingTimeTask, setEditingTimeTask] = useState<TimeTask | null>(null);
+  const [editTimeTaskStep, setEditTimeTaskStep] = useState<0 | 1>(0);
   const [editTimeTaskTitle, setEditTimeTaskTitle] = useState('');
   const [editTimeTaskSpaceId, setEditTimeTaskSpaceId] = useState('');
 
@@ -524,6 +527,7 @@ export const SpaceDetailView: React.FC<SpaceDetailViewProps> = ({
 
   const handleOpenEditTimeTask = (task: TimeTask) => {
     soundEngine.playPop();
+    setEditTimeTaskStep(0);
     setEditingTimeTask(task);
     setEditTimeTaskTitle(task.title);
     setEditTimeTaskSpaceId(task.spaceId || '');
@@ -1685,9 +1689,11 @@ export const SpaceDetailView: React.FC<SpaceDetailViewProps> = ({
 
                 {/* Quick inline Add Task inside this Space */}
                 {onUpdateTimeTasks && (
-                  <div className="flex items-center gap-2 pt-0.5">
-                    <input
+                  <div className="flex items-center gap-2 pt-1">
+                    <FloatingInput
                       type="text"
+                      label={t('tracker.taskTitleLabel', 'Task Title')}
+                      labelBgClassName="bg-canvas-soft dark:bg-canvas"
                       value={inlineTimeTaskInput}
                       onChange={(e) => setInlineTimeTaskInput(e.target.value)}
                       onKeyDown={(e) => {
@@ -1696,14 +1702,19 @@ export const SpaceDetailView: React.FC<SpaceDetailViewProps> = ({
                           handleAddInlineTimeTask();
                         }
                       }}
-                      placeholder={t('tracker.taskName')}
-                      className="flex-1 px-3.5 py-2.5 rounded-xl bg-white dark:bg-surface border border-line dark:border-line text-xs text-ink dark:text-ink placeholder:text-[#79747E] dark:placeholder:text-ink-soft focus:outline-none focus:ring-2 focus:ring-accent"
+                      placeholder={t(
+                        'tracker.taskTitlePlaceholder',
+                        'e.g., Draft quarterly report, Deep study session...'
+                      )}
+                      roundedClassName="rounded-xl"
+                      containerClassName="flex-1 min-w-0"
+                      inputClassName="py-2.5 min-h-[42px] text-xs"
                     />
                     <button
                       type="button"
                       onClick={handleAddInlineTimeTask}
                       disabled={!inlineTimeTaskInput.trim()}
-                      className="px-3.5 py-2.5 rounded-xl bg-accent hover:bg-accent-hover disabled:opacity-40 text-accent-fg text-xs font-bold inline-flex items-center gap-1 transition-colors cursor-pointer shrink-0"
+                      className="min-h-[42px] px-3.5 py-2.5 rounded-xl bg-accent hover:bg-accent-hover disabled:opacity-40 text-accent-fg text-xs font-bold inline-flex items-center gap-1 transition-colors cursor-pointer shrink-0"
                     >
                       <Plus className="w-3.5 h-3.5" />
                       <span>{t('tracker.addTask')}</span>
@@ -1901,26 +1912,25 @@ export const SpaceDetailView: React.FC<SpaceDetailViewProps> = ({
 
                   {/* Mode 1: New Task inside this Space */}
                   {timeModalMode === 'task' && (
-                    <div className="space-y-4">
-                      <div className="space-y-1.5">
-                        <label className="text-xs font-bold text-ink dark:text-ink block">
-                          {t('tracker.taskName')} *
-                        </label>
-                        <input
-                          type="text"
-                          autoFocus
-                          value={newTaskTitleInput}
-                          onChange={(e) => setNewTaskTitleInput(e.target.value)}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter' && newTaskTitleInput.trim()) {
-                              e.preventDefault();
-                              handleCreateTimeTaskFromModal(false);
-                            }
-                          }}
-                          placeholder={t('tracker.taskName')}
-                          className="w-full px-3.5 py-2.5 rounded-xl bg-surface dark:bg-surface-sunk border border-line dark:border-line text-xs font-semibold text-ink dark:text-ink placeholder:text-[#79747E] dark:placeholder:text-ink-soft focus:outline-none focus:ring-2 focus:ring-accent"
-                        />
-                      </div>
+                    <div className="space-y-4 pt-1">
+                      <FloatingInput
+                        id="space-new-time-task-title"
+                        type="text"
+                        autoFocus
+                        label={`${t('tracker.taskTitleLabel', 'Task Title')} *`}
+                        value={newTaskTitleInput}
+                        onChange={(e) => setNewTaskTitleInput(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' && newTaskTitleInput.trim()) {
+                            e.preventDefault();
+                            handleCreateTimeTaskFromModal(false);
+                          }
+                        }}
+                        placeholder={t(
+                          'tracker.taskTitlePlaceholder',
+                          'e.g., Draft quarterly report, Deep study session...'
+                        )}
+                      />
 
                       <div className="flex items-center justify-end gap-2 flex-wrap pt-2">
                         <button
@@ -2024,14 +2034,23 @@ export const SpaceDetailView: React.FC<SpaceDetailViewProps> = ({
                 className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs text-start"
               >
                 <motion.form
-                  onSubmit={handleSaveEditTimeTask}
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (editTimeTaskStep === 0 && allSpaces.length > 0) {
+                      if (!editTimeTaskTitle.trim()) return;
+                      soundEngine.playPop();
+                      setEditTimeTaskStep(1);
+                      return;
+                    }
+                    handleSaveEditTimeTask(e);
+                  }}
                   initial={{ opacity: 0 }}
                   animate={{ opacity: 1 }}
                   exit={{ opacity: 0 }}
                   transition={FADE_TRANSITION}
-                  className="w-full max-w-md p-5 sm:p-6 rounded-[28px] bg-white dark:bg-surface border border-line dark:border-line shadow-2xl space-y-4"
+                  className="w-full max-w-md p-5 sm:p-6 rounded-[28px] bg-white dark:bg-surface border border-line dark:border-line shadow-2xl space-y-5"
                 >
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-2">
                     <h3 className="font-display text-base font-bold text-ink dark:text-ink">
                       {t('tracker.editTask')}
                     </h3>
@@ -2045,52 +2064,99 @@ export const SpaceDetailView: React.FC<SpaceDetailViewProps> = ({
                     </button>
                   </div>
 
-                  <div className="space-y-1.5">
-                    <label className="text-xs font-bold text-ink dark:text-ink block">
-                      {t('tracker.taskName')}
-                    </label>
-                    <input
-                      type="text"
-                      autoFocus
-                      value={editTimeTaskTitle}
-                      onChange={(e) => setEditTimeTaskTitle(e.target.value)}
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-surface dark:bg-surface-sunk border border-line dark:border-line text-xs font-semibold text-ink dark:text-ink focus:outline-none focus:ring-2 focus:ring-accent"
-                    />
-                  </div>
+                  <AnimatePresence mode="wait">
+                    {editTimeTaskStep === 0 && (
+                      <motion.div
+                        key="space-edit-time-task-step-0"
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: 1 }}
+                        exit={{ opacity: 0 }}
+                        transition={FAST_FADE}
+                      >
+                        <FloatingInput
+                          id="space-edit-time-task-title"
+                          type="text"
+                          autoFocus
+                          label={t('tracker.taskTitleLabel', 'Task Title')}
+                          value={editTimeTaskTitle}
+                          onChange={(e) => setEditTimeTaskTitle(e.target.value)}
+                          placeholder={t(
+                            'tracker.taskTitlePlaceholder',
+                            'e.g., Draft quarterly report, Deep study session...'
+                          )}
+                        />
+                      </motion.div>
+                    )}
 
-                  <div className="space-y-1.5">
-                    <label className="text-xs font-bold text-ink dark:text-ink block">
-                      {t('tracker.taskSpace', 'Space')}
-                    </label>
-                    <select
-                      value={editTimeTaskSpaceId}
-                      onChange={(e) => setEditTimeTaskSpaceId(e.target.value)}
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-surface dark:bg-surface-sunk border border-line dark:border-line text-xs font-semibold text-ink dark:text-ink focus:outline-none focus:ring-2 focus:ring-accent"
-                    >
-                      <option value="">{t('tracker.noSpace', 'General (No Space)')}</option>
-                      {allSpaces.map((sp) => (
-                        <option key={sp.id} value={sp.id}>
-                          {sp.title}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+                    {editTimeTaskStep === 1 && allSpaces.length > 0 && (
+                      <motion.div
+                        key="space-edit-time-task-step-1"
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: 1 }}
+                        exit={{ opacity: 0 }}
+                        transition={FAST_FADE}
+                      >
+                        <FloatingSelect
+                          label={t('tracker.taskSpace', 'Space')}
+                          value={editTimeTaskSpaceId}
+                          onChange={(e) => setEditTimeTaskSpaceId(e.target.value)}
+                        >
+                          <option value="">{t('tracker.noSpace', 'General (No Space)')}</option>
+                          {allSpaces.map((sp) => (
+                            <option key={sp.id} value={sp.id}>
+                              {sp.title}
+                            </option>
+                          ))}
+                        </FloatingSelect>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
 
-                  <div className="flex justify-end gap-2 pt-2">
+                  <div className="flex items-center justify-between gap-2 pt-2 border-t border-line dark:border-line">
                     <button
                       type="button"
-                      onClick={() => setEditingTimeTask(null)}
-                      className="px-4 py-2 rounded-full bg-surface-muted dark:bg-surface-sunk border border-line-strong dark:border-line-strong text-xs font-bold text-ink dark:text-ink cursor-pointer"
+                      onClick={() => {
+                        soundEngine.playPop();
+                        if (editTimeTaskStep === 0) {
+                          setEditingTimeTask(null);
+                        } else {
+                          setEditTimeTaskStep(0);
+                        }
+                      }}
+                      className="min-h-[40px] px-4 py-2 rounded-full bg-surface-muted dark:bg-surface-sunk border border-line-strong dark:border-line-strong text-xs font-bold text-ink dark:text-ink inline-flex items-center gap-1.5 cursor-pointer"
                     >
-                      {t('common.cancel')}
+                      {editTimeTaskStep === 1 && <ArrowLeft className="w-3.5 h-3.5 rtl:rotate-180" />}
+                      <span>
+                        {editTimeTaskStep === 0 ? t('common.cancel') : t('common.back', 'Back')}
+                      </span>
                     </button>
-                    <button
-                      type="submit"
-                      disabled={!editTimeTaskTitle.trim()}
-                      className="px-5 py-2 rounded-full bg-accent hover:bg-accent-hover disabled:opacity-40 text-accent-fg text-xs font-bold shadow-sm cursor-pointer"
-                    >
-                      {t('common.save')}
-                    </button>
+
+                    <div className="flex items-center gap-2">
+                      {editTimeTaskStep === 0 && allSpaces.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (!editTimeTaskTitle.trim()) return;
+                            soundEngine.playPop();
+                            setEditTimeTaskStep(1);
+                          }}
+                          disabled={!editTimeTaskTitle.trim()}
+                          className="min-h-[40px] px-4 py-2 rounded-full border border-line-strong dark:border-line-strong bg-surface-muted dark:bg-surface-sunk hover:bg-surface-hover disabled:opacity-40 text-xs font-bold text-ink dark:text-ink inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <span>{t('common.next', 'Next')}</span>
+                          <ArrowRight className="w-3.5 h-3.5 rtl:rotate-180" />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => handleSaveEditTimeTask()}
+                        disabled={!editTimeTaskTitle.trim()}
+                        className="min-h-[40px] px-5 py-2 rounded-full bg-accent hover:bg-accent-hover disabled:opacity-40 text-accent-fg text-xs font-bold shadow-sm inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Check className="w-3.5 h-3.5 stroke-[2.5]" />
+                        <span>{t('common.save')}</span>
+                      </button>
+                    </div>
                   </div>
                 </motion.form>
               </div>

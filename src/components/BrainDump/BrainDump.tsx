@@ -27,6 +27,7 @@ import { AddBujoModal } from '../BulletJournal/AddBujoModal';
 import { getTodayKey } from '../../utils/dateUtils';
 import { FADE_TRANSITION, FAST_FADE, COLLAPSE_TRANSITION, triggerCelebration } from '../../utils/motion';
 import { useUiPrefs } from '../../utils/uiPrefs';
+import { FloatingInput, FloatingTextarea } from '../common/FloatingField';
 
 interface BrainDumpProps {
   items: BrainDumpItem[];
@@ -532,25 +533,29 @@ export const BrainDump: React.FC<BrainDumpProps> = ({
                 </div>
 
                 {/* Search Bar */}
-                <div className="relative flex-1 min-w-[180px] sm:max-w-xs">
-                  <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-ink-soft" />
-                  <input
+                <div className="flex-1 min-w-[180px] sm:max-w-xs">
+                  <FloatingInput
                     type="text"
+                    label={t('braindump.searchPlaceholder')}
+                    labelBgClassName="bg-surface dark:bg-surface"
+                    roundedClassName="rounded-full"
+                    startIcon={<Search className="w-4 h-4" />}
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder={t('braindump.searchPlaceholder')}
-                    className="w-full pl-9 pr-7 py-1.5 rounded-full bg-white dark:bg-canvas border border-line dark:border-line text-xs text-ink dark:text-ink focus:outline-none focus:border-accent"
+                    inputClassName="py-2 min-h-[40px] text-xs"
+                    endAdornment={
+                      searchQuery ? (
+                        <button
+                          type="button"
+                          onClick={() => setSearchQuery('')}
+                          aria-label={t('common.close', 'Clear search')}
+                          className="p-1 rounded-full text-ink-soft hover:text-ink dark:hover:text-ink cursor-pointer"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      ) : undefined
+                    }
                   />
-                  {searchQuery && (
-                    <button
-                      type="button"
-                      onClick={() => setSearchQuery('')}
-                      aria-label={t('common.close', 'Clear search')}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-ink-soft hover:text-ink dark:hover:text-ink cursor-pointer"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  )}
                 </div>
               </div>
             </motion.div>
@@ -613,17 +618,18 @@ export const BrainDump: React.FC<BrainDumpProps> = ({
               </div>
 
               {/* Text Input Area */}
-              <div className="relative">
-                <textarea
+              <div className="relative pt-1">
+                <FloatingTextarea
                   id="input-thought-content"
                   ref={inputRef}
                   autoFocus
+                  label={t('braindump.thoughtContent')}
                   value={inputText}
                   onChange={(e) => setInputText(e.target.value)}
                   onKeyDown={handleKeyDown}
                   rows={4}
                   placeholder={t('braindump.thoughtInputPlaceholder')}
-                  className="w-full p-3.5 rounded-2xl bg-surface-muted dark:bg-surface-sunk text-ink dark:text-ink placeholder-ink-soft dark:placeholder-ink-soft text-sm resize-none focus:outline-none focus:ring-2 focus:ring-accent leading-relaxed font-medium"
+                  textareaClassName="resize-none"
                 />
 
                 {/* Listening indicator & live interim preview */}

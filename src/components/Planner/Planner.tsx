@@ -16,6 +16,7 @@ import {
   X,
   Trash2,
   ArrowLeft,
+  ArrowRight,
   Download,
   Check,
   Copy,
@@ -34,11 +35,11 @@ import {
   ScheduleBlock,
   SchedulingConstraint,
   hasActiveAiKey,
-  isHabitActiveOnDate,
 } from '../../types';
 import { storage } from '../../utils/storage';
 import { getTodayKey, shiftDate, formatDateDisplay, getRelativeDayLabel } from '../../utils/dateUtils';
 import { soundEngine } from '../../utils/audioSynth';
+import { FloatingTextarea } from '../common/FloatingField';
 import {
   optimizeDailySchedule,
   generateStarterStepsForBlock,
@@ -81,6 +82,7 @@ export const Planner: React.FC<PlannerProps> = ({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [downloadToast, setDownloadToast] = useState<string | null>(null);
   const [showConfigModal, setShowConfigModal] = useState(false);
+  const [configStep, setConfigStep] = useState(0);
   const [generatingStepsBlockId, setGeneratingStepsBlockId] = useState<string | null>(null);
   const [isPromptCopied, setIsPromptCopied] = useState(false);
   const [showImportModal, setShowImportModal] = useState(false);
@@ -94,6 +96,7 @@ export const Planner: React.FC<PlannerProps> = ({
     const handleFabClick = (e: Event) => {
       const customEvent = e as CustomEvent;
       if (!customEvent.detail || customEvent.detail.section === 'planner') {
+        setConfigStep(0);
         setShowConfigModal(true);
       }
     };
@@ -166,13 +169,17 @@ export const Planner: React.FC<PlannerProps> = ({
     );
   }, [entries, selectedDate]);
 
-  const selectedDayOpenEntriesCount = useMemo(() => {
-    return entries.filter((e) => e.date === selectedDate && e.status === 'open').length;
-  }, [entries, selectedDate]);
+  type PlannerConfigStepId = 'start' | 'end' | 'goal' | 'backlog' | 'instructions' | 'externalAi';
 
-  const selectedDayHabitsCount = useMemo(() => {
-    return habits.filter((h) => !h.isArchived && isHabitActiveOnDate(h, selectedDate)).length;
-  }, [habits, selectedDate]);
+  const plannerStepIds = useMemo<PlannerConfigStepId[]>(() => {
+    const ids: PlannerConfigStepId[] = ['start', 'end', 'goal'];
+    if (backlogCandidates.length > 0) ids.push('backlog');
+    ids.push('instructions', 'externalAi');
+    return ids;
+  }, [backlogCandidates.length]);
+
+  const safeConfigStep = Math.min(configStep, plannerStepIds.length - 1);
+  const activeConfigStep = plannerStepIds[safeConfigStep];
 
   const windowMinutes = useMemo(() => {
     const [sh, sm] = dayStartTime.split(':').map(Number);
@@ -186,6 +193,7 @@ export const Planner: React.FC<PlannerProps> = ({
   // Open planning modal
   const handleOpenConfigModal = () => {
     soundEngine.playPop();
+    setConfigStep(0);
     setShowConfigModal(true);
   };
 
@@ -431,7 +439,7 @@ export const Planner: React.FC<PlannerProps> = ({
     if (demand === 'low') {
       return { icon: '🤏', label: t('energy.low', 'Low') };
     }
-    return { icon: '🤌', label: t('energy.med', 'Med') };
+    return { icon: '👍', label: t('energy.med', 'Med') };
   };
 
   return (
@@ -976,7 +984,7 @@ export const Planner: React.FC<PlannerProps> = ({
           >
             {/* Header */}
             <div className="shrink-0 sticky top-0 z-20 bg-canvas-soft/95 dark:bg-canvas/95 backdrop-blur-md px-4 sm:px-8 py-3.5 border-b border-line dark:border-surface-hover">
-              <div className="max-w-2xl mx-auto flex items-center justify-between gap-3">
+              <div className="max-w-xl mx-auto flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
                   <button
                     type="button"
@@ -994,86 +1002,42 @@ export const Planner: React.FC<PlannerProps> = ({
                     <div className="w-9 h-9 rounded-xl bg-accent-tint dark:bg-accent-tint text-accent-text-strong dark:text-accent-soft-bright flex items-center justify-center shrink-0">
                       <Sparkles className="w-5 h-5" />
                     </div>
-                    <div className="min-w-0">
-                      <h2 className="font-display text-base sm:text-lg font-bold text-ink dark:text-ink leading-tight truncate">
-                        {t('planner.modalTitle', 'Step back and hand it over to me')}
-                      </h2>
-                      <p className="text-xs text-ink-muted dark:text-ink-soft font-medium truncate">
-                        {formatDateDisplay(selectedDate, { showDayOfWeek: true, includeYear: true, lang: language })}
-                      </p>
-                    </div>
+                    <h2 className="font-display text-base sm:text-lg font-bold text-ink dark:text-ink leading-tight truncate min-w-0">
+                      {t('planner.modalTitle', 'Step back and hand it over to me')}
+                    </h2>
                   </div>
                 </div>
+
+                {safeConfigStep < plannerStepIds.length - 1 && (
+                  <button
+                    type="button"
+                    onClick={handleGenerateSchedule}
+                    disabled={isGenerating || !isTimeRangeValid}
+                    className="min-h-[40px] px-3.5 py-2 rounded-xl bg-accent-tint dark:bg-accent-tint hover:bg-accent hover:text-accent-fg disabled:opacity-40 text-accent-text-strong dark:text-accent text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    {isGenerating ? <Hourglass className="w-3.5 h-3.5 opacity-80" /> : <Sparkles className="w-3.5 h-3.5" />}
+                    <span>{dayPlan ? t('planner.reoptimize', 'Re-optimize Schedule') : t('planner.startPlanning', 'Start Planning')}</span>
+                  </button>
+                )}
               </div>
             </div>
 
             {/* Scrollable Form Content */}
-            <div className="flex-1 overflow-y-auto overscroll-contain px-4 sm:px-8 py-5 sm:py-6">
-              <div className="max-w-2xl mx-auto space-y-4">
-                {/* Day Readiness Context Line */}
-                <div className="px-1 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-xs text-ink-muted dark:text-ink-muted">
-                  <span className="font-semibold">
-                    {t('planner.openItemsSummary', '{entries} open entries · {habits} active habits')
-                      .replace('{entries}', localizeDigits(selectedDayOpenEntriesCount))
-                      .replace('{habits}', localizeDigits(selectedDayHabitsCount))}
-                  </span>
-                  {backlogCandidates.length > 0 && (
-                    <span className="text-ink-muted dark:text-ink-soft">
-                      {t('planner.backlogQueueCount', '{count} backlog tasks queued').replace(
-                        '{count}',
-                        localizeDigits(backlogCandidates.length)
-                      )}
-                    </span>
-                  )}
-                </div>
-
-                {/* No API Key Callout */}
-                {!hasActiveAiKey(prefs) && (
-                  <div className="p-4 rounded-2xl bg-accent-tint/75 dark:bg-accent-tint/50 border border-accent/60 text-xs text-accent-text-strong dark:text-accent-tint-done-fg flex items-start gap-2.5 shadow-2xs">
-                    <Sparkles className="w-4 h-4 text-accent-text dark:text-accent shrink-0 mt-0.5" />
-                    <div className="flex-1 leading-relaxed">
-                      <span className="font-semibold">
-                        {t('planner.noKeyChatbotAlternative', 'No API key? You can copy the planning prompt to use ChatGPT, Claude, or DeepSeek for free, then import the response here.')}
-                      </span>{' '}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowConfigModal(false);
-                          onOpenSettings();
-                        }}
-                        className="font-bold underline text-accent-text dark:text-accent hover:opacity-80 cursor-pointer"
-                      >
-                        {t('planner.openSettingsLink', 'Go to Settings')}
-                      </button>
-                    </div>
-                  </div>
-                )}
-
-                {/* Card 1: Active Time Range */}
-                <div className="bg-white dark:bg-surface border border-line dark:border-line rounded-[24px] p-4 sm:p-5 shadow-2xs space-y-3.5">
-                  <div className="flex items-center justify-between gap-2 flex-wrap">
-                    <label className="text-xs font-bold text-ink dark:text-ink flex items-center gap-1.5">
-                      <Clock className="w-4 h-4 text-accent-text dark:text-accent" />
-                      <span>{t('planner.activeRange', 'Time Range')}</span>
-                    </label>
-                    {isTimeRangeValid ? (
-                      <span className="text-xs font-semibold text-ink-muted dark:text-ink-soft" dir="ltr">
-                        {t('planner.rangeSummary', '{start} – {end} · {duration}')
-                          .replace('{start}', localizeDigits(dayStartTime))
-                          .replace('{end}', localizeDigits(dayEndTime))
-                          .replace('{duration}', formatMinutes(windowMinutes, language))}
-                      </span>
-                    ) : (
-                      <span className="text-xs font-semibold text-red-600 dark:text-red-400">
-                        {t('planner.endAfterStartError', 'End time must be after start')}
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                    <div className="space-y-1.5">
-                      <span className="text-xs text-ink-muted dark:text-ink-soft font-semibold block">
-                        {t('planner.startTime', 'Start Time')}
+            <div className="flex-1 overflow-y-auto overscroll-contain px-4 sm:px-8 py-6">
+              <div className="max-w-xl mx-auto">
+                <AnimatePresence mode="wait">
+                  {activeConfigStep === 'start' && (
+                    <motion.div
+                      key="planner-step-start"
+                      initial={{ opacity: 0 }}
+                      animate={{ opacity: 1 }}
+                      exit={{ opacity: 0 }}
+                      transition={FAST_FADE}
+                      className="bg-white dark:bg-surface border border-line dark:border-line rounded-[24px] p-4 sm:p-5 shadow-2xs space-y-3"
+                    >
+                      <span className="text-xs font-bold text-ink dark:text-ink flex items-center gap-1.5">
+                        <Clock className="w-4 h-4 text-accent-text dark:text-accent" />
+                        <span>{t('planner.startTime', 'Start Time')}</span>
                       </span>
                       <div className="flex items-center gap-2">
                         <div className="flex-1 min-w-0">
@@ -1102,11 +1066,21 @@ export const Planner: React.FC<PlannerProps> = ({
                           <span>{t('planner.now', 'Now')}</span>
                         </button>
                       </div>
-                    </div>
+                    </motion.div>
+                  )}
 
-                    <div className="space-y-1.5">
-                      <span className="text-xs text-ink-muted dark:text-ink-soft font-semibold block">
-                        {t('planner.endTime', 'End Time')}
+                  {activeConfigStep === 'end' && (
+                    <motion.div
+                      key="planner-step-end"
+                      initial={{ opacity: 0 }}
+                      animate={{ opacity: 1 }}
+                      exit={{ opacity: 0 }}
+                      transition={FAST_FADE}
+                      className="bg-white dark:bg-surface border border-line dark:border-line rounded-[24px] p-4 sm:p-5 shadow-2xs space-y-3"
+                    >
+                      <span className="text-xs font-bold text-ink dark:text-ink flex items-center gap-1.5">
+                        <Clock className="w-4 h-4 text-accent-text dark:text-accent" />
+                        <span>{t('planner.endTime', 'End Time')}</span>
                       </span>
                       <MaterialExpressiveTimePicker
                         value={dayEndTime}
@@ -1116,284 +1090,295 @@ export const Planner: React.FC<PlannerProps> = ({
                         allowClear={false}
                         buttonClassName="w-full justify-between"
                       />
-                    </div>
-                  </div>
-                </div>
+                      {!isTimeRangeValid && (
+                        <p className="text-xs font-semibold text-red-600 dark:text-red-400">
+                          {t('planner.endAfterStartError', 'End time must be after start')}
+                        </p>
+                      )}
+                    </motion.div>
+                  )}
 
-                {/* Card 2: Scheduling Goal & Backlog */}
-                <div className="bg-white dark:bg-surface border border-line dark:border-line rounded-[24px] p-4 sm:p-5 shadow-2xs space-y-4">
-                  <div className="space-y-2.5">
-                    <label className="text-xs font-bold text-ink dark:text-ink flex items-center gap-1.5">
-                      <Sparkles className="w-4 h-4 text-accent-text dark:text-accent" />
-                      <span>{t('planner.constraintTitle', 'Task Scheduling Goal')}</span>
-                    </label>
-                    <div className="grid grid-cols-1 gap-2" role="radiogroup" aria-label={t('planner.constraintTitle', 'Task Scheduling Goal')}>
-                      {[
-                        {
-                          id: 'all_priority' as const,
-                          Icon: Star,
-                          title: t('planner.constraintAllPriority', 'All priority tasks must be done in this range'),
-                          desc: t('planner.goalPriorityDesc', 'Guarantees all starred & urgent tasks are scheduled'),
-                        },
-                        {
-                          id: 'all_tasks' as const,
-                          Icon: ListChecks,
-                          title: t('planner.constraintAllTasks', 'All tasks must be done in this range'),
-                          desc: t('planner.goalAllDesc', 'Fits all pending items by optimizing block sizes'),
-                        },
-                        {
-                          id: 'balanced' as const,
-                          Icon: Scale,
-                          title: t('planner.constraintBalanced', 'Balanced capacity (fit comfortably based on energy)'),
-                          desc: t('planner.goalBalancedDesc', 'Schedules comfortably without cognitive overload'),
-                        },
-                      ].map((opt) => {
-                        const isSelected = schedulingConstraint === opt.id;
-                        const GoalIcon = opt.Icon;
-                        return (
-                          <button
-                            key={opt.id}
-                            type="button"
-                            role="radio"
-                            aria-checked={isSelected}
-                            onClick={() => {
-                              soundEngine.playPop();
-                              setSchedulingConstraint(opt.id);
-                            }}
-                            className={`min-h-[56px] p-3.5 rounded-2xl text-start transition-colors duration-150 ease-out flex items-center gap-3 border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
-                              isSelected
-                                ? 'bg-accent-tint/85 dark:bg-accent-tint border-accent text-accent-text-strong dark:text-accent-tint-done-fg shadow-2xs'
-                                : 'bg-canvas-soft dark:bg-surface-sunk border-line dark:border-line text-ink-muted dark:text-ink-muted hover:bg-surface-muted dark:hover:bg-surface-hover'
-                            }`}
-                          >
-                            <div
-                              className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 transition-colors ${
+                  {activeConfigStep === 'goal' && (
+                    <motion.div
+                      key="planner-step-goal"
+                      initial={{ opacity: 0 }}
+                      animate={{ opacity: 1 }}
+                      exit={{ opacity: 0 }}
+                      transition={FAST_FADE}
+                      className="bg-white dark:bg-surface border border-line dark:border-line rounded-[24px] p-4 sm:p-5 shadow-2xs space-y-3"
+                    >
+                      <span className="text-xs font-bold text-ink dark:text-ink flex items-center gap-1.5">
+                        <Sparkles className="w-4 h-4 text-accent-text dark:text-accent" />
+                        <span>{t('planner.constraintTitle', 'Task Scheduling Goal')}</span>
+                      </span>
+                      <div className="grid grid-cols-1 gap-2" role="radiogroup" aria-label={t('planner.constraintTitle', 'Task Scheduling Goal')}>
+                        {[
+                          {
+                            id: 'all_priority' as const,
+                            Icon: Star,
+                            title: t('planner.constraintAllPriority', 'All priority tasks must be done in this range'),
+                          },
+                          {
+                            id: 'all_tasks' as const,
+                            Icon: ListChecks,
+                            title: t('planner.constraintAllTasks', 'All tasks must be done in this range'),
+                          },
+                          {
+                            id: 'balanced' as const,
+                            Icon: Scale,
+                            title: t('planner.constraintBalanced', 'Balanced capacity (fit comfortably based on energy)'),
+                          },
+                        ].map((opt) => {
+                          const isSelected = schedulingConstraint === opt.id;
+                          const GoalIcon = opt.Icon;
+                          return (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              role="radio"
+                              aria-checked={isSelected}
+                              onClick={() => {
+                                soundEngine.playPop();
+                                setSchedulingConstraint(opt.id);
+                              }}
+                              className={`min-h-[52px] p-3.5 rounded-2xl text-start transition-colors duration-150 ease-out flex items-center gap-3 border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                                 isSelected
-                                  ? 'bg-accent text-accent-fg'
-                                  : 'bg-surface-sunk dark:bg-line text-accent-text dark:text-accent'
+                                  ? 'bg-accent-tint/85 dark:bg-accent-tint border-accent text-accent-text-strong dark:text-accent-tint-done-fg shadow-2xs'
+                                  : 'bg-canvas-soft dark:bg-surface-sunk border-line dark:border-line text-ink-muted dark:text-ink-muted hover:bg-surface-muted dark:hover:bg-surface-hover'
                               }`}
                             >
-                              <GoalIcon className="w-4 h-4" />
-                            </div>
-                            <div className="min-w-0 flex-1">
-                              <div className="font-bold text-xs sm:text-[13px] leading-snug text-ink dark:text-ink">
+                              <div
+                                className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 transition-colors ${
+                                  isSelected
+                                    ? 'bg-accent text-accent-fg'
+                                    : 'bg-surface-sunk dark:bg-line text-accent-text dark:text-accent'
+                                }`}
+                              >
+                                <GoalIcon className="w-4 h-4" />
+                              </div>
+                              <div className="min-w-0 flex-1 font-bold text-xs sm:text-[13px] leading-snug text-ink dark:text-ink">
                                 {opt.title}
                               </div>
-                              {!hideExtraInfo && (
-                                <div className="text-xs text-ink-muted dark:text-ink-soft mt-0.5 leading-snug">
-                                  {opt.desc}
-                                </div>
-                              )}
-                            </div>
-                            <div
-                              className={`w-5 h-5 rounded-full border flex items-center justify-center shrink-0 transition-colors ${
-                                isSelected
-                                  ? 'bg-accent border-accent text-accent-fg'
-                                  : 'border-line-strong dark:border-line-strong'
-                              }`}
-                            >
-                              {isSelected && <Check className="w-3.5 h-3.5 stroke-[2.5]" />}
-                            </div>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
+                              <div
+                                className={`w-5 h-5 rounded-full border flex items-center justify-center shrink-0 transition-colors ${
+                                  isSelected
+                                    ? 'bg-accent border-accent text-accent-fg'
+                                    : 'border-line-strong dark:border-line-strong'
+                                }`}
+                              >
+                                {isSelected && <Check className="w-3.5 h-3.5 stroke-[2.5]" />}
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </motion.div>
+                  )}
 
-                  {/* Priority Backlog Toggle */}
-                  <div className="pt-3.5 border-t border-surface-muted dark:border-surface-hover">
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-checked={includeBacklog}
-                      onClick={() => {
-                        soundEngine.playPop();
-                        setIncludeBacklog((prev) => !prev);
-                      }}
-                      className="w-full flex items-center justify-between gap-3 text-start cursor-pointer group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded-xl p-1 -m-1"
+                  {activeConfigStep === 'backlog' && (
+                    <motion.div
+                      key="planner-step-backlog"
+                      initial={{ opacity: 0 }}
+                      animate={{ opacity: 1 }}
+                      exit={{ opacity: 0 }}
+                      transition={FAST_FADE}
+                      className="bg-white dark:bg-surface border border-line dark:border-line rounded-[24px] p-4 sm:p-5 shadow-2xs"
                     >
-                      <div className="flex items-start gap-2.5 min-w-0">
-                        <div className="w-9 h-9 rounded-xl bg-[#F2EFFA] dark:bg-[#272235] text-purple-600 dark:text-purple-400 flex items-center justify-center shrink-0 mt-0.5">
-                          <ListTodo className="w-4 h-4" />
-                        </div>
-                        <div className="min-w-0 space-y-0.5">
-                          <div className="text-xs font-bold text-ink dark:text-ink">
-                            {t('planner.includeBacklog', 'Include Priority Backlog Tasks')}
-                          </div>
-                          {!hideExtraInfo && (
-                            <p className="text-xs text-ink-muted dark:text-ink-soft leading-relaxed">
-                              {t(
-                                'planner.backlogIncludeDetail',
-                                'Pulls {count} unfinished priority or overdue tasks into the optimization pass.'
-                              ).replace('{count}', localizeDigits(backlogCandidates.length))}
-                            </p>
-                          )}
-                        </div>
-                      </div>
-
-                      <div
-                        className={`w-11 h-6 rounded-full p-0.5 transition-colors duration-150 shrink-0 ${
-                          includeBacklog ? 'bg-accent' : 'bg-line dark:bg-line-strong'
-                        }`}
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={includeBacklog}
+                        onClick={() => {
+                          soundEngine.playPop();
+                          setIncludeBacklog((prev) => !prev);
+                        }}
+                        className="w-full flex items-center justify-between gap-3 text-start cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded-xl p-1 -m-1"
                       >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div className="w-9 h-9 rounded-xl bg-[#F2EFFA] dark:bg-[#272235] text-purple-600 dark:text-purple-400 flex items-center justify-center shrink-0">
+                            <ListTodo className="w-4 h-4" />
+                          </div>
+                          <span className="text-xs sm:text-sm font-bold text-ink dark:text-ink">
+                            {t('planner.includeBacklog', 'Include Priority Backlog Tasks')}
+                          </span>
+                        </div>
+
                         <div
-                          className={`w-5 h-5 rounded-full bg-white shadow-xs transition-transform duration-150 ${
-                            includeBacklog
-                              ? 'translate-x-5 rtl:-translate-x-5'
-                              : 'translate-x-0'
+                          className={`w-11 h-6 rounded-full p-0.5 transition-colors duration-150 shrink-0 ${
+                            includeBacklog ? 'bg-accent' : 'bg-line dark:bg-line-strong'
                           }`}
-                        />
+                        >
+                          <div
+                            className={`w-5 h-5 rounded-full bg-white shadow-xs transition-transform duration-150 ${
+                              includeBacklog
+                                ? 'translate-x-5 rtl:-translate-x-5'
+                                : 'translate-x-0'
+                            }`}
+                          />
+                        </div>
+                      </button>
+                    </motion.div>
+                  )}
+
+                  {activeConfigStep === 'instructions' && (
+                    <motion.div
+                      key="planner-step-instructions"
+                      initial={{ opacity: 0 }}
+                      animate={{ opacity: 1 }}
+                      exit={{ opacity: 0 }}
+                      transition={FAST_FADE}
+                      className="bg-white dark:bg-surface border border-line dark:border-line rounded-[24px] p-4 sm:p-5 shadow-2xs space-y-3"
+                    >
+                      <FloatingTextarea
+                        label={
+                          <span className="inline-flex items-center gap-1">
+                            <Sparkles className="w-3 h-3 text-accent-text dark:text-accent" />
+                            <span>{t('planner.oneTimeInstructions', 'One-Time Custom Instructions')}</span>
+                          </span>
+                        }
+                        value={oneTimeInstructions}
+                        onChange={(e) => setOneTimeInstructions(e.target.value)}
+                        placeholder={t('planner.oneTimeInstructionsPlaceholder', 'e.g. Schedule gym after 4 PM, keep morning meeting-free, break down math homework...')}
+                        rows={3}
+                        textareaClassName="pe-10 resize-none"
+                        endAdornment={
+                          oneTimeInstructions ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                soundEngine.playPop();
+                                setOneTimeInstructions('');
+                              }}
+                              aria-label={t('planner.clearBtn', 'Clear')}
+                              title={t('planner.clearBtn', 'Clear')}
+                              className="p-1.5 rounded-lg text-ink-muted hover:text-ink dark:text-ink-soft dark:hover:text-ink hover:bg-surface-muted dark:hover:bg-surface-hover cursor-pointer"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          ) : undefined
+                        }
+                      />
+
+                      <div className="flex flex-wrap gap-1.5">
+                        {[
+                          t('planner.quickChip1', 'Include lunch break'),
+                          t('planner.quickChip2', 'Keep morning lighter'),
+                          t('planner.quickChip3', 'Group similar tasks'),
+                        ].map((chip) => (
+                          <button
+                            key={chip}
+                            type="button"
+                            onClick={() => {
+                              soundEngine.playPop();
+                              setOneTimeInstructions((prev) =>
+                                prev.trim() ? `${prev.trim()}, ${chip}` : chip
+                              );
+                            }}
+                            className="min-h-[32px] px-2.5 py-1 rounded-xl bg-canvas-soft dark:bg-surface-muted hover:bg-accent-tint dark:hover:bg-surface-hover border border-line dark:border-line-strong text-xs font-medium text-ink-muted dark:text-ink-muted transition-colors cursor-pointer"
+                          >
+                            + {chip}
+                          </button>
+                        ))}
                       </div>
-                    </button>
-                  </div>
-                </div>
+                    </motion.div>
+                  )}
 
-                {/* Card 3: One-Time Instructions & External Chatbot Option */}
-                <div className="bg-white dark:bg-surface border border-line dark:border-line rounded-[24px] p-4 sm:p-5 shadow-2xs space-y-4">
-                  <div className="space-y-2.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <label className="text-xs font-bold text-ink dark:text-ink flex items-center gap-1.5">
-                        <Sparkles className="w-4 h-4 text-accent-text dark:text-accent" />
-                        <span>{t('planner.oneTimeInstructions', 'One-Time Custom Instructions')}</span>
-                      </label>
-                      {oneTimeInstructions && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            soundEngine.playPop();
-                            setOneTimeInstructions('');
-                          }}
-                          className="text-xs font-semibold text-ink-muted hover:text-ink dark:text-ink-soft dark:hover:text-ink cursor-pointer px-1.5 py-0.5 rounded-lg hover:bg-surface-muted dark:hover:bg-surface-hover"
-                        >
-                          {t('planner.clearBtn', 'Clear')}
-                        </button>
-                      )}
-                    </div>
-
-                    <textarea
-                      value={oneTimeInstructions}
-                      onChange={(e) => setOneTimeInstructions(e.target.value)}
-                      placeholder={t('planner.oneTimeInstructionsPlaceholder', 'e.g. Schedule gym after 4 PM, keep morning meeting-free, break down math homework...')}
-                      rows={3}
-                      className="w-full p-3.5 rounded-2xl bg-surface-muted dark:bg-surface-sunk border border-line dark:border-line-strong text-xs sm:text-[13px] text-ink dark:text-ink placeholder:text-[#79747E] dark:placeholder:text-ink-soft focus:outline-none focus:ring-2 focus:ring-accent resize-none transition-all leading-relaxed"
-                    />
-
-                    {/* Quick Starter Chips */}
-                    <div className="flex flex-wrap gap-1.5">
-                      {[
-                        t('planner.quickChip1', 'Include lunch break'),
-                        t('planner.quickChip2', 'Keep morning lighter'),
-                        t('planner.quickChip3', 'Group similar tasks'),
-                      ].map((chip) => (
-                        <button
-                          key={chip}
-                          type="button"
-                          onClick={() => {
-                            soundEngine.playPop();
-                            setOneTimeInstructions((prev) =>
-                              prev.trim() ? `${prev.trim()}, ${chip}` : chip
-                            );
-                          }}
-                          className="min-h-[32px] px-2.5 py-1 rounded-xl bg-canvas-soft dark:bg-surface-muted hover:bg-accent-tint dark:hover:bg-surface-hover border border-line dark:border-line-strong text-xs font-medium text-ink-muted dark:text-ink-muted transition-colors cursor-pointer"
-                        >
-                          + {chip}
-                        </button>
-                      ))}
-                    </div>
-
-                    {!hideExtraInfo && prefs.plannerCustomInstructions?.trim() && (
-                      <p className="text-xs text-ink-muted dark:text-ink-soft">
-                        {t(
-                          'planner.savedInstructionsIncluded',
-                          'Your saved default instructions from Settings are automatically included.'
-                        )}
-                      </p>
-                    )}
-                  </div>
-
-                  {/* External Chatbot Prompt / Import Section */}
-                  <div className="pt-3.5 border-t border-surface-muted dark:border-surface-hover space-y-2.5">
-                    <div className="flex items-center justify-between gap-2">
+                  {activeConfigStep === 'externalAi' && (
+                    <motion.div
+                      key="planner-step-external"
+                      initial={{ opacity: 0 }}
+                      animate={{ opacity: 1 }}
+                      exit={{ opacity: 0 }}
+                      transition={FAST_FADE}
+                      className="bg-white dark:bg-surface border border-line dark:border-line rounded-[24px] p-4 sm:p-5 shadow-2xs space-y-3"
+                    >
                       <span className="text-xs font-bold text-ink dark:text-ink flex items-center gap-1.5">
                         <Bot className="w-4 h-4 text-accent-text dark:text-accent" />
                         <span>{t('planner.externalChatbotTitle', 'External AI Chatbot Workflow')}</span>
                       </span>
-                    </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                      <button
-                        type="button"
-                        id="btn-planner-copy-prompt"
-                        onClick={handleCopyPlanningPrompt}
-                        className="min-h-[44px] px-4 py-2.5 rounded-xl bg-accent-tint dark:bg-accent-tint hover:bg-accent-tint-done dark:hover:bg-accent-tint-done text-accent-text-strong dark:text-accent border border-accent/60 text-xs font-bold flex items-center justify-center gap-2 transition-colors duration-150 ease-out cursor-pointer"
-                        title={t('planner.copyPrompt', 'Copy Prompt for Chatbot')}
-                      >
-                        {isPromptCopied ? <Check className="w-4 h-4 text-accent-text dark:text-accent" /> : <Copy className="w-4 h-4" />}
-                        <span>
-                          {isPromptCopied
-                            ? t('planner.promptCopiedBtn', 'Prompt Copied!')
-                            : t('planner.copyPromptShort', 'Copy Prompt')}
-                        </span>
-                      </button>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <button
+                          type="button"
+                          id="btn-planner-copy-prompt"
+                          onClick={handleCopyPlanningPrompt}
+                          className="min-h-[44px] px-4 py-2.5 rounded-xl bg-accent-tint dark:bg-accent-tint hover:bg-accent-tint-done dark:hover:bg-accent-tint-done text-accent-text-strong dark:text-accent border border-accent/60 text-xs font-bold flex items-center justify-center gap-2 transition-colors duration-150 ease-out cursor-pointer"
+                          title={t('planner.copyPrompt', 'Copy Prompt for Chatbot')}
+                        >
+                          {isPromptCopied ? <Check className="w-4 h-4 text-accent-text dark:text-accent" /> : <Copy className="w-4 h-4" />}
+                          <span>
+                            {isPromptCopied
+                              ? t('planner.promptCopiedBtn', 'Prompt Copied!')
+                              : t('planner.copyPromptShort', 'Copy Prompt')}
+                          </span>
+                        </button>
 
-                      <button
-                        type="button"
-                        id="btn-planner-import-modal-open"
-                        onClick={() => {
-                          soundEngine.playPop();
-                          setShowImportModal(true);
-                        }}
-                        className="min-h-[44px] px-4 py-2.5 rounded-xl bg-white dark:bg-surface-sunk hover:bg-surface-hover dark:hover:bg-surface-hover text-ink dark:text-ink border border-line-strong dark:border-line-strong text-xs font-bold flex items-center justify-center gap-2 transition-colors duration-150 ease-out shadow-2xs cursor-pointer"
-                        title={t('planner.importChatbotResponse', 'Import AI Response')}
-                      >
-                        <ClipboardPaste className="w-4 h-4 text-accent-text dark:text-accent" />
-                        <span>{t('planner.importChatbotResponse', 'Import AI Response')}</span>
-                      </button>
-                    </div>
-                  </div>
-                </div>
+                        <button
+                          type="button"
+                          id="btn-planner-import-modal-open"
+                          onClick={() => {
+                            soundEngine.playPop();
+                            setShowImportModal(true);
+                          }}
+                          className="min-h-[44px] px-4 py-2.5 rounded-xl bg-white dark:bg-surface-sunk hover:bg-surface-hover dark:hover:bg-surface-hover text-ink dark:text-ink border border-line-strong dark:border-line-strong text-xs font-bold flex items-center justify-center gap-2 transition-colors duration-150 ease-out shadow-2xs cursor-pointer"
+                          title={t('planner.importChatbotResponse', 'Import AI Response')}
+                        >
+                          <ClipboardPaste className="w-4 h-4 text-accent-text dark:text-accent" />
+                          <span>{t('planner.importChatbotResponse', 'Import AI Response')}</span>
+                        </button>
+                      </div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
               </div>
             </div>
 
             {/* Bottom Sticky Action Bar */}
             <div className="shrink-0 sticky bottom-0 z-20 bg-canvas-soft/95 dark:bg-canvas/95 backdrop-blur-md px-4 sm:px-8 py-3.5 border-t border-line dark:border-surface-hover">
-              <div className="max-w-2xl mx-auto flex items-center justify-between gap-3">
-                <div className="hidden sm:flex items-center gap-2 text-xs text-ink-muted dark:text-ink-soft font-medium truncate">
-                  <span dir="ltr">
-                    {`${localizeDigits(dayStartTime)}–${localizeDigits(dayEndTime)}`}
-                  </span>
-                  <span>·</span>
+              <div className="max-w-xl mx-auto flex items-center justify-between gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playPop();
+                    if (safeConfigStep === 0) {
+                      setShowConfigModal(false);
+                    } else {
+                      setConfigStep(Math.max(0, safeConfigStep - 1));
+                    }
+                  }}
+                  className="min-h-[44px] px-4 py-2 rounded-2xl border border-line dark:border-line bg-white dark:bg-surface text-xs sm:text-sm font-bold text-ink-muted dark:text-ink-muted hover:bg-surface-muted dark:hover:bg-surface-sunk inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  {safeConfigStep > 0 && <ArrowLeft className="w-4 h-4 rtl:rotate-180" />}
                   <span>
-                    {schedulingConstraint === 'all_priority'
-                      ? t('planner.shortPriority', 'Priority first')
-                      : schedulingConstraint === 'all_tasks'
-                        ? t('planner.shortAll', 'All tasks')
-                        : t('planner.shortBalanced', 'Balanced')}
+                    {safeConfigStep === 0 ? t('common.cancel', 'Cancel') : t('common.back', 'Back')}
                   </span>
-                </div>
+                </button>
 
-                <div className="flex items-center gap-2.5 flex-1 sm:flex-initial justify-end">
+                {safeConfigStep < plannerStepIds.length - 1 ? (
                   <button
                     type="button"
                     onClick={() => {
+                      if (activeConfigStep === 'end' && !isTimeRangeValid) return;
                       soundEngine.playPop();
-                      setShowConfigModal(false);
+                      setConfigStep(Math.min(plannerStepIds.length - 1, safeConfigStep + 1));
                     }}
-                    className="min-h-[44px] px-4 py-2.5 rounded-xl text-xs font-bold text-ink-muted dark:text-ink-muted hover:bg-surface-sunk dark:hover:bg-surface-sunk transition-colors cursor-pointer"
+                    disabled={activeConfigStep === 'end' && !isTimeRangeValid}
+                    className="min-h-[44px] px-5 py-2.5 rounded-2xl bg-accent hover:bg-accent-hover disabled:opacity-40 text-accent-fg font-bold text-xs sm:text-sm shadow-md inline-flex items-center gap-1.5 transition-colors duration-150 ease-out cursor-pointer"
                   >
-                    {t('common.cancel', 'Cancel')}
+                    <span>{t('common.next', 'Next')}</span>
+                    <ArrowRight className="w-4 h-4 rtl:rotate-180" />
                   </button>
-
+                ) : (
                   <button
                     type="button"
                     id="btn-planner-start-planning"
                     onClick={handleGenerateSchedule}
                     disabled={isGenerating || !isTimeRangeValid}
-                    className="flex-1 sm:flex-initial min-h-[44px] px-6 py-2.5 rounded-xl bg-accent hover:bg-accent-hover text-accent-fg text-xs font-bold shadow-sm flex items-center justify-center gap-2 transition-colors duration-150 ease-out disabled:opacity-50 cursor-pointer"
+                    className="min-h-[44px] px-6 py-2.5 rounded-2xl bg-accent hover:bg-accent-hover text-accent-fg text-xs sm:text-sm font-bold shadow-md flex items-center justify-center gap-2 transition-colors duration-150 ease-out disabled:opacity-50 cursor-pointer"
                   >
                     {isGenerating ? <Hourglass className="w-4 h-4 opacity-80" /> : <Sparkles className="w-4 h-4" />}
                     <span>{dayPlan ? t('planner.reoptimize', 'Re-optimize Schedule') : t('planner.startPlanning', 'Start Planning')}</span>
                   </button>
-                </div>
+                )}
               </div>
             </div>
           </motion.div>
@@ -1427,16 +1412,9 @@ export const Planner: React.FC<PlannerProps> = ({
                   <div className="w-9 h-9 rounded-xl bg-accent-tint dark:bg-accent-tint border border-accent/50 flex items-center justify-center text-accent-text-strong dark:text-accent shrink-0">
                     <ClipboardPaste className="w-5 h-5" />
                   </div>
-                  <div className="min-w-0">
-                    <h3 className="font-display text-base font-bold text-ink dark:text-ink truncate">
-                      {t('planner.importModalTitle', 'Import Schedule from AI Chatbot')}
-                    </h3>
-                    {!hideExtraInfo && (
-                      <p className="text-xs text-ink-muted dark:text-ink-soft truncate">
-                        {t('planner.importModalDesc', 'Paste the response from ChatGPT, Claude, DeepSeek, or any AI tool to instantly load your schedule into Lerni.')}
-                      </p>
-                    )}
-                  </div>
+                  <h3 className="font-display text-base font-bold text-ink dark:text-ink truncate min-w-0">
+                    {t('planner.importModalTitle', 'Import Schedule from AI Chatbot')}
+                  </h3>
                 </div>
 
                 <button
@@ -1455,20 +1433,8 @@ export const Planner: React.FC<PlannerProps> = ({
 
               {/* Body */}
               <div className="p-5 space-y-3.5 overflow-y-auto">
-                {!hideExtraInfo && (
-                  <div className="text-xs text-ink-muted dark:text-ink-muted bg-canvas dark:bg-canvas p-3.5 rounded-2xl border border-line dark:border-line-strong space-y-1.5">
-                    <div className="font-bold text-ink dark:text-ink">
-                      {t('planner.guideTitle', 'Quick 3-Step Guide:')}
-                    </div>
-                    <ol className="list-decimal list-inside space-y-1 leading-relaxed">
-                      <li>{t('planner.guideStep1', 'Click "Copy Prompt" in the planning settings.')}</li>
-                      <li>{t('planner.guideStep2', 'Paste it into ChatGPT, Claude, or DeepSeek.')}</li>
-                      <li>{t('planner.guideStep3', 'Copy the chatbot response or JSON block and paste it below.')}</li>
-                    </ol>
-                  </div>
-                )}
-
-                <textarea
+                <FloatingTextarea
+                  label={t('planner.importTextareaLabel', 'AI Response or JSON')}
                   value={importText}
                   onChange={(e) => {
                     setImportText(e.target.value);
@@ -1476,7 +1442,7 @@ export const Planner: React.FC<PlannerProps> = ({
                   }}
                   placeholder={t('planner.importPlaceholder', 'Paste the chatbot response or JSON block here...')}
                   rows={8}
-                  className="w-full p-3.5 rounded-2xl bg-surface-muted dark:bg-surface-sunk border border-line dark:border-line-strong text-xs font-mono text-ink dark:text-ink placeholder:font-sans placeholder:text-[#79747E] dark:placeholder:text-ink-soft focus:outline-none focus:ring-2 focus:ring-accent resize-none"
+                  textareaClassName="text-xs font-mono placeholder:font-sans resize-none"
                   autoFocus
                 />
 

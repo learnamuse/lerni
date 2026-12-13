@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   Plus,
@@ -6,6 +6,7 @@ import {
   Clock,
   Zap,
   ArrowLeft,
+  ArrowRight,
   CalendarDays,
   Sunrise,
   Sun,
@@ -13,6 +14,7 @@ import {
   RotateCw,
   X,
   Minus,
+  Check,
 } from 'lucide-react';
 import { Habit, EnergyLevel, TimeBucket, ENERGY_LEVELS, SpaceItem } from '../../types';
 import { getTodayDateString } from '../../utils/storage';
@@ -29,8 +31,8 @@ import {
 } from '../../utils/i18n';
 import { MaterialExpressiveTimePicker } from '../common/MaterialExpressiveTimePicker';
 import { SpaceItemPicker } from '../common/SpaceItemPicker';
-import { FADE_TRANSITION } from '../../utils/motion';
-import { useUiPrefs } from '../../utils/uiPrefs';
+import { FADE_TRANSITION, FAST_FADE } from '../../utils/motion';
+import { FloatingInput } from '../common/FloatingField';
 
 interface AddHabitModalProps {
   isOpen: boolean;
@@ -39,6 +41,15 @@ interface AddHabitModalProps {
   initialDraft?: Partial<Habit> | null;
   spaceItems?: SpaceItem[];
 }
+
+type HabitStepId =
+  | 'name'
+  | 'bucket'
+  | 'days'
+  | 'time'
+  | 'duration'
+  | 'energy'
+  | 'space';
 
 const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6];
 
@@ -49,8 +60,8 @@ export const AddHabitModal: React.FC<AddHabitModalProps> = ({
   initialDraft,
   spaceItems = [],
 }) => {
-  const { t, language, localizeDigits } = useI18n();
-  const { hideExtraInfo } = useUiPrefs();
+  const { t, language, isRtl, localizeDigits } = useI18n();
+  const [step, setStep] = useState(0);
   const [title, setTitle] = useState('');
   const [timeBucket, setTimeBucket] = useState<TimeBucket>('morning');
   const [targetTime, setTargetTime] = useState<string>('');
@@ -63,8 +74,17 @@ export const AddHabitModal: React.FC<AddHabitModalProps> = ({
   const inputRef = useRef<HTMLInputElement>(null);
   const wasOpenRef = useRef(false);
 
+  const stepIds = useMemo<HabitStepId[]>(() => {
+    const ids: HabitStepId[] = ['name', 'bucket', 'days', 'time', 'duration', 'energy'];
+    if (spaceItems.length > 0) ids.push('space');
+    return ids;
+  }, [spaceItems.length]);
+
+  const currentStepId = stepIds[Math.min(step, stepIds.length - 1)];
+
   useEffect(() => {
     if (isOpen && !wasOpenRef.current) {
+      setStep(0);
       setTitle(initialDraft?.title || '');
       setTimeBucket(initialDraft?.timeBucket || 'morning');
       setTargetTime(initialDraft?.time || '');
@@ -77,12 +97,18 @@ export const AddHabitModal: React.FC<AddHabitModalProps> = ({
       setEnergyCost(initialDraft?.energyCost || 'low');
       setUnstickTip(initialDraft?.unstickTip);
       setLinkedItemId(initialDraft?.linkedItemId);
-      setTimeout(() => {
-        inputRef.current?.focus();
-      }, 100);
     }
     wasOpenRef.current = isOpen;
   }, [isOpen, initialDraft]);
+
+  useEffect(() => {
+    if (isOpen && currentStepId === 'name') {
+      const timer = setTimeout(() => {
+        inputRef.current?.focus();
+      }, 80);
+      return () => clearTimeout(timer);
+    }
+  }, [isOpen, currentStepId]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -121,7 +147,6 @@ export const AddHabitModal: React.FC<AddHabitModalProps> = ({
     });
   };
 
-  // Sync modal state with app for FAB animation
   useEffect(() => {
     window.dispatchEvent(
       new CustomEvent('app:modal-state-change', { detail: { isOpen } })
@@ -139,8 +164,8 @@ export const AddHabitModal: React.FC<AddHabitModalProps> = ({
     }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSubmit = (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
     if (!title.trim()) return;
 
     const parsedDuration = durationMinutes ? parseInt(durationMinutes, 10) : undefined;
@@ -178,13 +203,26 @@ export const AddHabitModal: React.FC<AddHabitModalProps> = ({
     onClose();
   };
 
+  const isLastStep = step >= stepIds.length - 1;
+  const canAdvance = Boolean(title.trim());
+
+  const handleFormSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!canAdvance) return;
+    if (!isLastStep) {
+      soundEngine.playPop();
+      setStep((s) => s + 1);
+      return;
+    }
+    handleSubmit();
+  };
+
   const isEveryDay = activeDays.length === 7;
   const isWeekdays = isSameDaySet(activeDays, weekdayPresetDays);
   const isWeekends = isSameDaySet(activeDays, weekendPresetDays);
 
   const cadencePreview =
     formatHabitDaysLabel(activeDays, language) || t('habits.everyDay', 'Every Day');
-
   const activeBucketLabel =
     bucketOptions.find((b) => b.id === timeBucket)?.label || t('habits.bucketMorning');
   const parsedDurationPreview = durationMinutes ? parseInt(durationMinutes, 10) : 0;
@@ -195,11 +233,12 @@ export const AddHabitModal: React.FC<AddHabitModalProps> = ({
       {isOpen && (
         <motion.div
           id="habit-modal-fullscreen"
+          dir={isRtl ? 'rtl' : 'ltr'}
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={FADE_TRANSITION}
-          className="fixed inset-0 z-50 w-full h-full bg-canvas-soft dark:bg-canvas text-ink dark:text-ink flex flex-col overflow-hidden"
+          className="fixed inset-0 z-50 w-full h-full bg-canvas-soft dark:bg-canvas text-ink dark:text-ink flex flex-col overflow-hidden text-start"
           role="dialog"
           aria-modal="true"
           aria-label={t('habits.createMicroHabit')}
@@ -223,221 +262,259 @@ export const AddHabitModal: React.FC<AddHabitModalProps> = ({
                 <div className="w-9 h-9 rounded-xl bg-accent-tint dark:bg-accent-tint text-accent-text-strong dark:text-accent-soft-bright flex items-center justify-center shrink-0">
                   <Sparkles className="w-5 h-5" />
                 </div>
-                <div className="min-w-0">
-                  <h2 className="font-display text-base sm:text-lg font-bold text-ink dark:text-ink leading-tight truncate">
-                    {t('habits.createMicroHabit')}
-                  </h2>
-                  {!hideExtraInfo && (
-                    <p className="text-xs text-ink-muted dark:text-ink-muted font-medium hidden sm:block truncate">
-                      {t('habits.keepTiny')}
-                    </p>
-                  )}
-                </div>
+                <h2 className="font-display text-base sm:text-lg font-bold text-ink dark:text-ink leading-tight truncate">
+                  {t('habits.createMicroHabit')}
+                </h2>
               </div>
             </div>
+
+            {!isLastStep && title.trim() && (
+              <button
+                type="button"
+                onClick={() => handleSubmit()}
+                className="min-h-[40px] px-3.5 py-2 rounded-xl bg-accent-tint dark:bg-accent-tint hover:bg-accent hover:text-accent-fg text-accent-text-strong dark:text-accent text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <Check className="w-3.5 h-3.5 stroke-[2.5]" />
+                <span>{t('common.saveNow', 'Save now')}</span>
+              </button>
+            )}
           </div>
 
-          {/* Scrollable Form Content */}
+          {/* Centered Single-Decision Step Area */}
           <form
             id="add-habit-form"
-            onSubmit={handleSubmit}
-            className="flex-1 overflow-y-auto overscroll-contain px-4 sm:px-8 py-5 sm:py-6"
+            onSubmit={handleFormSubmit}
+            className="flex-1 overflow-y-auto overscroll-contain px-4 sm:px-8 py-6 sm:py-10 flex items-center justify-center"
           >
-            <div className="max-w-2xl mx-auto space-y-4">
-              {/* Card 1: Habit Name & Time Window */}
-              <div className="bg-white dark:bg-surface border border-line dark:border-line rounded-[24px] p-4 sm:p-5 shadow-2xs space-y-4">
-                {/* Habit Title Input */}
-                <div className="relative flex items-center">
-                  <input
-                    id="habit-title-input"
-                    ref={inputRef}
-                    type="text"
-                    required
-                    value={title}
-                    onChange={(e) => setTitle(e.target.value)}
-                    aria-label={t('habits.habitName')}
-                    placeholder={t('habits.habitName')}
-                    className="w-full min-h-[52px] ps-4 pe-10 py-3 rounded-2xl bg-surface-muted dark:bg-surface-sunk border border-line dark:border-line-strong text-[15px] font-medium text-ink dark:text-ink placeholder:text-[#79747E] dark:placeholder:text-ink-soft focus:outline-none focus:ring-2 focus:ring-accent"
-                  />
-                  {title && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setTitle('');
-                        inputRef.current?.focus();
-                      }}
-                      aria-label={t('habits.clear', 'Clear')}
-                      className="absolute end-2.5 w-8 h-8 rounded-xl flex items-center justify-center text-ink-muted dark:text-ink-muted hover:text-ink dark:hover:text-ink hover:bg-surface-sunk dark:hover:bg-surface-hover transition-colors cursor-pointer"
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
-                  )}
-                </div>
+            <div className="w-full max-w-lg">
+              <AnimatePresence mode="wait">
+                {currentStepId === 'name' && (
+                  <motion.div
+                    key="habit-step-name"
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={FAST_FADE}
+                    className="bg-white dark:bg-surface border border-line dark:border-line rounded-[28px] p-5 sm:p-6 shadow-2xs"
+                  >
+                    <FloatingInput
+                      id="habit-title-input"
+                      ref={inputRef}
+                      type="text"
+                      required
+                      label={t('habits.habitName')}
+                      value={title}
+                      onChange={(e) => setTitle(e.target.value)}
+                      inputClassName="min-h-[54px] text-[15px]"
+                      endAdornment={
+                        title ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setTitle('');
+                              inputRef.current?.focus();
+                            }}
+                            aria-label={t('habits.clear', 'Clear')}
+                            className="w-8 h-8 rounded-xl flex items-center justify-center text-ink-muted dark:text-ink-muted hover:text-ink dark:hover:text-ink hover:bg-surface-sunk dark:hover:bg-surface-hover transition-colors cursor-pointer"
+                          >
+                            <X className="w-4 h-4" />
+                          </button>
+                        ) : undefined
+                      }
+                    />
+                  </motion.div>
+                )}
 
-                {/* Time of Day Anchor (2x2 Grid) */}
-                <div className="space-y-2">
-                  <label className="text-xs font-bold text-ink dark:text-ink block">
-                    {t('habits.timeOfDayAnchor')}
-                  </label>
-                  <div className="grid grid-cols-2 gap-2">
-                    {bucketOptions.map((option) => {
-                      const BucketIcon = option.icon;
-                      const isSelected = timeBucket === option.id;
-                      return (
+                {currentStepId === 'bucket' && (
+                  <motion.div
+                    key="habit-step-bucket"
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={FAST_FADE}
+                    className="bg-white dark:bg-surface border border-line dark:border-line rounded-[28px] p-5 sm:p-6 shadow-2xs space-y-4"
+                  >
+                    <h3 className="text-sm font-bold text-ink dark:text-ink">
+                      {t('habits.timeOfDayAnchor')}
+                    </h3>
+                    <div className="grid grid-cols-2 gap-2.5">
+                      {bucketOptions.map((option) => {
+                        const BucketIcon = option.icon;
+                        const isSelected = timeBucket === option.id;
+                        return (
+                          <button
+                            key={option.id}
+                            type="button"
+                            aria-pressed={isSelected}
+                            onClick={() => {
+                              soundEngine.playPop();
+                              setTimeBucket(option.id);
+                            }}
+                            className={`min-h-[58px] px-3.5 py-2.5 rounded-2xl border text-start flex items-center gap-2.5 transition-colors duration-150 ease-out cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+                              isSelected
+                                ? 'bg-accent text-accent-fg border-accent shadow-2xs font-bold'
+                                : 'bg-canvas-soft dark:bg-surface-muted text-ink-muted dark:text-ink-muted border-line dark:border-line hover:bg-surface-muted dark:hover:bg-surface-hover font-semibold'
+                            }`}
+                          >
+                            <BucketIcon className="w-4 h-4 shrink-0" />
+                            <span className="text-xs sm:text-sm leading-tight truncate">{option.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </motion.div>
+                )}
+
+                {currentStepId === 'days' && (
+                  <motion.div
+                    key="habit-step-days"
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={FAST_FADE}
+                    className="bg-white dark:bg-surface border border-line dark:border-line rounded-[28px] p-5 sm:p-6 shadow-2xs space-y-4"
+                  >
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <h3 className="text-sm font-bold text-ink dark:text-ink flex items-center gap-2">
+                        <CalendarDays className="w-4 h-4 text-accent-text dark:text-accent" />
+                        <span>{t('habits.activeDaysLabel', 'Repeat Days')}</span>
+                      </h3>
+                      <div className="flex items-center gap-1.5 flex-wrap">
                         <button
-                          key={option.id}
                           type="button"
-                          aria-pressed={isSelected}
                           onClick={() => {
                             soundEngine.playPop();
-                            setTimeBucket(option.id);
+                            setActiveDays(ALL_DAYS);
                           }}
-                          className={`min-h-[46px] px-3 py-2 rounded-2xl border text-start flex items-center gap-2.5 transition-colors duration-150 ease-out cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
-                            isSelected
-                              ? 'bg-accent text-accent-fg border-accent shadow-2xs font-bold'
-                              : 'bg-canvas-soft dark:bg-surface-muted text-ink-muted dark:text-ink-muted border-line dark:border-line hover:bg-surface-muted dark:hover:bg-surface-hover font-semibold'
-                          }`}
-                        >
-                          <BucketIcon className="w-4 h-4 shrink-0" />
-                          <span className="text-xs leading-tight truncate">{option.label}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              </div>
-
-              {/* Card 2: Schedule (Repeat Days, Preferred Time & Duration) */}
-              <div className="bg-white dark:bg-surface border border-line dark:border-line rounded-[24px] p-4 sm:p-5 shadow-2xs space-y-4">
-                {/* Repeat Days of Week */}
-                <div className="space-y-2.5">
-                  <div className="flex items-center justify-between gap-2 flex-wrap">
-                    <label className="text-xs font-bold text-ink dark:text-ink flex items-center gap-1.5">
-                      <CalendarDays className="w-3.5 h-3.5 text-accent-text dark:text-accent" />
-                      <span>{t('habits.activeDaysLabel', 'Repeat Days')}</span>
-                    </label>
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          soundEngine.playPop();
-                          setActiveDays(ALL_DAYS);
-                        }}
-                        className={`min-h-[32px] px-2.5 py-1 rounded-xl text-xs font-bold border whitespace-nowrap transition-colors duration-150 ease-out cursor-pointer ${
-                          isEveryDay
-                            ? 'bg-accent text-accent-fg border-accent shadow-2xs'
-                            : 'bg-canvas-soft dark:bg-surface-muted text-ink-muted dark:text-ink-muted border-line dark:border-line hover:bg-surface-muted'
-                        }`}
-                      >
-                        {t('habits.everyDay', 'Every Day')}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          soundEngine.playPop();
-                          setActiveDays(weekdayPresetDays);
-                        }}
-                        className={`min-h-[32px] px-2.5 py-1 rounded-xl text-xs font-bold border whitespace-nowrap transition-colors duration-150 ease-out cursor-pointer ${
-                          isWeekdays
-                            ? 'bg-accent text-accent-fg border-accent shadow-2xs'
-                            : 'bg-canvas-soft dark:bg-surface-muted text-ink-muted dark:text-ink-muted border-line dark:border-line hover:bg-surface-muted'
-                        }`}
-                      >
-                        {t('habits.weekdays', 'Weekdays')}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          soundEngine.playPop();
-                          setActiveDays(weekendPresetDays);
-                        }}
-                        className={`min-h-[32px] px-2.5 py-1 rounded-xl text-xs font-bold border whitespace-nowrap transition-colors duration-150 ease-out cursor-pointer ${
-                          isWeekends
-                            ? 'bg-accent text-accent-fg border-accent shadow-2xs'
-                            : 'bg-canvas-soft dark:bg-surface-muted text-ink-muted dark:text-ink-muted border-line dark:border-line hover:bg-surface-muted'
-                        }`}
-                      >
-                        {t('habits.weekends', 'Weekends')}
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-7 gap-1.5">
-                    {dayOptions.map((item) => {
-                      const isSelected = activeDays.includes(item.day);
-                      return (
-                        <button
-                          key={item.day}
-                          type="button"
-                          aria-pressed={isSelected}
-                          onClick={() => toggleDay(item.day)}
-                          title={item.full}
-                          className={`min-h-[42px] rounded-2xl text-xs font-bold transition-colors duration-150 ease-out flex items-center justify-center cursor-pointer border ${
-                            isSelected
+                          className={`min-h-[32px] px-2.5 py-1 rounded-xl text-xs font-bold border whitespace-nowrap transition-colors duration-150 ease-out cursor-pointer ${
+                            isEveryDay
                               ? 'bg-accent text-accent-fg border-accent shadow-2xs'
-                              : 'bg-canvas-soft dark:bg-surface-muted text-ink-muted dark:text-ink-muted border-line dark:border-line hover:bg-surface-muted dark:hover:bg-surface-hover'
+                              : 'bg-canvas-soft dark:bg-surface-muted text-ink-muted dark:text-ink-muted border-line dark:border-line hover:bg-surface-muted'
                           }`}
                         >
-                          {item.short}
+                          {t('habits.everyDay', 'Every Day')}
                         </button>
-                      );
-                    })}
-                  </div>
-                </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            soundEngine.playPop();
+                            setActiveDays(weekdayPresetDays);
+                          }}
+                          className={`min-h-[32px] px-2.5 py-1 rounded-xl text-xs font-bold border whitespace-nowrap transition-colors duration-150 ease-out cursor-pointer ${
+                            isWeekdays
+                              ? 'bg-accent text-accent-fg border-accent shadow-2xs'
+                              : 'bg-canvas-soft dark:bg-surface-muted text-ink-muted dark:text-ink-muted border-line dark:border-line hover:bg-surface-muted'
+                          }`}
+                        >
+                          {t('habits.weekdays', 'Weekdays')}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            soundEngine.playPop();
+                            setActiveDays(weekendPresetDays);
+                          }}
+                          className={`min-h-[32px] px-2.5 py-1 rounded-xl text-xs font-bold border whitespace-nowrap transition-colors duration-150 ease-out cursor-pointer ${
+                            isWeekends
+                              ? 'bg-accent text-accent-fg border-accent shadow-2xs'
+                              : 'bg-canvas-soft dark:bg-surface-muted text-ink-muted dark:text-ink-muted border-line dark:border-line hover:bg-surface-muted'
+                          }`}
+                        >
+                          {t('habits.weekends', 'Weekends')}
+                        </button>
+                      </div>
+                    </div>
 
-                {/* Preferred Time */}
-                <div className="pt-3 border-t border-line/70 dark:border-line space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <label className="text-xs font-bold text-ink dark:text-ink flex items-center gap-1.5">
-                      <Clock className="w-3.5 h-3.5 text-accent-text dark:text-accent" />
-                      <span>{t('habits.timeOptional', 'Preferred Time (Optional)')}</span>
-                    </label>
-                    {targetTime && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          soundEngine.playPop();
-                          setTargetTime('');
-                        }}
-                        className="text-xs font-bold text-ink-muted dark:text-ink-muted hover:text-[#B3261E] dark:hover:text-[#F2B8B5] transition-colors cursor-pointer"
-                      >
-                        {t('habits.clear', 'Clear')}
-                      </button>
-                    )}
-                  </div>
-                  <MaterialExpressiveTimePicker
-                    value={targetTime}
-                    onChange={(newTime) => setTargetTime(newTime)}
-                    label={t('habits.selectTime', 'Select Preferred Time')}
-                    placeholder={t('habits.noTimeSet', 'No specific time')}
-                    buttonClassName="w-full justify-between"
-                  />
-                </div>
+                    <div className="grid grid-cols-7 gap-2">
+                      {dayOptions.map((item) => {
+                        const isSelected = activeDays.includes(item.day);
+                        return (
+                          <button
+                            key={item.day}
+                            type="button"
+                            aria-pressed={isSelected}
+                            onClick={() => toggleDay(item.day)}
+                            title={item.full}
+                            className={`min-h-[46px] rounded-2xl text-xs sm:text-sm font-bold transition-colors duration-150 ease-out flex items-center justify-center cursor-pointer border ${
+                              isSelected
+                                ? 'bg-accent text-accent-fg border-accent shadow-2xs'
+                                : 'bg-canvas-soft dark:bg-surface-muted text-ink-muted dark:text-ink-muted border-line dark:border-line hover:bg-surface-muted dark:hover:bg-surface-hover'
+                            }`}
+                          >
+                            {item.short}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </motion.div>
+                )}
 
-                {/* Duration Section (Spacious Full Row) */}
-                <div className="pt-3 border-t border-line/70 dark:border-line space-y-2.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <label className="text-xs font-bold text-ink dark:text-ink flex items-center gap-1.5">
-                      <Zap className="w-3.5 h-3.5 text-accent-text dark:text-accent" />
-                      <span>{t('habits.durationOptional', 'Duration (Optional)')}</span>
-                    </label>
-                    {durationMinutes && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setDurationMinutes('');
-                          soundEngine.playPop();
-                        }}
-                        className="text-xs text-ink-muted dark:text-ink-muted hover:text-[#B3261E] dark:hover:text-[#F2B8B5] font-bold transition-colors cursor-pointer"
-                      >
-                        {t('habits.clear', 'Clear')}
-                      </button>
-                    )}
-                  </div>
+                {currentStepId === 'time' && (
+                  <motion.div
+                    key="habit-step-time"
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={FAST_FADE}
+                    className="bg-white dark:bg-surface border border-line dark:border-line rounded-[28px] p-5 sm:p-6 shadow-2xs space-y-4"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="text-sm font-bold text-ink dark:text-ink flex items-center gap-2">
+                        <Clock className="w-4 h-4 text-accent-text dark:text-accent" />
+                        <span>{t('habits.timeOptional', 'Preferred Time (Optional)')}</span>
+                      </h3>
+                      {targetTime && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            soundEngine.playPop();
+                            setTargetTime('');
+                          }}
+                          className="text-xs font-bold text-ink-muted dark:text-ink-muted hover:text-[#B3261E] dark:hover:text-[#F2B8B5] transition-colors cursor-pointer"
+                        >
+                          {t('habits.clear', 'Clear')}
+                        </button>
+                      )}
+                    </div>
+                    <MaterialExpressiveTimePicker
+                      value={targetTime}
+                      onChange={(newTime) => setTargetTime(newTime)}
+                      label={t('habits.selectTime', 'Select Preferred Time')}
+                      placeholder={t('habits.noTimeSet', 'No specific time')}
+                      buttonClassName="w-full justify-between"
+                    />
+                  </motion.div>
+                )}
 
-                  <div className="flex flex-wrap items-center justify-between gap-2.5">
-                    {/* Quick Micro-Habit Presets */}
-                    <div className="flex items-center gap-1.5 flex-wrap">
+                {currentStepId === 'duration' && (
+                  <motion.div
+                    key="habit-step-duration"
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={FAST_FADE}
+                    className="bg-white dark:bg-surface border border-line dark:border-line rounded-[28px] p-5 sm:p-6 shadow-2xs space-y-4"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="text-sm font-bold text-ink dark:text-ink flex items-center gap-2">
+                        <Zap className="w-4 h-4 text-accent-text dark:text-accent" />
+                        <span>{t('habits.durationOptional', 'Duration (Optional)')}</span>
+                      </h3>
+                      {durationMinutes && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDurationMinutes('');
+                            soundEngine.playPop();
+                          }}
+                          className="text-xs text-ink-muted dark:text-ink-muted hover:text-[#B3261E] dark:hover:text-[#F2B8B5] font-bold transition-colors cursor-pointer"
+                        >
+                          {t('habits.clear', 'Clear')}
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-2 flex-wrap">
                       {[5, 10, 15, 25, 45].map((mins) => {
                         const isActive = durationMinutes === String(mins);
                         return (
@@ -448,7 +525,7 @@ export const AddHabitModal: React.FC<AddHabitModalProps> = ({
                               soundEngine.playPop();
                               setDurationMinutes(isActive ? '' : String(mins));
                             }}
-                            className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors duration-150 ease-out tabular-nums whitespace-nowrap cursor-pointer ${
+                            className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-bold border transition-colors duration-150 ease-out tabular-nums whitespace-nowrap cursor-pointer ${
                               isActive
                                 ? 'bg-accent text-accent-fg border-accent shadow-2xs'
                                 : 'bg-canvas-soft dark:bg-surface-muted text-ink-muted dark:text-ink-muted border-line dark:border-line hover:bg-surface-muted dark:hover:bg-surface-hover'
@@ -460,15 +537,14 @@ export const AddHabitModal: React.FC<AddHabitModalProps> = ({
                       })}
                     </div>
 
-                    {/* Stepper + Direct Input */}
-                    <div className="flex items-center gap-1.5 bg-canvas-soft dark:bg-surface-sunk p-1 rounded-2xl border border-line dark:border-line">
+                    <div className="inline-flex items-center gap-2 bg-canvas-soft dark:bg-surface-sunk p-1.5 rounded-2xl border border-line dark:border-line">
                       <button
                         type="button"
                         onClick={() => handleAdjustDuration(-5)}
-                        className="min-w-[36px] min-h-[34px] px-2 rounded-xl text-xs font-bold bg-white dark:bg-surface-hover text-ink-muted dark:text-ink-muted border border-line dark:border-line-strong hover:bg-surface-muted transition-colors flex items-center justify-center gap-0.5 cursor-pointer"
+                        className="min-w-[44px] min-h-[40px] px-3 rounded-xl text-xs font-bold bg-white dark:bg-surface-hover text-ink-muted dark:text-ink-muted border border-line dark:border-line-strong hover:bg-surface-muted transition-colors flex items-center justify-center gap-0.5 cursor-pointer"
                         aria-label={t('common.decreaseBy5Mins', 'Decrease by 5 mins')}
                       >
-                        <Minus className="w-3 h-3" />
+                        <Minus className="w-3.5 h-3.5" />
                         <span>{localizeDigits(5)}</span>
                       </button>
 
@@ -481,71 +557,83 @@ export const AddHabitModal: React.FC<AddHabitModalProps> = ({
                         onChange={(e) => setDurationMinutes(e.target.value)}
                         placeholder={t('habits.mins', 'min')}
                         aria-label={t('habits.durationOptional', 'Duration (Optional)')}
-                        className="w-16 min-h-[34px] px-2 py-1 rounded-xl bg-white dark:bg-surface border border-line dark:border-line-strong text-xs font-bold text-ink dark:text-ink text-center tabular-nums focus:outline-none focus:ring-2 focus:ring-accent"
+                        className="w-20 min-h-[40px] px-2 py-1 rounded-xl bg-white dark:bg-surface border border-line dark:border-line-strong text-sm font-bold text-ink dark:text-ink text-center tabular-nums focus:outline-none focus:ring-2 focus:ring-accent"
                       />
 
                       <button
                         type="button"
                         onClick={() => handleAdjustDuration(5)}
-                        className="min-w-[36px] min-h-[34px] px-2 rounded-xl text-xs font-bold bg-white dark:bg-surface-hover text-ink-muted dark:text-ink-muted border border-line dark:border-line-strong hover:bg-surface-muted transition-colors flex items-center justify-center gap-0.5 cursor-pointer"
+                        className="min-w-[44px] min-h-[40px] px-3 rounded-xl text-xs font-bold bg-white dark:bg-surface-hover text-ink-muted dark:text-ink-muted border border-line dark:border-line-strong hover:bg-surface-muted transition-colors flex items-center justify-center gap-0.5 cursor-pointer"
                         aria-label={t('common.increaseBy5Mins', 'Increase by 5 mins')}
                       >
-                        <Plus className="w-3 h-3" />
+                        <Plus className="w-3.5 h-3.5" />
                         <span>{localizeDigits(5)}</span>
                       </button>
                     </div>
-                  </div>
-                </div>
-              </div>
+                  </motion.div>
+                )}
 
-              {/* Card 3: Energy & Space Context */}
-              <div className="bg-white dark:bg-surface border border-line dark:border-line rounded-[24px] p-4 sm:p-5 shadow-2xs space-y-4">
-                {/* Energy Cost */}
-                <div className="space-y-2">
-                  <label className="text-xs font-bold text-ink dark:text-ink block">
-                    {t('habits.energyNeeded')}
-                  </label>
-                  <div className="grid grid-cols-3 rounded-2xl bg-surface-muted dark:bg-surface-sunk p-1 gap-1 border border-line dark:border-line">
-                    {ENERGY_LEVELS.map((lvl) => (
-                      <button
-                        key={lvl.id}
-                        type="button"
-                        aria-pressed={energyCost === lvl.id}
-                        onClick={() => {
-                          soundEngine.playPop();
-                          setEnergyCost(lvl.id);
-                        }}
-                        className={`min-h-[42px] px-2 py-1.5 rounded-xl text-xs font-bold transition-colors duration-150 ease-out flex items-center justify-center gap-1.5 cursor-pointer ${
-                          energyCost === lvl.id
-                            ? 'bg-accent text-accent-fg shadow-2xs'
-                            : 'text-ink-muted dark:text-ink-muted hover:text-ink dark:hover:text-ink'
-                        }`}
-                      >
-                        <span>{lvl.icon}</span>
-                        <span className="capitalize whitespace-nowrap">
-                          {getEnergyLabel(lvl.id, language)}
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
+                {currentStepId === 'energy' && (
+                  <motion.div
+                    key="habit-step-energy"
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={FAST_FADE}
+                    className="bg-white dark:bg-surface border border-line dark:border-line rounded-[28px] p-5 sm:p-6 shadow-2xs space-y-4"
+                  >
+                    <h3 className="text-sm font-bold text-ink dark:text-ink">
+                      {t('habits.energyNeeded')}
+                    </h3>
+                    <div className="grid grid-cols-3 rounded-2xl bg-surface-muted dark:bg-surface-sunk p-1.5 gap-1.5 border border-line dark:border-line">
+                      {ENERGY_LEVELS.map((lvl) => (
+                        <button
+                          key={lvl.id}
+                          type="button"
+                          aria-pressed={energyCost === lvl.id}
+                          onClick={() => {
+                            soundEngine.playPop();
+                            setEnergyCost(lvl.id);
+                          }}
+                          className={`min-h-[56px] px-2 py-2 rounded-xl text-xs sm:text-sm font-bold transition-colors duration-150 ease-out flex flex-col sm:flex-row items-center justify-center gap-1.5 cursor-pointer ${
+                            energyCost === lvl.id
+                              ? 'bg-accent text-accent-fg shadow-2xs'
+                              : 'text-ink-muted dark:text-ink-muted hover:text-ink dark:hover:text-ink'
+                          }`}
+                        >
+                          <span className="text-base">{lvl.icon}</span>
+                          <span className="capitalize whitespace-nowrap">
+                            {getEnergyLabel(lvl.id, language)}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  </motion.div>
+                )}
 
-                {/* Space Assignment */}
-                <div className="pt-3 border-t border-line/70 dark:border-line">
-                  <SpaceItemPicker
-                    spaceItems={spaceItems}
-                    selectedItemId={linkedItemId}
-                    onChange={setLinkedItemId}
-                  />
-                </div>
-              </div>
+                {currentStepId === 'space' && (
+                  <motion.div
+                    key="habit-step-space"
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={FAST_FADE}
+                    className="bg-white dark:bg-surface border border-line dark:border-line rounded-[28px] p-5 sm:p-6 shadow-2xs"
+                  >
+                    <SpaceItemPicker
+                      spaceItems={spaceItems}
+                      selectedItemId={linkedItemId}
+                      onChange={setLinkedItemId}
+                    />
+                  </motion.div>
+                )}
+              </AnimatePresence>
             </div>
           </form>
 
           {/* Bottom Sticky Action Bar */}
           <div className="shrink-0 sticky bottom-0 z-20 bg-canvas-soft/95 dark:bg-canvas/95 backdrop-blur-md px-4 sm:px-8 py-3.5 border-t border-line dark:border-surface-hover">
-            <div className="max-w-2xl mx-auto flex items-center justify-between gap-3">
-              {/* Live Summary Hint (desktop/tablet) */}
+            <div className="max-w-lg mx-auto flex items-center justify-between gap-3">
               <div className="hidden sm:flex items-center gap-2 text-xs font-medium text-ink-muted dark:text-ink-muted tabular-nums truncate">
                 <span className="truncate">{cadencePreview}</span>
                 <span aria-hidden="true">·</span>
@@ -566,27 +654,50 @@ export const AddHabitModal: React.FC<AddHabitModalProps> = ({
                 <span>{activeEnergyMeta.icon}</span>
               </div>
 
-              <div className="flex items-center gap-2.5 w-full sm:w-auto justify-end">
+              <div className="flex items-center gap-2.5 w-full sm:w-auto justify-between sm:justify-end">
                 <button
                   type="button"
                   onClick={() => {
                     soundEngine.playPop();
-                    onClose();
+                    if (step === 0) {
+                      onClose();
+                    } else {
+                      setStep((s) => s - 1);
+                    }
                   }}
-                  className="min-h-[44px] px-4 py-2 rounded-2xl border border-line dark:border-line bg-white dark:bg-surface hover:bg-surface-muted dark:hover:bg-surface-muted text-ink-muted dark:text-ink-muted font-bold text-xs sm:text-sm transition-colors duration-150 ease-out cursor-pointer"
+                  className="min-h-[44px] px-4 py-2 rounded-2xl border border-line dark:border-line bg-white dark:bg-surface hover:bg-surface-muted dark:hover:bg-surface-muted text-ink-muted dark:text-ink-muted font-bold text-xs sm:text-sm inline-flex items-center gap-1.5 transition-colors duration-150 ease-out cursor-pointer"
                 >
-                  {t('common.cancel', 'Cancel')}
+                  {step > 0 && <ArrowLeft className="w-4 h-4 rtl:rotate-180" />}
+                  <span>
+                    {step === 0 ? t('common.cancel', 'Cancel') : t('common.back', 'Back')}
+                  </span>
                 </button>
 
-                <button
-                  type="submit"
-                  form="add-habit-form"
-                  disabled={!title.trim()}
-                  className="flex-1 sm:flex-initial min-h-[44px] px-6 py-2.5 rounded-2xl bg-accent hover:bg-accent-hover disabled:opacity-40 text-accent-fg text-xs sm:text-sm font-bold shadow-sm flex items-center justify-center gap-1.5 transition-colors duration-150 ease-out cursor-pointer"
-                >
-                  <Plus className="w-4 h-4 stroke-[2.5]" />
-                  <span>{t('habits.plantHabit')}</span>
-                </button>
+                {!isLastStep ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!canAdvance) return;
+                      soundEngine.playPop();
+                      setStep((s) => s + 1);
+                    }}
+                    disabled={!canAdvance}
+                    className="flex-1 sm:flex-initial min-h-[44px] px-6 py-2.5 rounded-2xl bg-accent hover:bg-accent-hover disabled:opacity-40 text-accent-fg text-xs sm:text-sm font-bold shadow-sm flex items-center justify-center gap-1.5 transition-colors duration-150 ease-out cursor-pointer"
+                  >
+                    <span>{t('common.next', 'Next')}</span>
+                    <ArrowRight className="w-4 h-4 rtl:rotate-180" />
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => handleSubmit()}
+                    disabled={!title.trim()}
+                    className="flex-1 sm:flex-initial min-h-[44px] px-6 py-2.5 rounded-2xl bg-accent hover:bg-accent-hover disabled:opacity-40 text-accent-fg text-xs sm:text-sm font-bold shadow-sm flex items-center justify-center gap-1.5 transition-colors duration-150 ease-out cursor-pointer"
+                  >
+                    <Plus className="w-4 h-4 stroke-[2.5]" />
+                    <span>{t('habits.plantHabit')}</span>
+                  </button>
+                )}
               </div>
             </div>
           </div>

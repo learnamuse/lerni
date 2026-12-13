@@ -1,20 +1,30 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { motion } from 'motion/react';
-import { 
-  X, 
-  Check, 
-  Star, 
+import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { motion, AnimatePresence } from 'motion/react';
+import {
+  X,
+  Check,
+  Star,
   Zap,
-  Clock
+  Clock,
+  Calendar as CalendarIcon,
+  CheckSquare,
+  CalendarClock,
+  FileText,
+  ArrowLeft,
+  ArrowRight,
+  Minus,
+  Plus,
+  Circle,
 } from 'lucide-react';
 import { BujoEntry, BujoType, EnergyLevel, ENERGY_LEVELS, SpaceItem } from '../../types';
 import { soundEngine } from '../../utils/audioSynth';
-import { getTodayKey } from '../../utils/dateUtils';
+import { getTodayKey, shiftDate } from '../../utils/dateUtils';
 import { useI18n, getEnergyLabel } from '../../utils/i18n';
-import { FADE_TRANSITION } from '../../utils/motion';
+import { FADE_TRANSITION, FAST_FADE } from '../../utils/motion';
 import { MaterialExpressiveDatePicker } from '../common/MaterialExpressiveDatePicker';
 import { MaterialExpressiveTimePicker } from '../common/MaterialExpressiveTimePicker';
 import { SpaceItemPicker } from '../common/SpaceItemPicker';
+import { FloatingInput } from '../common/FloatingField';
 
 interface EditBujoModalProps {
   entry: BujoEntry | null;
@@ -24,10 +34,23 @@ interface EditBujoModalProps {
   spaceItems?: SpaceItem[];
 }
 
-const TYPE_SYMBOLS: Record<BujoType, { symbol: string; typeKey: string; descKey: string }> = {
-  task: { symbol: '⬜', typeKey: 'journal.typeTask', descKey: 'journal.typeTaskDesc' },
-  event: { symbol: '⏳', typeKey: 'journal.typeEvent', descKey: 'journal.typeEventDesc' },
-  note: { symbol: '✒️', typeKey: 'journal.typeNote', descKey: 'journal.typeNoteDesc' },
+type BujoStepId =
+  | 'type'
+  | 'content'
+  | 'priority'
+  | 'date'
+  | 'time'
+  | 'duration'
+  | 'energy'
+  | 'space';
+
+const TYPE_META: Record<
+  BujoType,
+  { icon: React.ComponentType<{ className?: string }>; typeKey: string }
+> = {
+  task: { icon: CheckSquare, typeKey: 'journal.typeTask' },
+  event: { icon: CalendarClock, typeKey: 'journal.typeEvent' },
+  note: { icon: FileText, typeKey: 'journal.typeNote' },
 };
 
 export const EditBujoModal: React.FC<EditBujoModalProps> = ({
@@ -37,9 +60,12 @@ export const EditBujoModal: React.FC<EditBujoModalProps> = ({
   onSave,
   spaceItems = [],
 }) => {
-  const { t, language, localizeDigits } = useI18n();
+  const { t, language, isRtl, localizeDigits } = useI18n();
   const todayStr = getTodayKey();
+  const tomorrowStr = shiftDate(todayStr, 1);
+  const nextWeekStr = shiftDate(todayStr, 7);
 
+  const [step, setStep] = useState(0);
   const [content, setContent] = useState('');
   const [type, setType] = useState<BujoType>('task');
   const [targetDate, setTargetDate] = useState<string>(todayStr);
@@ -51,8 +77,25 @@ export const EditBujoModal: React.FC<EditBujoModalProps> = ({
 
   const inputRef = useRef<HTMLInputElement>(null);
 
+  const stepIds = useMemo<BujoStepId[]>(() => {
+    const ids: BujoStepId[] = [
+      'type',
+      'content',
+      'priority',
+      'date',
+      'time',
+      'duration',
+      'energy',
+    ];
+    if (spaceItems.length > 0) ids.push('space');
+    return ids;
+  }, [spaceItems.length]);
+
+  const currentStepId = stepIds[Math.min(step, stepIds.length - 1)];
+
   useEffect(() => {
     if (entry && isOpen) {
+      setStep(0);
       setContent(entry.content);
       setType(entry.type);
       setTargetDate(entry.date || todayStr);
@@ -61,13 +104,22 @@ export const EditBujoModal: React.FC<EditBujoModalProps> = ({
       setEnergyCost(entry.energyCost || 'low');
       setIsPriority(Boolean(entry.isPriority));
       setLinkedItemId(entry.linkedItemId);
-      setTimeout(() => {
-        inputRef.current?.focus();
-      }, 100);
     }
   }, [entry, isOpen, todayStr]);
 
+  useEffect(() => {
+    if (isOpen && currentStepId === 'content') {
+      const timer = setTimeout(() => {
+        inputRef.current?.focus();
+      }, 80);
+      return () => clearTimeout(timer);
+    }
+  }, [isOpen, currentStepId]);
+
   if (!isOpen || !entry) return null;
+
+  const isLastStep = step >= stepIds.length - 1;
+  const canAdvanceCurrentStep = currentStepId !== 'content' || Boolean(content.trim());
 
   const handleSubmit = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
@@ -78,12 +130,13 @@ export const EditBujoModal: React.FC<EditBujoModalProps> = ({
     const updated: BujoEntry = {
       ...entry,
       content: content.trim(),
-      type: type,
+      type,
       date: targetDate || todayStr,
       time: targetTime.trim() ? targetTime.trim() : undefined,
-      durationMinutes: parsedDuration && !isNaN(parsedDuration) && parsedDuration > 0 ? parsedDuration : undefined,
-      energyCost: energyCost,
-      isPriority: isPriority,
+      durationMinutes:
+        parsedDuration && !isNaN(parsedDuration) && parsedDuration > 0 ? parsedDuration : undefined,
+      energyCost,
+      isPriority,
       linkedItemId: linkedItemId || undefined,
     };
 
@@ -106,18 +159,27 @@ export const EditBujoModal: React.FC<EditBujoModalProps> = ({
     if (next <= 0) {
       setDurationMinutes('');
     } else {
-      setDurationMinutes(String(next));
+      setDurationMinutes(String(Math.min(720, next)));
     }
   };
 
+  const dateShortcuts = [
+    { label: t('date.today', 'Today'), value: todayStr },
+    { label: t('date.tomorrow', 'Tomorrow'), value: tomorrowStr },
+    { label: t('date.inOneWeek', '+1 Week'), value: nextWeekStr },
+  ];
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-xs">
+    <div
+      dir={isRtl ? 'rtl' : 'ltr'}
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-xs text-start"
+    >
       <motion.div
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
         transition={FADE_TRANSITION}
-        className="w-full max-w-lg p-5 sm:p-6 rounded-[28px] bg-white dark:bg-surface border border-line dark:border-line shadow-2xl space-y-4 max-h-[92vh] overflow-y-auto"
+        className="w-full max-w-md p-5 sm:p-6 rounded-[28px] bg-white dark:bg-surface border border-line dark:border-line shadow-2xl space-y-5 max-h-[92vh] overflow-y-auto"
       >
         {/* Modal Header */}
         <div className="flex items-center justify-between pb-3 border-b border-line dark:border-line">
@@ -126,155 +188,290 @@ export const EditBujoModal: React.FC<EditBujoModalProps> = ({
           </h3>
 
           <button
+            type="button"
             onClick={() => {
               soundEngine.playPop();
               onClose();
             }}
-            className="p-2 rounded-full hover:bg-surface-muted dark:hover:bg-surface-muted text-ink-muted dark:text-ink-muted transition-colors"
+            aria-label={t('common.close', 'Close')}
+            className="p-2 rounded-full hover:bg-surface-muted dark:hover:bg-surface-muted text-ink-muted dark:text-ink-muted transition-colors cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        {/* Entry Type Selector */}
-        <div className="space-y-1.5">
-          <label className="text-xs font-bold text-ink dark:text-ink">
-            {t('journal.entryType')}
-          </label>
-          <div className="grid grid-cols-3 gap-2">
-            {(Object.keys(TYPE_SYMBOLS) as BujoType[]).map((tKey) => {
-              const item = TYPE_SYMBOLS[tKey];
-              const isSelected = type === tKey;
-              return (
+        <AnimatePresence mode="wait">
+          {currentStepId === 'type' && (
+            <motion.div
+              key="edit-bujo-type"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={FAST_FADE}
+              className="space-y-3"
+            >
+              <label className="text-sm font-bold text-ink dark:text-ink block">
+                {t('journal.entryType')}
+              </label>
+              <div className="grid grid-cols-3 gap-2">
+                {(Object.keys(TYPE_META) as BujoType[]).map((tKey) => {
+                  const item = TYPE_META[tKey];
+                  const TypeIcon = item.icon;
+                  const isSelected = type === tKey;
+                  return (
+                    <button
+                      key={tKey}
+                      type="button"
+                      aria-pressed={isSelected}
+                      onClick={() => {
+                        setType(tKey);
+                        soundEngine.playPop();
+                      }}
+                      className={`min-h-[68px] p-2.5 rounded-2xl border text-center transition-colors flex flex-col items-center justify-center gap-1.5 cursor-pointer ${
+                        isSelected
+                          ? 'bg-accent text-accent-fg border-accent shadow-xs font-bold'
+                          : 'bg-canvas-soft dark:bg-surface-muted text-ink-muted dark:text-ink-muted border-line dark:border-line hover:bg-surface-muted'
+                      }`}
+                    >
+                      <TypeIcon className="w-4 h-4 shrink-0" />
+                      <span className="text-xs font-bold leading-none">{t(item.typeKey)}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </motion.div>
+          )}
+
+          {currentStepId === 'content' && (
+            <motion.div
+              key="edit-bujo-content"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={FAST_FADE}
+              className="pt-1"
+            >
+              <FloatingInput
+                ref={inputRef}
+                type="text"
+                label={t('journal.entryContent')}
+                value={content}
+                onChange={(e) => setContent(e.target.value)}
+                onKeyDown={handleKeyDown}
+                placeholder={t('journal.editPlaceholder')}
+              />
+            </motion.div>
+          )}
+
+          {currentStepId === 'priority' && (
+            <motion.div
+              key="edit-bujo-priority"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={FAST_FADE}
+              className="space-y-3"
+            >
+              <label className="text-sm font-bold text-ink dark:text-ink block">
+                {t('journal.priority')}
+              </label>
+              <div className="grid grid-cols-2 gap-2.5">
                 <button
-                  key={tKey}
                   type="button"
+                  aria-pressed={!isPriority}
                   onClick={() => {
-                    setType(tKey);
                     soundEngine.playPop();
+                    setIsPriority(false);
                   }}
-                  className={`p-2.5 rounded-2xl border text-center transition-all flex flex-col items-center gap-1 ${
-                    isSelected
-                      ? 'bg-accent text-accent-fg border-accent shadow-xs font-bold'
-                      : 'bg-white dark:bg-surface-muted text-ink-muted dark:text-ink-muted border-line dark:border-line hover:bg-surface-muted'
+                  className={`min-h-[56px] px-3 py-2.5 rounded-2xl border flex items-center justify-center gap-2 text-xs font-bold transition-colors cursor-pointer ${
+                    !isPriority
+                      ? 'bg-accent text-accent-fg border-accent shadow-2xs'
+                      : 'bg-canvas-soft dark:bg-surface-muted text-ink-muted dark:text-ink-muted border-line dark:border-line hover:bg-surface-muted'
                   }`}
                 >
-                  <span className="text-base">{item.symbol}</span>
-                  <span className="text-xs font-bold leading-none">{t(item.typeKey)}</span>
+                  <Circle className="w-4 h-4 shrink-0" />
+                  <span>{t('voiceAdd.noPriority', 'Standard')}</span>
                 </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Content Input */}
-        <div className="space-y-1.5">
-          <div className="flex items-center justify-between">
-            <label className="text-xs font-bold text-ink dark:text-ink">
-              {t('journal.entryContent')}
-            </label>
-            <button
-              type="button"
-              onClick={() => {
-                setIsPriority(!isPriority);
-                soundEngine.playPop();
-              }}
-              className={`px-2.5 py-0.5 rounded-full text-xs font-bold flex items-center gap-1 transition-colors ${
-                isPriority
-                  ? 'bg-amber-100 dark:bg-amber-950/70 text-amber-700 dark:text-amber-300 border border-amber-300 dark:border-amber-800'
-                  : 'bg-surface-muted dark:bg-surface-muted text-ink-muted dark:text-ink-muted'
-              }`}
-            >
-              <Star className={`w-3.5 h-3.5 ${isPriority ? 'fill-amber-400 text-amber-500' : ''}`} />
-              <span>{t('journal.priorityStar')}</span>
-            </button>
-          </div>
-
-          <input
-            ref={inputRef}
-            type="text"
-            value={content}
-            onChange={(e) => setContent(e.target.value)}
-            onKeyDown={handleKeyDown}
-            placeholder={t('journal.editPlaceholder')}
-            className="w-full px-4 py-3 rounded-2xl bg-surface-muted dark:bg-surface-sunk border border-line dark:border-line text-sm text-ink dark:text-ink focus:outline-none focus:ring-2 focus:ring-accent"
-          />
-        </div>
-
-        {/* Date Selection Strip with Material Expressive Picker */}
-        <div className="space-y-1.5">
-          <label className="text-xs font-bold text-ink dark:text-ink block">
-            {t('journal.targetDate')}
-          </label>
-          <MaterialExpressiveDatePicker
-            value={targetDate}
-            onChange={(newDate) => setTargetDate(newDate)}
-            label={t('journal.selectDate')}
-            buttonClassName="w-full justify-between"
-          />
-        </div>
-
-        {/* Optional Time & Duration Row */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-          {/* Optional Time with Material Expressive Picker */}
-          <div className="space-y-1.5">
-            <label className="text-xs font-bold text-ink dark:text-ink flex items-center gap-1">
-              <Clock className="w-3.5 h-3.5 text-accent-text dark:text-accent" />
-              <span>{t('journal.timeOptional')}</span>
-            </label>
-            <MaterialExpressiveTimePicker
-              value={targetTime}
-              onChange={(newTime) => setTargetTime(newTime)}
-              label={t('journal.selectTime')}
-              placeholder={t('journal.noTimeSet')}
-              buttonClassName="w-full justify-between"
-            />
-          </div>
-
-          {/* Optional Duration with -5 / +5 and presets */}
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between">
-              <label className="text-xs font-bold text-ink dark:text-ink flex items-center gap-1">
-                <Zap className="w-3.5 h-3.5 text-accent-text dark:text-accent" />
-                <span>{t('journal.durationOptional')}</span>
-              </label>
-              {durationMinutes && (
                 <button
                   type="button"
+                  aria-pressed={isPriority}
                   onClick={() => {
-                    setDurationMinutes('');
                     soundEngine.playPop();
+                    setIsPriority(true);
                   }}
-                  className="text-[10px] text-ink-muted dark:text-ink-muted hover:text-[#B3261E] font-medium"
+                  className={`min-h-[56px] px-3 py-2.5 rounded-2xl border flex items-center justify-center gap-2 text-xs font-bold transition-colors cursor-pointer ${
+                    isPriority
+                      ? 'bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 border-amber-300 dark:border-amber-800 shadow-2xs'
+                      : 'bg-canvas-soft dark:bg-surface-muted text-ink-muted dark:text-ink-muted border-line dark:border-line hover:bg-surface-muted'
+                  }`}
                 >
-                  {t('journal.clear')}
+                  <Star className={`w-4 h-4 shrink-0 ${isPriority ? 'fill-amber-400 text-amber-500' : ''}`} />
+                  <span>{t('journal.priorityStar')}</span>
                 </button>
-              )}
-            </div>
-            
-            <div className="flex items-center gap-1 flex-wrap">
-              {/* -5 and +5 Steppers */}
-              <div className="flex items-center gap-1">
+              </div>
+            </motion.div>
+          )}
+
+          {currentStepId === 'date' && (
+            <motion.div
+              key="edit-bujo-date"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={FAST_FADE}
+              className="space-y-3"
+            >
+              <label className="text-sm font-bold text-ink dark:text-ink flex items-center gap-1.5">
+                <CalendarIcon className="w-4 h-4 text-accent-text dark:text-accent" />
+                <span>{t('journal.targetDate')}</span>
+              </label>
+              <div className="flex items-center gap-1.5 flex-wrap">
+                {dateShortcuts.map((shortcut) => (
+                  <button
+                    key={shortcut.value}
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playPop();
+                      setTargetDate(shortcut.value);
+                    }}
+                    className={`min-h-[34px] px-3 py-1 rounded-xl text-xs font-bold border whitespace-nowrap transition-colors cursor-pointer ${
+                      targetDate === shortcut.value
+                        ? 'bg-accent text-accent-fg border-accent shadow-2xs'
+                        : 'bg-canvas-soft dark:bg-surface-muted text-ink-muted dark:text-ink-muted border-line dark:border-line hover:bg-surface-muted'
+                    }`}
+                  >
+                    {shortcut.label}
+                  </button>
+                ))}
+              </div>
+              <MaterialExpressiveDatePicker
+                value={targetDate}
+                onChange={(newDate) => setTargetDate(newDate)}
+                label={t('journal.selectDate')}
+                buttonClassName="w-full justify-between"
+              />
+            </motion.div>
+          )}
+
+          {currentStepId === 'time' && (
+            <motion.div
+              key="edit-bujo-time"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={FAST_FADE}
+              className="space-y-3"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-sm font-bold text-ink dark:text-ink flex items-center gap-1.5">
+                  <Clock className="w-4 h-4 text-accent-text dark:text-accent" />
+                  <span>{t('journal.timeOptional')}</span>
+                </label>
+                {targetTime && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playPop();
+                      setTargetTime('');
+                    }}
+                    className="text-xs font-bold text-ink-muted dark:text-ink-muted hover:text-[#B3261E] cursor-pointer"
+                  >
+                    {t('journal.clear', 'Clear')}
+                  </button>
+                )}
+              </div>
+              <div className="flex items-center gap-1.5 flex-wrap">
+                {[
+                  { label: t('journal.hourPreset1', '9:00'), val: '09:00' },
+                  { label: t('journal.hourPreset2', '13:00'), val: '13:00' },
+                  { label: t('journal.hourPreset3', '18:00'), val: '18:00' },
+                ].map((preset) => (
+                  <button
+                    key={preset.val}
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playPop();
+                      setTargetTime(targetTime === preset.val ? '' : preset.val);
+                    }}
+                    className={`min-h-[34px] px-3 py-1 rounded-xl text-xs font-bold border whitespace-nowrap tabular-nums transition-colors cursor-pointer ${
+                      targetTime === preset.val
+                        ? 'bg-accent text-accent-fg border-accent shadow-2xs'
+                        : 'bg-canvas-soft dark:bg-surface-muted text-ink-muted dark:text-ink-muted border-line dark:border-line hover:bg-surface-muted'
+                    }`}
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+              <MaterialExpressiveTimePicker
+                value={targetTime}
+                onChange={(newTime) => setTargetTime(newTime)}
+                label={t('journal.selectTime')}
+                placeholder={t('journal.noTimeSet')}
+                buttonClassName="w-full justify-between"
+              />
+            </motion.div>
+          )}
+
+          {currentStepId === 'duration' && (
+            <motion.div
+              key="edit-bujo-duration"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={FAST_FADE}
+              className="space-y-3"
+            >
+              <div className="flex items-center justify-between">
+                <label className="text-sm font-bold text-ink dark:text-ink flex items-center gap-1.5">
+                  <Zap className="w-4 h-4 text-accent-text dark:text-accent" />
+                  <span>{t('journal.durationOptional')}</span>
+                </label>
+                {durationMinutes && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDurationMinutes('');
+                      soundEngine.playPop();
+                    }}
+                    className="text-xs text-ink-muted dark:text-ink-muted hover:text-[#B3261E] font-bold cursor-pointer"
+                  >
+                    {t('journal.clear')}
+                  </button>
+                )}
+              </div>
+
+              <div className="flex items-center gap-1.5 flex-wrap">
+                {[15, 25, 45, 60, 90].map((mins) => (
+                  <button
+                    key={mins}
+                    type="button"
+                    onClick={() => {
+                      setDurationMinutes(durationMinutes === String(mins) ? '' : String(mins));
+                      soundEngine.playPop();
+                    }}
+                    className={`min-h-[36px] px-3 py-1 rounded-xl text-xs font-bold border transition-colors duration-150 ease-out tabular-nums cursor-pointer ${
+                      durationMinutes === String(mins)
+                        ? 'bg-accent text-accent-fg border-accent'
+                        : 'bg-canvas-soft dark:bg-surface-muted text-ink-muted dark:text-ink-muted border-line dark:border-line hover:bg-surface-muted'
+                    }`}
+                  >
+                    {`${localizeDigits(mins)}${t('habits.minsShortSuffix', 'm')}`}
+                  </button>
+                ))}
+              </div>
+
+              <div className="inline-flex items-center gap-1.5 bg-canvas-soft dark:bg-surface-sunk p-1 rounded-2xl border border-line dark:border-line">
                 <button
                   type="button"
                   onClick={() => handleAdjustDuration(-5)}
-                  className="px-2 py-1.5 rounded-xl text-xs font-bold bg-white dark:bg-surface-muted text-ink-muted dark:text-ink-muted border border-line dark:border-line hover:bg-surface-muted transition-colors duration-150 ease-out"
-                  title={t('common.decreaseBy5Mins', 'Decrease by 5 mins')}
+                  className="min-w-[40px] min-h-[36px] px-2.5 rounded-xl text-xs font-bold bg-white dark:bg-surface-hover text-ink-muted dark:text-ink-muted border border-line dark:border-line-strong hover:bg-surface-muted transition-colors flex items-center justify-center gap-0.5 cursor-pointer"
+                  aria-label={t('common.decreaseBy5Mins', 'Decrease by 5 mins')}
                 >
-                  {t('common.minus5', '-5')}
+                  <Minus className="w-3 h-3" />
+                  <span>{localizeDigits(5)}</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => handleAdjustDuration(5)}
-                  className="px-2 py-1.5 rounded-xl text-xs font-bold bg-white dark:bg-surface-muted text-ink-muted dark:text-ink-muted border border-line dark:border-line hover:bg-surface-muted transition-colors duration-150 ease-out"
-                  title={t('common.increaseBy5Mins', 'Increase by 5 mins')}
-                >
-                  {t('common.plus5', '+5')}
-                </button>
-              </div>
 
-              {/* Number Input */}
-              <div className="w-16 min-w-[55px]">
                 <input
                   type="number"
                   min="1"
@@ -283,93 +480,122 @@ export const EditBujoModal: React.FC<EditBujoModalProps> = ({
                   value={durationMinutes}
                   onChange={(e) => setDurationMinutes(e.target.value)}
                   placeholder={t('journal.mins')}
-                  className="w-full px-2 py-1.5 rounded-xl bg-surface-muted dark:bg-surface-sunk border border-line dark:border-line text-xs font-bold text-ink dark:text-ink text-center focus:outline-none focus:ring-2 focus:ring-accent"
+                  aria-label={t('journal.durationOptional')}
+                  className="w-16 min-h-[36px] px-2 py-1 rounded-xl bg-white dark:bg-surface border border-line dark:border-line-strong text-xs font-bold text-ink dark:text-ink text-center tabular-nums focus:outline-none focus:ring-2 focus:ring-accent"
                 />
-              </div>
 
-              {/* Presets */}
-              <div className="flex items-center gap-1">
-                {[15, 25, 45, 60].map((mins) => (
+                <button
+                  type="button"
+                  onClick={() => handleAdjustDuration(5)}
+                  className="min-w-[40px] min-h-[36px] px-2.5 rounded-xl text-xs font-bold bg-white dark:bg-surface-hover text-ink-muted dark:text-ink-muted border border-line dark:border-line-strong hover:bg-surface-muted transition-colors flex items-center justify-center gap-0.5 cursor-pointer"
+                  aria-label={t('common.increaseBy5Mins', 'Increase by 5 mins')}
+                >
+                  <Plus className="w-3 h-3" />
+                  <span>{localizeDigits(5)}</span>
+                </button>
+              </div>
+            </motion.div>
+          )}
+
+          {currentStepId === 'energy' && (
+            <motion.div
+              key="edit-bujo-energy"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={FAST_FADE}
+              className="space-y-3"
+            >
+              <label className="text-sm font-bold text-ink dark:text-ink block">
+                {t('journal.energyNeeded')}
+              </label>
+              <div className="flex rounded-2xl bg-surface-muted dark:bg-surface-sunk p-1.5 gap-1.5 border border-line dark:border-line">
+                {ENERGY_LEVELS.map((lvl) => (
                   <button
-                    key={mins}
+                    key={lvl.id}
                     type="button"
                     onClick={() => {
-                      setDurationMinutes(String(mins));
+                      setEnergyCost(lvl.id);
                       soundEngine.playPop();
                     }}
-                    className={`px-1.5 py-1.5 rounded-xl text-[10px] font-bold border transition-colors duration-150 ease-out tabular-nums cursor-pointer ${
-                      durationMinutes === String(mins)
-                        ? 'bg-accent text-accent-fg border-accent'
-                        : 'bg-white dark:bg-surface-muted text-ink-muted dark:text-ink-muted border-line dark:border-line hover:bg-surface-muted'
+                    className={`flex-1 min-h-[48px] py-2 rounded-xl text-xs font-bold transition-colors flex items-center justify-center gap-1.5 cursor-pointer ${
+                      energyCost === lvl.id
+                        ? 'bg-accent text-accent-fg shadow-xs'
+                        : 'text-ink-muted dark:text-ink-muted hover:text-ink dark:hover:text-ink'
                     }`}
+                    title={getEnergyLabel(lvl.id, language)}
                   >
-                    {`${localizeDigits(mins)}${t('habits.minsShortSuffix', 'm')}`}
+                    <span>{lvl.icon}</span>
+                    <span className="capitalize">{getEnergyLabel(lvl.id, language)}</span>
                   </button>
                 ))}
               </div>
-            </div>
-          </div>
-        </div>
+            </motion.div>
+          )}
 
-        {/* Energy Cost Row */}
-        <div className="space-y-1.5 pt-1">
-          <label className="text-xs font-bold text-ink dark:text-ink">
-            {t('journal.energyNeeded')}
-          </label>
-          <div className="flex rounded-2xl bg-surface-muted dark:bg-surface-sunk p-1 gap-1 border border-line dark:border-line">
-            {ENERGY_LEVELS.map((lvl) => (
-              <button
-                key={lvl.id}
-                type="button"
-                onClick={() => {
-                  setEnergyCost(lvl.id);
-                  soundEngine.playPop();
-                }}
-                className={`flex-1 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1 ${
-                  energyCost === lvl.id
-                    ? 'bg-accent text-accent-fg shadow-xs'
-                    : 'text-ink-muted dark:text-ink-muted'
-                }`}
-                title={`${getEnergyLabel(lvl.id, language)}`}
-              >
-                <span>{lvl.icon}</span>
-                <span className="capitalize">{getEnergyLabel(lvl.id, language)}</span>
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* Work / Study Item Assignment */}
-        <SpaceItemPicker
-          spaceItems={spaceItems}
-          selectedItemId={linkedItemId}
-          onChange={setLinkedItemId}
-        />
+          {currentStepId === 'space' && (
+            <motion.div
+              key="edit-bujo-space"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={FAST_FADE}
+            >
+              <SpaceItemPicker
+                spaceItems={spaceItems}
+                selectedItemId={linkedItemId}
+                onChange={setLinkedItemId}
+              />
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         {/* Modal Actions */}
-        <div className="flex items-center justify-end gap-2 pt-3 border-t border-line dark:border-line">
+        <div className="flex items-center justify-between gap-2 pt-3 border-t border-line dark:border-line">
           <button
             type="button"
             onClick={() => {
               soundEngine.playPop();
-              onClose();
+              if (step === 0) {
+                onClose();
+              } else {
+                setStep((s) => s - 1);
+              }
             }}
-            className="px-4 py-2.5 rounded-full text-xs font-bold text-ink-muted dark:text-ink-muted hover:bg-surface-muted dark:hover:bg-surface-muted transition-colors"
+            className="min-h-[42px] px-4 py-2 rounded-full text-xs font-bold text-ink-muted dark:text-ink-muted hover:bg-surface-muted dark:hover:bg-surface-muted inline-flex items-center gap-1.5 transition-colors cursor-pointer"
           >
-            {t('common.cancel')}
+            {step > 0 && <ArrowLeft className="w-3.5 h-3.5 rtl:rotate-180" />}
+            <span>{step === 0 ? t('common.cancel') : t('common.back', 'Back')}</span>
           </button>
 
-          <button
-            type="button"
-            onClick={() => handleSubmit()}
-            disabled={!content.trim()}
-            className="px-6 py-2.5 rounded-full bg-accent hover:bg-accent-hover disabled:opacity-40 text-accent-fg font-bold text-xs sm:text-sm shadow-md flex items-center gap-1.5 transition-colors duration-150 ease-out cursor-pointer"
-          >
-            <Check className="w-4 h-4 stroke-[2.5]" />
-            <span>{t('journal.saveEntryBtn')}</span>
-          </button>
+          <div className="flex items-center gap-2">
+            {!isLastStep && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (!canAdvanceCurrentStep) return;
+                  soundEngine.playPop();
+                  setStep((s) => s + 1);
+                }}
+                disabled={!canAdvanceCurrentStep}
+                className="min-h-[42px] px-4 py-2 rounded-full border border-line dark:border-line bg-surface-muted dark:bg-surface-sunk hover:bg-surface-hover disabled:opacity-40 text-xs font-bold text-ink dark:text-ink inline-flex items-center gap-1 transition-colors cursor-pointer"
+              >
+                <span>{t('common.next', 'Next')}</span>
+                <ArrowRight className="w-3.5 h-3.5 rtl:rotate-180" />
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => handleSubmit()}
+              disabled={!content.trim()}
+              className="min-h-[42px] px-5 py-2 rounded-full bg-accent hover:bg-accent-hover disabled:opacity-40 text-accent-fg font-bold text-xs sm:text-sm shadow-md flex items-center gap-1.5 transition-colors duration-150 ease-out cursor-pointer"
+            >
+              <Check className="w-4 h-4 stroke-[2.5]" />
+              <span>{t('journal.saveEntryBtn')}</span>
+            </button>
+          </div>
         </div>
-
       </motion.div>
     </div>
   );

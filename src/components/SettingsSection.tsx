@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   ArrowLeft,
+  ArrowRight,
   Download,
   Upload,
   Trash2,
@@ -44,7 +45,6 @@ import {
   Server,
   Cpu,
   ChevronRight,
-  ChevronDown,
   Smartphone,
   Database,
   Layers,
@@ -84,6 +84,7 @@ import {
 import { testAiConnection, testAiPrompt } from '../utils/aiScheduler';
 import { usePwaInstall } from '../utils/usePwaInstall';
 import { FAST_FADE, FADE_TRANSITION, usePrefersReducedMotion } from '../utils/motion';
+import { FloatingInput, FloatingTextarea, FloatingSelect } from './common/FloatingField';
 import {
   ACCENT_COLOR_PRESETS,
   DEFAULT_ACCENT_COLOR,
@@ -838,6 +839,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
   const [settingsPresetDesc, setSettingsPresetDesc] = useState('');
   const [settingsPresetError, setSettingsPresetError] = useState<string | null>(null);
   const [settingsPresetSuccess, setSettingsPresetSuccess] = useState<string | null>(null);
+  const [settingsPresetStep, setSettingsPresetStep] = useState(0);
 
   const hasChanges =
     (draftPrefs.language && draftPrefs.language !== (prefs.language || 'en')) ||
@@ -909,6 +911,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
     soundEngine.playPop();
     setSettingsEditingPreset(null);
     setSettingsIsCreatingPreset(true);
+    setSettingsPresetStep(0);
     setSettingsPresetLabel('');
     setSettingsPresetMinutes(25);
     setSettingsPresetIcon('🎯');
@@ -922,6 +925,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
     const localized = getLocalizedFocusPreset(p, selectedLanguage);
     setSettingsEditingPreset(p);
     setSettingsIsCreatingPreset(false);
+    setSettingsPresetStep(0);
     setSettingsPresetLabel(localized.label);
     setSettingsPresetMinutes(p.minutes);
     setSettingsPresetIcon(p.icon || '⏱️');
@@ -1871,35 +1875,29 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                         {/* Step 1 & 2: Drop-down Provider Selection + API Key & Test */}
                         <div className="p-4 rounded-2xl bg-canvas-soft dark:bg-surface-sunk border border-line dark:border-line-strong space-y-4">
                           <div className="space-y-1.5">
-                            <label
-                              htmlFor="select-basic-ai-provider"
-                              className="text-xs font-bold text-ink dark:text-ink block"
+                            <FloatingSelect
+                              id="select-basic-ai-provider"
+                              label={t('settings.basicStepProvider', '1. Choose AI Provider')}
+                              labelBgClassName="bg-canvas-soft dark:bg-surface-sunk"
+                              roundedClassName="rounded-xl"
+                              value={activeBasicProviderId || ''}
+                              onChange={(e) => {
+                                const picked = visibleBasicPresets.find((p) => p.id === e.target.value);
+                                if (picked) handleSelectBasicProvider(picked);
+                              }}
+                              selectClassName="text-xs font-bold"
                             >
-                              {t('settings.basicStepProvider', '1. Choose AI Provider')}
-                            </label>
-                            <div className="relative flex items-center">
-                              <select
-                                id="select-basic-ai-provider"
-                                value={activeBasicProviderId || ''}
-                                onChange={(e) => {
-                                  const picked = visibleBasicPresets.find((p) => p.id === e.target.value);
-                                  if (picked) handleSelectBasicProvider(picked);
-                                }}
-                                className="w-full appearance-none ps-3.5 pe-10 py-2.5 min-h-[44px] rounded-xl bg-white dark:bg-surface-hover border border-line dark:border-line-strong text-xs font-bold text-ink dark:text-ink focus:outline-none focus:ring-2 focus:ring-accent cursor-pointer"
-                              >
-                                {!activeBasicProviderId && (
-                                  <option value="" disabled>
-                                    {t('settings.selectProviderPlaceholder', 'Select a provider...')}
-                                  </option>
-                                )}
-                                {visibleBasicPresets.map((preset) => (
-                                  <option key={preset.id} value={preset.id}>
-                                    {t(preset.nameKey, preset.defaultName)}
-                                  </option>
-                                ))}
-                              </select>
-                              <ChevronDown className="w-4 h-4 text-ink-muted dark:text-ink-muted pointer-events-none absolute end-3" />
-                            </div>
+                              {!activeBasicProviderId && (
+                                <option value="" disabled>
+                                  {t('settings.selectProviderPlaceholder', 'Select a provider...')}
+                                </option>
+                              )}
+                              {visibleBasicPresets.map((preset) => (
+                                <option key={preset.id} value={preset.id}>
+                                  {t(preset.nameKey, preset.defaultName)}
+                                </option>
+                              ))}
+                            </FloatingSelect>
                             {activeBasicPreset && !hideExtraInfo && (
                               <p className="text-[11px] text-ink-muted dark:text-ink-muted">
                                 {t(activeBasicPreset.hintKey, activeBasicPreset.defaultHint)}
@@ -1909,58 +1907,42 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
 
                           {activeBasicPreset ? (
                             <div className="pt-3.5 border-t border-line/75 dark:border-line-strong space-y-3.5">
-                              <div className="flex items-center justify-between gap-2">
-                                <label
-                                  htmlFor="input-basic-api-key"
-                                  className="text-xs font-bold text-ink dark:text-ink flex items-center gap-1.5"
-                                >
-                                  <Key className="w-3.5 h-3.5 text-accent" />
-                                  <span>
-                                    {t('settings.basicStepKey', '2. Enter API Key')} (
-                                    {t(activeBasicPreset.nameKey, activeBasicPreset.defaultName)})
-                                  </span>
-                                </label>
-
-                                {basicKeyValue && (
+                              <FloatingInput
+                                id="input-basic-api-key"
+                                type={showKey ? 'text' : 'password'}
+                                dir="ltr"
+                                label={`${t('settings.basicStepKey', '2. Enter API Key')} (${t(
+                                  activeBasicPreset.nameKey,
+                                  activeBasicPreset.defaultName
+                                )})`}
+                                labelBgClassName="bg-canvas-soft dark:bg-surface-sunk"
+                                roundedClassName="rounded-xl"
+                                startIcon={<Key className="w-3.5 h-3.5 text-accent" />}
+                                value={basicKeyValue}
+                                onChange={(e) => {
+                                  const val = e.target.value;
+                                  setTestResult(null);
+                                  if (activeBasicPreset.aiProvider === 'openrouter') {
+                                    setOpenRouterKeyInput(val);
+                                  } else {
+                                    setCustomKeyInput(val);
+                                  }
+                                }}
+                                placeholder={activeBasicPreset.keyPlaceholder}
+                                inputClassName="text-xs font-mono text-left placeholder:font-sans"
+                                endAdornment={
                                   <button
                                     type="button"
-                                    onClick={handleClearKey}
-                                    className="text-xs text-[#B3261E] dark:text-[#F2B8B5] hover:underline font-medium cursor-pointer"
+                                    onClick={() => setShowKey(!showKey)}
+                                    className="p-1.5 rounded-lg text-ink-muted dark:text-ink-muted hover:text-ink dark:hover:text-ink transition-colors cursor-pointer"
+                                    title={showKey ? 'Hide key' : 'Show key'}
                                   >
-                                    {t('settings.clearKey', 'Clear key')}
+                                    {showKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                                   </button>
-                                )}
-                              </div>
+                                }
+                              />
 
-                              <div className="relative flex items-center">
-                                <input
-                                  id="input-basic-api-key"
-                                  type={showKey ? 'text' : 'password'}
-                                  dir="ltr"
-                                  value={basicKeyValue}
-                                  onChange={(e) => {
-                                    const val = e.target.value;
-                                    setTestResult(null);
-                                    if (activeBasicPreset.aiProvider === 'openrouter') {
-                                      setOpenRouterKeyInput(val);
-                                    } else {
-                                      setCustomKeyInput(val);
-                                    }
-                                  }}
-                                  placeholder={activeBasicPreset.keyPlaceholder}
-                                  className="w-full pl-3.5 pr-12 py-2.5 rounded-xl bg-white dark:bg-surface-hover border border-line dark:border-line-strong text-xs font-mono text-left text-ink dark:text-ink placeholder:text-[#79747E] dark:placeholder:text-ink-soft focus:outline-none focus:ring-2 focus:ring-accent"
-                                />
-                                <button
-                                  type="button"
-                                  onClick={() => setShowKey(!showKey)}
-                                  className="absolute right-2.5 p-1.5 rounded-lg text-ink-muted dark:text-ink-muted hover:text-ink dark:hover:text-ink transition-colors cursor-pointer"
-                                  title={showKey ? 'Hide key' : 'Show key'}
-                                >
-                                  {showKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                                </button>
-                              </div>
-
-                              <div>
+                              <div className="flex items-center justify-between gap-2 flex-wrap">
                                 <button
                                   id="btn-basic-test-connection"
                                   type="button"
@@ -1975,6 +1957,16 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                                   )}
                                   <span>{t('settings.testKey', 'Test Connection')}</span>
                                 </button>
+
+                                {basicKeyValue && (
+                                  <button
+                                    type="button"
+                                    onClick={handleClearKey}
+                                    className="min-h-[36px] px-2.5 py-1.5 rounded-xl text-xs text-[#B3261E] dark:text-[#F2B8B5] hover:bg-[#FFEAEA] dark:hover:bg-[#3B1C1A] font-medium transition-colors cursor-pointer"
+                                  >
+                                    {t('settings.clearKey', 'Clear key')}
+                                  </button>
+                                )}
                               </div>
 
                               <div className="flex items-center justify-between text-[11px] pt-1 flex-wrap gap-2">
@@ -2053,25 +2045,15 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                             )}
                           </div>
 
-                          <form onSubmit={handleSaveCustomKey} className="space-y-3">
-                            <div className="space-y-1">
-                              <div className="flex items-center justify-between flex-wrap gap-1">
-                                <label className="text-xs font-bold text-ink dark:text-ink flex items-center gap-1.5">
-                                  <Server className="w-3.5 h-3.5 text-accent" />
-                                  <span>{t('settings.customEndpointLabel', 'API Base URL / Endpoint')}</span>
-                                </label>
-                                {customBaseUrlInput && (
-                                  <span className="text-[11px] font-medium text-accent-text dark:text-accent">
-                                    {isLocalEndpoint(customBaseUrlInput)
-                                      ? t('settings.localServerHint', 'Local server (no key needed)')
-                                      : t('settings.cloudEndpointHint', 'Cloud endpoint (Bearer key required)')}
-                                  </span>
-                                )}
-                              </div>
-
-                              <input
+                          <form onSubmit={handleSaveCustomKey} className="space-y-3.5 pt-1">
+                            <div className="space-y-1.5">
+                              <FloatingInput
                                 type="text"
                                 dir="ltr"
+                                label={t('settings.customEndpointLabel', 'API Base URL / Endpoint')}
+                                labelBgClassName="bg-canvas-soft dark:bg-surface-sunk"
+                                roundedClassName="rounded-xl"
+                                startIcon={<Server className="w-3.5 h-3.5 text-accent" />}
                                 value={customBaseUrlInput}
                                 onChange={(e) => {
                                   setCustomBaseUrlInput(e.target.value);
@@ -2080,100 +2062,104 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                                   );
                                 }}
                                 placeholder="https://api.openai.com/v1"
-                                className="w-full px-3.5 py-2.5 rounded-xl bg-white dark:bg-surface-hover border border-line dark:border-line-strong text-xs font-mono text-left text-ink dark:text-ink placeholder:font-sans placeholder:text-[#79747E] dark:placeholder:text-ink-soft focus:outline-none focus:ring-2 focus:ring-accent"
+                                inputClassName="text-xs font-mono text-left placeholder:font-sans"
                               />
-                              {!hideExtraInfo && (
-                                <p className="text-[11px] text-ink-muted dark:text-ink-muted">
-                                  {t(
-                                    'settings.customEndpointHint',
-                                    'Works with any OpenAI-compatible /chat/completions endpoint (local or cloud).'
+                              {(customBaseUrlInput || !hideExtraInfo) && (
+                                <div className="flex items-center justify-between flex-wrap gap-1.5">
+                                  {!hideExtraInfo && (
+                                    <p className="text-[11px] text-ink-muted dark:text-ink-muted">
+                                      {t(
+                                        'settings.customEndpointHint',
+                                        'Works with any OpenAI-compatible /chat/completions endpoint (local or cloud).'
+                                      )}
+                                    </p>
                                   )}
-                                </p>
+                                  {customBaseUrlInput && (
+                                    <span className="text-[11px] font-medium text-accent-text dark:text-accent">
+                                      {isLocalEndpoint(customBaseUrlInput)
+                                        ? t('settings.localServerHint', 'Local server (no key needed)')
+                                        : t('settings.cloudEndpointHint', 'Cloud endpoint (Bearer key required)')}
+                                    </span>
+                                  )}
+                                </div>
                               )}
                             </div>
 
                             <div className="space-y-1">
-                              <div className="flex items-center justify-between">
-                                <label className="text-xs font-bold text-ink dark:text-ink flex items-center gap-1.5">
-                                  <Key className="w-3.5 h-3.5 text-accent" />
-                                  <span>{t('settings.customApiKeyLabel', 'API Key (Optional for Local)')}</span>
-                                </label>
-                                {!hideExtraInfo && customBaseUrlInput && isLocalEndpoint(customBaseUrlInput) && (
-                                  <span className="text-[11px] text-ink-muted dark:text-ink-soft">
-                                    {t('settings.optionalLocalHint', 'Optional for local servers')}
-                                  </span>
-                                )}
-                              </div>
-
-                              <div className="relative flex items-center">
-                                <input
-                                  type={showKey ? 'text' : 'password'}
-                                  dir="ltr"
-                                  value={customKeyInput}
-                                  onChange={(e) => {
-                                    setCustomKeyInput(e.target.value);
-                                    setDraftPrefs((prev) =>
-                                      prev.aiProvider === 'custom' ? prev : { ...prev, aiProvider: 'custom' }
-                                    );
-                                  }}
-                                  placeholder={
-                                    customBaseUrlInput && isLocalEndpoint(customBaseUrlInput)
-                                      ? t('settings.optionalLocalHint', 'Optional for local servers')
-                                      : t('settings.pasteApiKeyPlaceholder', 'Paste API Key (Bearer token)')
-                                  }
-                                  className="w-full pl-3.5 pr-12 py-2.5 rounded-xl bg-white dark:bg-surface-hover border border-line dark:border-line-strong text-xs font-mono text-left text-ink dark:text-ink placeholder:font-sans placeholder:text-[#79747E] dark:placeholder:text-ink-soft focus:outline-none focus:ring-2 focus:ring-accent"
-                                />
-                                <button
-                                  type="button"
-                                  onClick={() => setShowKey(!showKey)}
-                                  className="absolute right-2.5 p-1.5 rounded-lg text-ink-muted dark:text-ink-muted hover:text-ink dark:hover:text-ink transition-colors cursor-pointer"
-                                  title={showKey ? 'Hide key' : 'Show key'}
-                                >
-                                  {showKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                                </button>
-                              </div>
+                              <FloatingInput
+                                type={showKey ? 'text' : 'password'}
+                                dir="ltr"
+                                label={t('settings.customApiKeyLabel', 'API Key (Optional for Local)')}
+                                labelBgClassName="bg-canvas-soft dark:bg-surface-sunk"
+                                roundedClassName="rounded-xl"
+                                startIcon={<Key className="w-3.5 h-3.5 text-accent" />}
+                                value={customKeyInput}
+                                onChange={(e) => {
+                                  setCustomKeyInput(e.target.value);
+                                  setDraftPrefs((prev) =>
+                                    prev.aiProvider === 'custom' ? prev : { ...prev, aiProvider: 'custom' }
+                                  );
+                                }}
+                                placeholder={
+                                  customBaseUrlInput && isLocalEndpoint(customBaseUrlInput)
+                                    ? t('settings.optionalLocalHint', 'Optional for local servers')
+                                    : t('settings.pasteApiKeyPlaceholder', 'Paste API Key (Bearer token)')
+                                }
+                                inputClassName="text-xs font-mono text-left placeholder:font-sans"
+                                endAdornment={
+                                  <button
+                                    type="button"
+                                    onClick={() => setShowKey(!showKey)}
+                                    className="p-1.5 rounded-lg text-ink-muted dark:text-ink-muted hover:text-ink dark:hover:text-ink transition-colors cursor-pointer"
+                                    title={showKey ? 'Hide key' : 'Show key'}
+                                  >
+                                    {showKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                                  </button>
+                                }
+                              />
+                              {!hideExtraInfo && customBaseUrlInput && isLocalEndpoint(customBaseUrlInput) && (
+                                <p className="text-[11px] text-ink-muted dark:text-ink-soft">
+                                  {t('settings.optionalLocalHint', 'Optional for local servers')}
+                                </p>
+                              )}
                             </div>
 
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                              <div className="space-y-1">
-                                <label className="text-xs font-bold text-ink dark:text-ink flex items-center gap-1.5">
-                                  <Zap className="w-3.5 h-3.5 text-accent" />
-                                  <span>{t('settings.customModelLabel', 'Model Name / ID')}</span>
-                                </label>
-                                <input
-                                  type="text"
-                                  dir="ltr"
-                                  value={customModelInput}
-                                  onChange={(e) => {
-                                    setCustomModelInput(e.target.value);
-                                    setDraftPrefs((prev) =>
-                                      prev.aiProvider === 'custom' ? prev : { ...prev, aiProvider: 'custom' }
-                                    );
-                                  }}
-                                  placeholder="e.g. gpt-4o, llama3.3, deepseek-chat"
-                                  className="w-full px-3.5 py-2.5 rounded-xl bg-white dark:bg-surface-hover border border-line dark:border-line-strong text-xs font-mono text-left text-ink dark:text-ink placeholder:font-sans placeholder:text-[#79747E] dark:placeholder:text-ink-soft focus:outline-none focus:ring-2 focus:ring-accent"
-                                />
-                              </div>
+                              <FloatingInput
+                                type="text"
+                                dir="ltr"
+                                label={t('settings.customModelLabel', 'Model Name / ID')}
+                                labelBgClassName="bg-canvas-soft dark:bg-surface-sunk"
+                                roundedClassName="rounded-xl"
+                                startIcon={<Zap className="w-3.5 h-3.5 text-accent" />}
+                                value={customModelInput}
+                                onChange={(e) => {
+                                  setCustomModelInput(e.target.value);
+                                  setDraftPrefs((prev) =>
+                                    prev.aiProvider === 'custom' ? prev : { ...prev, aiProvider: 'custom' }
+                                  );
+                                }}
+                                placeholder="e.g. gpt-4o, llama3.3, deepseek-chat"
+                                inputClassName="text-xs font-mono text-left placeholder:font-sans"
+                              />
 
-                              <div className="space-y-1">
-                                <label className="text-xs font-bold text-ink dark:text-ink flex items-center gap-1.5">
-                                  <Sliders className="w-3.5 h-3.5 text-accent" />
-                                  <span>{t('settings.customApiVersionLabel', 'API Version (Optional)')}</span>
-                                </label>
-                                <input
-                                  type="text"
-                                  dir="ltr"
-                                  value={customApiVersionInput}
-                                  onChange={(e) => {
-                                    setCustomApiVersionInput(e.target.value);
-                                    setDraftPrefs((prev) =>
-                                      prev.aiProvider === 'custom' ? prev : { ...prev, aiProvider: 'custom' }
-                                    );
-                                  }}
-                                  placeholder="e.g. 2024-02-15-preview (Azure)"
-                                  className="w-full px-3.5 py-2.5 rounded-xl bg-white dark:bg-surface-hover border border-line dark:border-line-strong text-xs font-mono text-left text-ink dark:text-ink placeholder:font-sans placeholder:text-[#79747E] dark:placeholder:text-ink-soft focus:outline-none focus:ring-2 focus:ring-accent"
-                                />
-                              </div>
+                              <FloatingInput
+                                type="text"
+                                dir="ltr"
+                                label={t('settings.customApiVersionLabel', 'API Version (Optional)')}
+                                labelBgClassName="bg-canvas-soft dark:bg-surface-sunk"
+                                roundedClassName="rounded-xl"
+                                startIcon={<Sliders className="w-3.5 h-3.5 text-accent" />}
+                                value={customApiVersionInput}
+                                onChange={(e) => {
+                                  setCustomApiVersionInput(e.target.value);
+                                  setDraftPrefs((prev) =>
+                                    prev.aiProvider === 'custom' ? prev : { ...prev, aiProvider: 'custom' }
+                                  );
+                                }}
+                                placeholder="e.g. 2024-02-15-preview (Azure)"
+                                inputClassName="text-xs font-mono text-left placeholder:font-sans"
+                              />
                             </div>
 
                             <div className="flex items-center gap-2 pt-1 flex-wrap">
@@ -2313,23 +2299,27 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                           e.preventDefault();
                           handleSendTestPrompt();
                         }}
-                        className="flex flex-col sm:flex-row gap-2"
+                        className="flex flex-col sm:flex-row sm:items-stretch gap-2"
                       >
-                        <input
+                        <FloatingInput
                           type="text"
+                          label={t('settings.testPromptLabel', 'Test Prompt')}
+                          labelBgClassName="bg-canvas-soft dark:bg-surface-sunk"
+                          roundedClassName="rounded-xl"
+                          containerClassName="w-full sm:flex-1 min-w-0"
                           value={testPromptInput}
                           onChange={(e) => setTestPromptInput(e.target.value)}
                           placeholder={t(
                             'settings.testPromptPlaceholder',
                             'Type a prompt to test your API key (e.g., What is your model name?)...'
                           )}
-                          className="w-full sm:flex-1 min-w-0 px-3.5 py-2.5 rounded-xl bg-white dark:bg-surface-hover border border-line dark:border-line-strong text-xs text-ink dark:text-ink placeholder:text-[#79747E] dark:placeholder:text-ink-soft focus:outline-none focus:ring-2 focus:ring-accent"
+                          inputClassName="text-xs"
                         />
 
                         <button
                           type="submit"
                           disabled={testingPrompt || !testPromptInput.trim()}
-                          className="w-full sm:w-auto min-h-[40px] px-4 py-2.5 rounded-xl bg-accent hover:bg-accent-hover disabled:opacity-40 text-accent-fg text-xs font-bold shadow-xs transition-colors duration-150 ease-out flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
+                          className="w-full sm:w-auto min-h-[46px] px-4 py-2.5 rounded-xl bg-accent hover:bg-accent-hover disabled:opacity-40 text-accent-fg text-xs font-bold shadow-xs transition-colors duration-150 ease-out flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
                         >
                           {testingPrompt ? (
                             <>
@@ -2478,7 +2468,8 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                   </div>
 
                   <form onSubmit={handleSavePlannerInstructions} className="space-y-3">
-                    <textarea
+                    <FloatingTextarea
+                      label={t('settings.plannerInstructionsSection', 'Smart Planner Custom Instructions')}
                       value={plannerInstructionsInput}
                       onChange={(e) => setPlannerInstructionsInput(e.target.value)}
                       placeholder={t(
@@ -2486,7 +2477,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                         'e.g., Never schedule deep work after 4 PM; Always add 15min rest after meetings; Group errands together in the morning...'
                       )}
                       rows={4}
-                      className="w-full p-3.5 rounded-2xl bg-canvas-soft dark:bg-surface-sunk border border-line dark:border-line-strong text-xs text-ink dark:text-ink placeholder:text-[#79747E] dark:placeholder:text-ink-soft focus:outline-none focus:ring-2 focus:ring-accent resize-none transition-all leading-relaxed"
+                      textareaClassName="text-xs resize-none"
                     />
 
                     <div className="flex flex-wrap gap-1.5 items-center">
@@ -3190,17 +3181,18 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                     </button>
                   </div>
 
-                  <textarea
+                  <FloatingTextarea
                     id="textarea-backup-json"
                     dir="ltr"
                     rows={5}
+                    label={t('settings.jsonBackupLabel', 'JSON Backup Data')}
                     value={jsonTextValue}
                     onChange={(e) => {
                       setJsonTextValue(e.target.value);
                       if (jsonTextStatus) setJsonTextStatus(null);
                     }}
                     placeholder={t('settings.jsonTextPlaceholder', 'Paste your exported JSON backup text here...')}
-                    className="w-full p-3.5 rounded-2xl bg-canvas-soft dark:bg-canvas border border-line dark:border-line-strong text-[11px] font-mono text-left text-ink dark:text-ink placeholder:font-sans placeholder:text-[#79747E] dark:placeholder:text-ink-soft focus:outline-none focus:ring-2 focus:ring-accent resize-y"
+                    textareaClassName="text-[11px] font-mono text-left placeholder:font-sans resize-y"
                   />
 
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -3402,35 +3394,51 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
       {/* Modal for Adding/Editing Focus Preset from Settings */}
       <AnimatePresence>
         {showSettingsPresetModal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
+          <div
+            dir={isRtl ? 'rtl' : 'ltr'}
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
+          >
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               transition={FADE_TRANSITION}
-              className="w-full max-w-md bg-white dark:bg-surface rounded-3xl p-5 sm:p-6 shadow-2xl border border-line dark:border-line max-h-[90vh] flex flex-col overflow-hidden"
+              className="w-full max-w-md bg-white dark:bg-surface rounded-3xl p-5 sm:p-6 shadow-2xl border border-line dark:border-line max-h-[90vh] flex flex-col overflow-hidden text-start"
             >
-              <div className="flex items-center justify-between pb-3 border-b border-line dark:border-line shrink-0">
-                <div className="flex items-center gap-2">
-                  <div className="w-8 h-8 rounded-xl bg-accent-tint dark:bg-accent-tint text-accent-text dark:text-accent flex items-center justify-center">
+              <div className="flex items-center justify-between pb-3 border-b border-line dark:border-line shrink-0 gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <div className="w-8 h-8 rounded-xl bg-accent-tint dark:bg-accent-tint text-accent-text dark:text-accent flex items-center justify-center shrink-0">
                     {settingsIsCreatingPreset ? <Plus className="w-4 h-4" /> : <Pencil className="w-4 h-4" />}
                   </div>
-                  <h4 className="font-bold text-sm sm:text-base text-ink dark:text-ink">
+                  <h4 className="font-bold text-sm sm:text-base text-ink dark:text-ink truncate">
                     {settingsIsCreatingPreset ? t('focus.addPreset', 'Add Preset') : t('focus.editPreset', 'Edit Preset')}
                   </h4>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => setShowSettingsPresetModal(false)}
-                  className="w-8 h-8 rounded-full flex items-center justify-center text-ink-muted dark:text-ink-muted hover:bg-surface-muted dark:hover:bg-surface-muted transition-colors cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {settingsIsCreatingPreset && settingsPresetStep < 3 && settingsPresetLabel.trim() && (
+                    <button
+                      type="button"
+                      onClick={handleSaveSettingsPreset}
+                      className="min-h-[32px] px-2.5 py-1 rounded-xl bg-accent-tint dark:bg-accent-tint hover:bg-accent hover:text-accent-fg text-accent-text-strong dark:text-accent text-[11px] font-bold flex items-center gap-1 transition-colors cursor-pointer"
+                    >
+                      <Check className="w-3 h-3 stroke-[2.5]" />
+                      <span>{t('common.saveNow', 'Save now')}</span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => setShowSettingsPresetModal(false)}
+                    className="w-8 h-8 rounded-full flex items-center justify-center text-ink-muted dark:text-ink-muted hover:bg-surface-muted dark:hover:bg-surface-muted transition-colors cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
               </div>
 
               {settingsPresetError && (
-                <div className="mt-3 p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-300 dark:border-rose-800 text-xs font-bold text-rose-800 dark:text-rose-200 flex items-center gap-2">
+                <div className="mt-3 p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-300 dark:border-rose-800 text-xs font-bold text-rose-800 dark:text-rose-200 flex items-center gap-2 shrink-0">
                   <AlertCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
                   <span>{settingsPresetError}</span>
                 </div>
@@ -3439,112 +3447,220 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
+                  if (settingsPresetStep < 3) {
+                    if (settingsPresetStep === 0 && !settingsPresetLabel.trim()) {
+                      setSettingsPresetError(t('focus.presetNameRequired', 'Please enter a preset name.'));
+                      return;
+                    }
+                    setSettingsPresetError(null);
+                    soundEngine.playPop();
+                    setSettingsPresetStep((s) => s + 1);
+                    return;
+                  }
                   handleSaveSettingsPreset();
                 }}
                 className="flex-1 overflow-y-auto py-4 space-y-4"
               >
-                <div>
-                  <label className="block text-xs font-bold text-ink dark:text-ink mb-1">
-                    {t('focus.presetName', 'Preset Name')} *
-                  </label>
-                  <input
-                    type="text"
-                    value={settingsPresetLabel}
-                    onChange={(e) => setSettingsPresetLabel(e.target.value)}
-                    placeholder={t('focus.presetNamePlaceholder', 'e.g. Ultra Deep Work, Power Nap...')}
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-canvas-soft dark:bg-surface-hover border border-line dark:border-line-strong text-xs text-ink dark:text-ink focus:outline-none focus:ring-2 focus:ring-accent"
-                    required
-                    autoFocus
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-ink dark:text-ink mb-1">
-                    {t('focus.presetMinutes', 'Duration (Minutes, 0 for Flowmodoro)')} *
-                  </label>
-                  <div className="flex items-center gap-2">
-                    <input
-                      type="number"
-                      min={0}
-                      max={360}
-                      value={settingsPresetMinutes}
-                      onChange={(e) => setSettingsPresetMinutes(Math.max(0, parseInt(e.target.value, 10) || 0))}
-                      className="w-28 px-3.5 py-2.5 rounded-xl bg-canvas-soft dark:bg-surface-hover border border-line dark:border-line-strong text-xs text-ink dark:text-ink focus:outline-none focus:ring-2 focus:ring-accent font-mono tabular-nums text-center"
-                      required
-                    />
-                    <span className="text-xs text-ink-muted dark:text-ink-muted tabular-nums">
-                      {settingsPresetMinutes === 0
-                        ? t('focus.flowCountdownShort', 'Count-up open flowmodoro')
-                        : `${localizeDigits(settingsPresetMinutes, selectedLanguage)} ${t('focus.minsUnit')}`}
-                    </span>
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-ink dark:text-ink mb-1">
-                    {t('focus.presetIcon', 'Emoji Icon')}
-                  </label>
-                  <div className="flex items-center gap-2 mb-2">
-                    <input
-                      type="text"
-                      value={settingsPresetIcon}
-                      onChange={(e) => setSettingsPresetIcon(e.target.value)}
-                      maxLength={4}
-                      className="w-14 h-10 rounded-xl bg-canvas-soft dark:bg-surface-hover border border-line dark:border-line-strong text-lg text-center focus:outline-none focus:ring-2 focus:ring-accent"
-                    />
-                    <span className="text-[11px] text-ink-muted dark:text-ink-muted">
-                      {t('focus.iconSuggestions', 'Suggestions:')}
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    {['⚡', '🎯', '🍅', '🌊', '🚀', '⏱️', '🧘', '☕', '💡', '🔥', '🏆', '🧠', '📚', '💻', '🌿', '✨'].map((emoji) => (
-                      <button
-                        key={emoji}
-                        type="button"
-                        onClick={() => {
-                          soundEngine.playPop();
-                          setSettingsPresetIcon(emoji);
+                <AnimatePresence mode="wait">
+                  {settingsPresetStep === 0 && (
+                    <motion.div
+                      key="settings-preset-step-0"
+                      initial={{ opacity: 0 }}
+                      animate={{ opacity: 1 }}
+                      exit={{ opacity: 0 }}
+                      transition={FAST_FADE}
+                    >
+                      <FloatingInput
+                        type="text"
+                        label={`${t('focus.presetName', 'Preset Name')} *`}
+                        roundedClassName="rounded-xl"
+                        value={settingsPresetLabel}
+                        onChange={(e) => {
+                          setSettingsPresetLabel(e.target.value);
+                          if (settingsPresetError) setSettingsPresetError(null);
                         }}
-                        className={`w-8 h-8 rounded-lg text-sm flex items-center justify-center transition-colors duration-150 ease-out cursor-pointer ${
-                          settingsPresetIcon === emoji
-                            ? 'bg-accent shadow-xs'
-                            : 'bg-canvas-soft dark:bg-surface-hover hover:bg-accent-tint dark:hover:bg-line-strong'
-                        }`}
-                      >
-                        {emoji}
-                      </button>
-                    ))}
-                  </div>
-                </div>
+                        placeholder={t('focus.presetNamePlaceholder', 'e.g. Ultra Deep Work, Power Nap...')}
+                        inputClassName="text-xs"
+                        required
+                        autoFocus
+                      />
+                    </motion.div>
+                  )}
 
-                <div>
-                  <label className="block text-xs font-bold text-ink dark:text-ink mb-1">
-                    {t('focus.presetDesc', 'Description (Optional)')}
-                  </label>
-                  <input
-                    type="text"
-                    value={settingsPresetDesc}
-                    onChange={(e) => setSettingsPresetDesc(e.target.value)}
-                    placeholder={t('focus.presetDescPlaceholder', 'e.g. 60 min sustained deep flow')}
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-canvas-soft dark:bg-surface-hover border border-line dark:border-line-strong text-xs text-ink dark:text-ink focus:outline-none focus:ring-2 focus:ring-accent"
-                  />
-                </div>
+                  {settingsPresetStep === 1 && (
+                    <motion.div
+                      key="settings-preset-step-1"
+                      initial={{ opacity: 0 }}
+                      animate={{ opacity: 1 }}
+                      exit={{ opacity: 0 }}
+                      transition={FAST_FADE}
+                      className="space-y-3"
+                    >
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        <FloatingInput
+                          type="number"
+                          min={0}
+                          max={360}
+                          label={`${t('focus.presetMinutes', 'Duration (Minutes, 0 for Flowmodoro)')} *`}
+                          roundedClassName="rounded-xl"
+                          containerClassName="w-full sm:w-56 shrink-0"
+                          value={settingsPresetMinutes}
+                          onChange={(e) => setSettingsPresetMinutes(Math.max(0, parseInt(e.target.value, 10) || 0))}
+                          inputClassName="text-xs font-mono tabular-nums text-center"
+                          required
+                          autoFocus
+                        />
+                        <span className="text-xs text-ink-muted dark:text-ink-muted tabular-nums">
+                          {settingsPresetMinutes === 0
+                            ? t('focus.flowCountdownShort', 'Count-up open flowmodoro')
+                            : `${localizeDigits(settingsPresetMinutes, selectedLanguage)} ${t('focus.minsUnit')}`}
+                        </span>
+                      </div>
 
-                <div className="flex items-center justify-end gap-2 pt-3 border-t border-line dark:border-line">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        {[5, 15, 25, 45, 60, 0].map((mins) => (
+                          <button
+                            key={mins}
+                            type="button"
+                            onClick={() => {
+                              soundEngine.playPop();
+                              setSettingsPresetMinutes(mins);
+                            }}
+                            className={`px-2.5 py-1 rounded-xl text-[11px] font-bold transition-colors cursor-pointer tabular-nums ${
+                              settingsPresetMinutes === mins
+                                ? 'bg-accent text-accent-fg shadow-2xs'
+                                : 'bg-canvas-soft dark:bg-surface-muted text-ink-muted dark:text-ink-muted hover:bg-accent-tint border border-line dark:border-line-strong'
+                            }`}
+                          >
+                            {mins === 0
+                              ? t('focus.flowShort', 'Flow')
+                              : `${localizeDigits(mins, selectedLanguage)}${t('focus.minsShort', 'm')}`}
+                          </button>
+                        ))}
+                      </div>
+                    </motion.div>
+                  )}
+
+                  {settingsPresetStep === 2 && (
+                    <motion.div
+                      key="settings-preset-step-2"
+                      initial={{ opacity: 0 }}
+                      animate={{ opacity: 1 }}
+                      exit={{ opacity: 0 }}
+                      transition={FAST_FADE}
+                      className="space-y-3"
+                    >
+                      <label className="block text-xs font-bold text-ink dark:text-ink">
+                        {t('focus.presetIcon', 'Emoji Icon')}
+                      </label>
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="text"
+                          value={settingsPresetIcon}
+                          onChange={(e) => setSettingsPresetIcon(e.target.value)}
+                          maxLength={4}
+                          className="w-14 h-10 rounded-xl bg-canvas-soft dark:bg-surface-hover border border-line dark:border-line-strong text-lg text-center focus:outline-none focus:ring-2 focus:ring-accent"
+                        />
+                      </div>
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        {['⚡', '🎯', '🍅', '🌊', '🚀', '⏱️', '🧘', '☕', '💡', '🔥', '🏆', '🧠', '📚', '💻', '🌿', '✨'].map((emoji) => (
+                          <button
+                            key={emoji}
+                            type="button"
+                            onClick={() => {
+                              soundEngine.playPop();
+                              setSettingsPresetIcon(emoji);
+                            }}
+                            className={`w-8 h-8 rounded-lg text-sm flex items-center justify-center transition-colors duration-150 ease-out cursor-pointer ${
+                              settingsPresetIcon === emoji
+                                ? 'bg-accent shadow-xs'
+                                : 'bg-canvas-soft dark:bg-surface-hover hover:bg-accent-tint dark:hover:bg-line-strong'
+                            }`}
+                          >
+                            {emoji}
+                          </button>
+                        ))}
+                      </div>
+                    </motion.div>
+                  )}
+
+                  {settingsPresetStep === 3 && (
+                    <motion.div
+                      key="settings-preset-step-3"
+                      initial={{ opacity: 0 }}
+                      animate={{ opacity: 1 }}
+                      exit={{ opacity: 0 }}
+                      transition={FAST_FADE}
+                    >
+                      <FloatingInput
+                        type="text"
+                        label={t('focus.presetDesc', 'Description (Optional)')}
+                        roundedClassName="rounded-xl"
+                        value={settingsPresetDesc}
+                        onChange={(e) => setSettingsPresetDesc(e.target.value)}
+                        placeholder={t('focus.presetDescPlaceholder', 'e.g. 60 min sustained deep flow')}
+                        inputClassName="text-xs"
+                        autoFocus
+                      />
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+
+                <div className="flex items-center justify-between gap-2 pt-3 border-t border-line dark:border-line">
                   <button
                     type="button"
-                    onClick={() => setShowSettingsPresetModal(false)}
-                    className="min-h-[40px] px-4 py-2 rounded-xl text-xs font-bold text-ink-muted dark:text-ink-muted hover:bg-surface-muted dark:hover:bg-surface-hover transition-colors cursor-pointer"
+                    onClick={() => {
+                      if (settingsPresetStep === 0) {
+                        setShowSettingsPresetModal(false);
+                      } else {
+                        soundEngine.playPop();
+                        setSettingsPresetStep((s) => s - 1);
+                      }
+                    }}
+                    className="min-h-[40px] px-4 py-2 rounded-xl text-xs font-bold text-ink-muted dark:text-ink-muted hover:bg-surface-muted dark:hover:bg-surface-hover inline-flex items-center gap-1 transition-colors cursor-pointer"
                   >
-                    {t('common.cancel', 'Cancel')}
+                    {settingsPresetStep > 0 && <ArrowLeft className="w-3.5 h-3.5 rtl:rotate-180" />}
+                    <span>
+                      {settingsPresetStep === 0 ? t('common.cancel', 'Cancel') : t('common.back', 'Back')}
+                    </span>
                   </button>
-                  <button
-                    type="submit"
-                    className="min-h-[40px] px-5 py-2 rounded-xl bg-accent hover:bg-accent-hover text-accent-fg text-xs font-bold shadow-xs transition-all flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <Check className="w-3.5 h-3.5 stroke-[2.5]" />
-                    <span>{t('focus.savePreset', 'Save Preset')}</span>
-                  </button>
+
+                  <div className="flex items-center gap-2">
+                    {settingsPresetStep < 3 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (settingsPresetStep === 0 && !settingsPresetLabel.trim()) {
+                            setSettingsPresetError(t('focus.presetNameRequired', 'Please enter a preset name.'));
+                            return;
+                          }
+                          setSettingsPresetError(null);
+                          soundEngine.playPop();
+                          setSettingsPresetStep((s) => s + 1);
+                        }}
+                        className={`min-h-[40px] px-4 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1 transition-colors cursor-pointer ${
+                          settingsIsCreatingPreset
+                            ? 'bg-accent hover:bg-accent-hover text-accent-fg shadow-xs'
+                            : 'border border-line dark:border-line bg-surface-muted dark:bg-surface-sunk hover:bg-surface-hover text-ink dark:text-ink'
+                        }`}
+                      >
+                        <span>{t('common.next', 'Next')}</span>
+                        <ArrowRight className="w-3.5 h-3.5 rtl:rotate-180" />
+                      </button>
+                    )}
+
+                    {(settingsPresetStep === 3 || !settingsIsCreatingPreset) && (
+                      <button
+                        type="button"
+                        onClick={handleSaveSettingsPreset}
+                        disabled={!settingsPresetLabel.trim()}
+                        className="min-h-[40px] px-5 py-2 rounded-xl bg-accent hover:bg-accent-hover disabled:opacity-40 text-accent-fg text-xs font-bold shadow-xs transition-all flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Check className="w-3.5 h-3.5 stroke-[2.5]" />
+                        <span>{t('focus.savePreset', 'Save Preset')}</span>
+                      </button>
+                    )}
+                  </div>
                 </div>
               </form>
             </motion.div>

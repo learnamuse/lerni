@@ -37,6 +37,7 @@ import {
 import { SpaceItemPicker } from './SpaceItemPicker';
 import { FADE_TRANSITION, FAST_FADE } from '../../utils/motion';
 import { useUiPrefs } from '../../utils/uiPrefs';
+import { FloatingTextarea } from './FloatingField';
 
 interface VoiceEntryModalProps {
   isOpen: boolean;
@@ -553,26 +554,22 @@ export const VoiceEntryModal: React.FC<VoiceEntryModalProps> = ({
                   )}
 
                   {/* Editable Transcript Field */}
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <label
-                        htmlFor={`voice-transcript-${mode}`}
-                        className="text-xs font-bold text-ink dark:text-ink"
-                      >
-                        {t('voiceAdd.transcriptLabel')}
-                      </label>
-                      {isListening && (
+                  <div className="space-y-2 pt-1">
+                    {isListening && (
+                      <div className="flex items-center justify-end">
                         <span className="inline-flex items-center gap-1.5 text-xs font-bold text-accent-text dark:text-accent">
                           <Mic className="w-3.5 h-3.5" />
                           <span>{t('voiceAdd.listeningStatus', 'Listening...')}</span>
                         </span>
-                      )}
-                    </div>
+                      </div>
+                    )}
 
-                    <textarea
+                    <FloatingTextarea
                       ref={textareaRef}
                       id={`voice-transcript-${mode}`}
                       rows={5}
+                      label={t('voiceAdd.transcriptLabel')}
+                      labelBgClassName="bg-canvas-soft dark:bg-canvas"
                       value={
                         interimTranscript
                           ? appendSpeechChunk(transcript, interimTranscript)
@@ -591,11 +588,10 @@ export const VoiceEntryModal: React.FC<VoiceEntryModalProps> = ({
                         }
                       }}
                       placeholder={t('voiceAdd.transcriptPlaceholder')}
-                      className={`w-full p-4 rounded-2xl border text-sm sm:text-base text-ink dark:text-ink placeholder:text-ink-soft dark:placeholder:text-ink-soft focus:outline-none leading-relaxed resize-y transition-colors ${
-                        isListening
-                          ? 'bg-accent-tint dark:bg-surface border-accent ring-2 ring-accent/40'
-                          : 'bg-white dark:bg-surface border-line dark:border-line focus:ring-2 focus:ring-accent'
-                      }`}
+                      containerClassName={
+                        isListening ? 'border-accent ring-2 ring-accent/40' : ''
+                      }
+                      textareaClassName="text-sm sm:text-base resize-y"
                     />
 
                     {/* Helper & Clear Action Row Directly Below the Text Box */}

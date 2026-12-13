@@ -6,6 +6,7 @@ import { soundEngine } from '../utils/audioSynth';
 import { DEFAULT_LOCALE, translate, useI18n } from '../utils/i18n';
 import { FADE_TRANSITION, FAST_FADE, triggerCelebration } from '../utils/motion';
 import { useUiPrefs } from '../utils/uiPrefs';
+import { FloatingInput } from './common/FloatingField';
 
 interface UnstickModalProps {
   entry: BujoEntry | null;
@@ -334,16 +335,16 @@ export const UnstickModal: React.FC<UnstickModalProps> = ({
               </p>
             )}
 
-            <div className="text-start">
-              <label className="block text-xs font-bold text-ink dark:text-ink mb-1">
-                {t('unstick.optionalNote')}
-              </label>
-              <input
+            <div className="text-start pt-1">
+              <FloatingInput
                 type="text"
+                label={t('unstick.optionalNote')}
+                labelBgClassName="bg-surface dark:bg-canvas-soft"
+                roundedClassName="rounded-2xl"
                 value={contextInput}
                 onChange={(e) => setContextInput(e.target.value)}
                 placeholder={t('unstick.notePlaceholder')}
-                className="w-full px-4 py-2.5 rounded-full bg-surface-muted dark:bg-surface-sunk border border-line dark:border-line text-xs text-ink dark:text-ink focus:outline-none focus:ring-2 focus:ring-accent font-medium"
+                inputClassName="text-xs sm:text-sm"
               />
             </div>
 

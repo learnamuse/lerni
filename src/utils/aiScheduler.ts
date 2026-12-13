@@ -1239,7 +1239,7 @@ export function buildChatbotPlanningPrompt(params: GenerateScheduleParams, lang:
 
 === مشخصات فردی و ریتم روز ===
 • بازه زمانی مجاز: از ساعت ${dayStartTime} تا ${dayEndTime}
-• سطح انرژی کنونی من: ${currentEnergy === 'high' ? 'زیاد (💪)' : currentEnergy === 'low' ? 'کم (🤏)' : 'متوسط (🤌)'}
+• سطح انرژی کنونی من: ${currentEnergy === 'high' ? 'زیاد (💪)' : currentEnergy === 'low' ? 'کم (🤏)' : 'متوسط (👍)'}
 • وضعیت ذهنی و حسی: ${sensoryState}
 • کرونوتایپ (ساعت زیستی): ${chronotype}
 • ریتم گام‌برداری روز: ${pace}
@@ -1300,7 +1300,7 @@ Please build a realistic, empowering, and low-friction time-blocked schedule for
 
 === USER PROFILE & ENERGY STATE ===
 • Time Window: ${dayStartTime} to ${dayEndTime}
-• Current Battery / Energy: ${currentEnergy.toUpperCase()} (${currentEnergy === 'high' ? 'High 💪' : currentEnergy === 'low' ? 'Low 🤏' : 'Medium 🤌'})
+• Current Battery / Energy: ${currentEnergy.toUpperCase()} (${currentEnergy === 'high' ? 'High 💪' : currentEnergy === 'low' ? 'Low 🤏' : 'Medium 👍'})
 • Sensory / Cognitive State: ${sensoryState}
 • Chronotype: ${chronotype}
 • Pacing Style: ${pace}

@@ -1,8 +1,8 @@
-export type EnergyLevel = 'low' | 'medium' | 'high'; // low = 🤏, medium = 🤌, high = 💪
+export type EnergyLevel = 'low' | 'medium' | 'high'; // low = 🤏, medium = 👍, high = 💪
 
 export const ENERGY_LEVELS: { id: EnergyLevel; label: string; icon: string; name: string }[] = [
   { id: 'low', label: 'Low', icon: '🤏', name: 'Low Energy' },
-  { id: 'medium', label: 'Medium', icon: '🤌', name: 'Medium Energy' },
+  { id: 'medium', label: 'Medium', icon: '👍', name: 'Medium Energy' },
   { id: 'high', label: 'High', icon: '💪', name: 'High Energy' },
 ];
 
@@ -230,7 +230,7 @@ export type SensoryTier = 'calm' | 'playful' | 'minimal';
 export interface UserPreferences {
   userName: string;
   language?: Language; // Locale code matching src/locales/index.ts (e.g. 'en', 'fa')
-  currentEnergy: EnergyLevel; // 'low' (🤏) | 'medium' (🤌) | 'high' (💪)
+  currentEnergy: EnergyLevel; // 'low' (🤏) | 'medium' (👍) | 'high' (💪)
   sensoryState: SensoryState;
   reduceMotion?: boolean; // Direct in-app Reduce Motion toggle
   hideExtraInfo?: boolean; // Hide helper descriptions, onboarding tips, and guides

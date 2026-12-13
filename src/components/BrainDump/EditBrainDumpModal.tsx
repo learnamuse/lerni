@@ -6,6 +6,7 @@ import { soundEngine } from '../../utils/audioSynth';
 import { useI18n } from '../../utils/i18n';
 import { FADE_TRANSITION } from '../../utils/motion';
 import { useUiPrefs } from '../../utils/uiPrefs';
+import { FloatingTextarea } from '../common/FloatingField';
 
 interface EditBrainDumpModalProps {
   item: BrainDumpItem | null;
@@ -91,18 +92,16 @@ export const EditBrainDumpModal: React.FC<EditBrainDumpModalProps> = ({
         </div>
 
         {/* Content Input */}
-        <div className="space-y-1.5">
-          <label className="text-xs font-bold text-ink dark:text-ink">
-            {t('braindump.thoughtContent')}
-          </label>
-          <textarea
+        <div className="space-y-1.5 pt-1">
+          <FloatingTextarea
             ref={inputRef}
+            label={t('braindump.thoughtContent')}
             value={content}
             onChange={(e) => setContent(e.target.value)}
             onKeyDown={handleKeyDown}
             rows={4}
             placeholder={t('braindump.editPlaceholder')}
-            className="w-full p-3.5 rounded-2xl bg-surface-muted dark:bg-surface-sunk border border-line dark:border-line text-sm text-ink dark:text-ink focus:outline-none focus:ring-2 focus:ring-accent resize-none leading-relaxed font-medium"
+            textareaClassName="resize-none"
           />
           {!hideExtraInfo && (
             <p className="text-[11px] text-ink-muted dark:text-ink-muted">

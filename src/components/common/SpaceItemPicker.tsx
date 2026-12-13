@@ -8,6 +8,7 @@ import {
   getSpaceContrastColor,
   DEFAULT_SPACE_COLOR,
 } from '../Spaces/spaceIcons';
+import { FloatingInput } from './FloatingField';
 
 interface SpaceItemPickerProps {
   spaceItems: SpaceItem[];
@@ -75,26 +76,26 @@ export const SpaceItemPicker: React.FC<SpaceItemPickerProps> = ({
       ) : (
         <div className="space-y-2">
           {showSearch && (
-            <div className="relative flex items-center">
-              <Search className="w-3.5 h-3.5 text-[#79747E] dark:text-ink-soft absolute start-3 pointer-events-none" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder={t('spaces.searchPlaceholder', 'Search spaces...')}
-                className="w-full ps-8 pe-8 py-2 rounded-xl bg-surface-muted dark:bg-surface-sunk border border-line dark:border-line text-xs text-ink dark:text-ink placeholder:text-[#79747E] dark:placeholder:text-ink-soft focus:outline-none focus:ring-2 focus:ring-accent"
-              />
-              {searchQuery && (
-                <button
-                  type="button"
-                  onClick={() => setSearchQuery('')}
-                  aria-label={t('journal.clear', 'Clear')}
-                  className="absolute end-2 p-1 rounded-lg text-ink-muted dark:text-ink-muted hover:text-ink dark:hover:text-ink transition-colors cursor-pointer"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              )}
-            </div>
+            <FloatingInput
+              label={t('spaces.searchPlaceholder', 'Search spaces...')}
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              startIcon={<Search className="w-3.5 h-3.5" />}
+              roundedClassName="rounded-xl"
+              inputClassName="py-2 min-h-[40px] text-xs"
+              endAdornment={
+                searchQuery ? (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    aria-label={t('journal.clear', 'Clear')}
+                    className="p-1 rounded-lg text-ink-muted dark:text-ink-muted hover:text-ink dark:hover:text-ink transition-colors cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                ) : undefined
+              }
+            />
           )}
 
           {filteredItems.length === 0 ? (
