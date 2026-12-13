@@ -53,7 +53,7 @@ export const SpaceItemPicker: React.FC<SpaceItemPickerProps> = ({
               soundEngine.playPop();
               onChange(undefined);
             }}
-            className="min-h-[28px] px-2 py-1 rounded-lg text-[11px] font-bold text-ink-muted dark:text-ink-muted hover:text-[#B3261E] dark:hover:text-[#F2B8B5] hover:bg-surface-muted dark:hover:bg-surface-muted inline-flex items-center gap-1 transition-colors duration-150 ease-out cursor-pointer"
+            className="min-h-[28px] px-2 py-1 rounded-lg text-xs font-bold text-ink-muted dark:text-ink-muted hover:text-danger hover:bg-surface-muted dark:hover:bg-surface-muted inline-flex items-center gap-1 transition-colors duration-150 ease-out cursor-pointer"
           >
             <X className="w-3 h-3" />
             <span>{t('journal.clear', 'Clear')}</span>
@@ -63,7 +63,7 @@ export const SpaceItemPicker: React.FC<SpaceItemPickerProps> = ({
 
       {spaceItems.length === 0 ? (
         <div className="flex items-center gap-3 px-3.5 py-3 rounded-2xl bg-surface-muted/70 dark:bg-surface-sunk border border-dashed border-line dark:border-line">
-          <div className="w-8 h-8 rounded-xl bg-white dark:bg-surface-hover border border-line dark:border-line-strong text-accent-text dark:text-accent flex items-center justify-center shrink-0">
+          <div className="w-8 h-8 rounded-xl bg-surface-raised dark:bg-surface-hover border border-line dark:border-line-strong text-accent-text dark:text-accent flex items-center justify-center shrink-0">
             <Layers className="w-4 h-4" />
           </div>
           <p className="text-xs text-ink-muted dark:text-ink-muted leading-relaxed">
@@ -127,7 +127,7 @@ export const SpaceItemPicker: React.FC<SpaceItemPickerProps> = ({
                     className={`min-h-[48px] px-3 py-2 rounded-2xl border text-start flex items-center gap-2.5 transition-colors duration-150 ease-out cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                       isSelected
                         ? 'bg-accent-tint/90 dark:bg-accent-tint/80 border-accent ring-1 ring-accent shadow-2xs'
-                        : 'bg-white dark:bg-surface-muted border-line dark:border-line hover:bg-surface-muted/80 dark:hover:bg-line'
+                        : 'bg-surface-raised dark:bg-surface-muted border-line dark:border-line hover:bg-surface-muted/80 dark:hover:bg-line'
                     }`}
                   >
                     <div

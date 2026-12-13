@@ -25,6 +25,7 @@ import {
   ListChecks,
   Scale,
   Bot,
+  Loader2,
 } from 'lucide-react';
 import {
   BujoEntry,
@@ -51,7 +52,7 @@ import {
 import { MaterialExpressiveTimePicker } from '../common/MaterialExpressiveTimePicker';
 import { useI18n, formatMinutes } from '../../utils/i18n';
 import { downloadScheduleAsText } from '../../utils/scheduleExport';
-import { FADE_TRANSITION, FAST_FADE, COLLAPSE_TRANSITION } from '../../utils/motion';
+import { FADE_TRANSITION, FAST_FADE, COLLAPSE_TRANSITION, presetProps, collapseProps } from '../../utils/motion';
 import { useUiPrefs } from '../../utils/uiPrefs';
 
 interface PlannerProps {
@@ -255,7 +256,7 @@ export const Planner: React.FC<PlannerProps> = ({
       soundEngine.playGentleChime();
 
       if (result.message && result.source === 'heuristic_fallback') {
-        setErrorMessage(`Note: ${result.message}`);
+        setErrorMessage(`${t('planner.notePrefix', 'Note:')} ${result.message}`);
       }
     } catch (err: any) {
       console.error(err);
@@ -443,19 +444,20 @@ export const Planner: React.FC<PlannerProps> = ({
   };
 
   return (
-    <div id="planner-section" className="w-full max-w-5xl mx-auto px-4 sm:px-6 pb-24 space-y-6">
+    <div id="planner-section" aria-busy={isGenerating} className="w-full max-w-5xl mx-auto px-4 sm:px-6 pb-24 space-y-6">
       
       {/* Top Banner: Date Navigation & Chevron-Style Expandable Area */}
-      <section className="p-4 sm:p-5 rounded-[28px] bg-white dark:bg-surface border border-line dark:border-surface-hover shadow-2xs transition-all">
+      <section className="p-4 sm:p-5 rounded-card bg-surface-raised dark:bg-surface border border-line dark:border-surface-hover shadow-2xs transition">
         <div className="flex items-center justify-between gap-3">
           
           {/* Date Selector with Next / Prev */}
           <div className="flex items-center gap-2 flex-wrap">
             <div className="flex items-center bg-canvas dark:bg-canvas p-1 rounded-2xl border border-line dark:border-line-strong">
               <button
+                aria-label={t('planner.prevDay', 'Previous Day')}
                 type="button"
                 onClick={() => setSelectedDate((prev) => shiftDate(prev, -1))}
-                className="p-2 rounded-xl text-ink dark:text-ink hover:bg-white dark:hover:bg-surface-muted transition-colors cursor-pointer"
+                className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center p-2 rounded-xl text-ink dark:text-ink hover:bg-surface-raised dark:hover:bg-surface-muted transition-colors cursor-pointer"
                 title={t('planner.prevDay', 'Previous Day')}
               >
                 <ChevronLeft className="w-4 h-4 rtl:rotate-180" />
@@ -471,9 +473,10 @@ export const Planner: React.FC<PlannerProps> = ({
               </div>
 
               <button
+                aria-label={t('planner.nextDay', 'Next Day')}
                 type="button"
                 onClick={() => setSelectedDate((prev) => shiftDate(prev, 1))}
-                className="p-2 rounded-xl text-ink dark:text-ink hover:bg-white dark:hover:bg-surface-muted transition-colors cursor-pointer"
+                className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center p-2 rounded-xl text-ink dark:text-ink hover:bg-surface-raised dark:hover:bg-surface-muted transition-colors cursor-pointer"
                 title={t('planner.nextDay', 'Next Day')}
               >
                 <ChevronRight className="w-4 h-4 rtl:rotate-180" />
@@ -499,7 +502,7 @@ export const Planner: React.FC<PlannerProps> = ({
               soundEngine.playPop();
               setIsHeaderExpanded((prev) => !prev);
             }}
-            className={`p-2.5 rounded-2xl border transition-all cursor-pointer flex items-center justify-center shrink-0 ${
+            className={`p-2.5 rounded-2xl border transition cursor-pointer flex items-center justify-center shrink-0 ${
               isHeaderExpanded
                 ? 'bg-accent-tint dark:bg-accent-tint border-accent text-accent-text-strong dark:text-accent shadow-2xs'
                 : 'bg-surface-muted dark:bg-surface-sunk border-line-strong dark:border-line-strong text-ink dark:text-ink hover:bg-accent-tint-hover dark:hover:bg-surface-hover'
@@ -524,10 +527,7 @@ export const Planner: React.FC<PlannerProps> = ({
         <AnimatePresence>
           {isHeaderExpanded && (
             <motion.div
-              initial={{ opacity: 0, height: 0 }}
-              animate={{ opacity: 1, height: 'auto' }}
-              exit={{ opacity: 0, height: 0 }}
-              transition={COLLAPSE_TRANSITION}
+              {...collapseProps()}
               className="overflow-hidden"
             >
               <div className="pt-4 mt-4 border-t border-line dark:border-surface-hover flex items-center gap-2.5 flex-wrap">
@@ -550,7 +550,7 @@ export const Planner: React.FC<PlannerProps> = ({
                   id="btn-clear-plan"
                   onClick={handleClearPlan}
                   disabled={!dayPlan}
-                  className="px-3.5 py-2 rounded-xl bg-red-50 dark:bg-red-950/40 hover:bg-red-100 dark:hover:bg-red-900/40 text-red-700 dark:text-red-300 border border-red-200 dark:border-red-900/50 text-xs font-bold flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                  className="px-3.5 py-2 rounded-xl bg-danger-soft hover:bg-danger-border/50 text-danger border border-danger-border text-xs font-bold flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                   title={t('planner.clearPlan', 'Clear Plan')}
                 >
                   <Trash2 className="w-4 h-4" />
@@ -570,9 +570,11 @@ export const Planner: React.FC<PlannerProps> = ({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={FAST_FADE}
+            role="status"
+            aria-live="polite"
             className="p-4 rounded-2xl bg-gradient-to-r from-accent-tint to-canvas-soft dark:from-surface dark:to-canvas-soft border border-accent/50 text-xs font-bold text-accent-text-strong dark:text-accent flex items-center gap-3 shadow-xs"
           >
-            <Hourglass className="w-4 h-4 shrink-0 text-accent-text dark:text-accent opacity-80" />
+            <Loader2 aria-hidden="true" className="w-4 h-4 shrink-0 text-accent-text dark:text-accent motion-safe:animate-spin" />
             <span>{generationStep || t('planner.synthesizingDefault', 'Synthesizing energy-aware daily schedule...')}</span>
           </motion.div>
         )}
@@ -584,10 +586,10 @@ export const Planner: React.FC<PlannerProps> = ({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={FAST_FADE}
-            className="p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-800/60 text-xs text-amber-900 dark:text-amber-200 flex items-center justify-between gap-3 shadow-xs"
+            className="p-4 rounded-2xl bg-warning-soft border border-warning-border text-xs text-warning flex items-center justify-between gap-3 shadow-xs"
           >
             <div className="flex items-start gap-2.5 flex-1">
-              <AlertCircle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+              <AlertCircle className="w-4 h-4 text-warning shrink-0 mt-0.5" />
               <div className="flex-1 leading-relaxed">
                 <span className="font-medium">{errorMessage}</span>
                 {(/quota|api key|کلید|تنظیمات/i.test(errorMessage) || !hasActiveAiKey(prefs)) && (
@@ -605,7 +607,7 @@ export const Planner: React.FC<PlannerProps> = ({
             <button
               type="button"
               onClick={() => setErrorMessage(null)}
-              className="p-1 rounded-full hover:bg-amber-200/50 dark:hover:bg-amber-900/50 text-amber-700 dark:text-amber-300 transition-colors shrink-0 cursor-pointer"
+              className="p-1 rounded-full hover:bg-warning-border/50 text-warning transition-colors shrink-0 cursor-pointer"
               aria-label={t('common.close', 'Close')}
             >
               <X className="w-4 h-4" />
@@ -620,15 +622,15 @@ export const Planner: React.FC<PlannerProps> = ({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={FAST_FADE}
-            className="p-3.5 rounded-2xl bg-emerald-50 dark:bg-emerald-950/70 border border-emerald-300 dark:border-emerald-800 text-xs text-emerald-900 dark:text-emerald-100 flex items-center justify-between gap-3 shadow-xs"
+            className="p-3.5 rounded-2xl bg-success-soft border border-success-border text-xs text-success flex items-center justify-between gap-3 shadow-xs"
           >
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-7 h-7 rounded-xl bg-emerald-100 dark:bg-emerald-900/60 flex items-center justify-center shrink-0">
-                <Check className="w-4 h-4 text-emerald-700 dark:text-emerald-300 stroke-[2.5]" />
+              <div className="w-7 h-7 rounded-xl bg-success-border/50 flex items-center justify-center shrink-0">
+                <Check className="w-4 h-4 text-success stroke-[2.5]" />
               </div>
               <div className="min-w-0">
                 <span className="font-bold">{t('planner.downloadSuccess', 'Schedule exported to .txt successfully!')}</span>
-                <span className="block text-[11px] opacity-80 font-mono truncate mt-0.5">
+                <span className="block text-xs opacity-80 font-mono truncate mt-0.5">
                   {downloadToast}
                 </span>
               </div>
@@ -636,7 +638,7 @@ export const Planner: React.FC<PlannerProps> = ({
             <button
               type="button"
               onClick={() => setDownloadToast(null)}
-              className="p-1 rounded-full hover:bg-emerald-200/50 dark:hover:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300 transition-colors shrink-0 cursor-pointer"
+              className="p-1 rounded-full hover:bg-success-border/50 text-success transition-colors shrink-0 cursor-pointer"
               aria-label={t('common.close', 'Close')}
             >
               <X className="w-4 h-4" />
@@ -695,7 +697,7 @@ export const Planner: React.FC<PlannerProps> = ({
                         setExpandedBlockIds(new Set(dayPlan.scheduleBlocks.map((b) => b.id)));
                       }
                     }}
-                    className="px-2.5 py-1 rounded-xl text-xs font-bold text-ink-muted dark:text-accent-ink-badge bg-canvas dark:bg-canvas hover:bg-accent-tint-hover dark:hover:bg-accent-tint-hover border border-line dark:border-line-strong flex items-center gap-1.5 transition-all cursor-pointer shadow-2xs"
+                    className="px-2.5 py-1 rounded-xl text-xs font-bold text-ink-muted dark:text-accent-ink-badge bg-canvas dark:bg-canvas hover:bg-accent-tint-hover dark:hover:bg-accent-tint-hover border border-line dark:border-line-strong flex items-center gap-1.5 transition cursor-pointer shadow-2xs"
                   >
                     {dayPlan.scheduleBlocks.every((b) => expandedBlockIds.has(b.id)) ? (
                       <ChevronUp className="w-3.5 h-3.5" />
@@ -740,12 +742,12 @@ export const Planner: React.FC<PlannerProps> = ({
                     initial={{ opacity: 0 }}
                     animate={{ opacity: 1 }}
                     transition={FAST_FADE}
-                    className={`p-4 sm:p-5 rounded-[24px] border transition-all ${
+                    className={`p-4 sm:p-5 rounded-sheet border transition ${
                       isBreak
                         ? 'bg-blue-50/70 dark:bg-blue-950/30 border-blue-200 dark:border-blue-900/50'
                         : block.energyDemand === 'high'
-                        ? 'bg-white dark:bg-surface border-accent/80 shadow-2xs'
-                        : 'bg-white dark:bg-surface border-line dark:border-surface-hover shadow-2xs'
+                        ? 'bg-surface-raised dark:bg-surface border-accent/80 shadow-2xs'
+                        : 'bg-surface-raised dark:bg-surface border-line dark:border-surface-hover shadow-2xs'
                     }`}
                   >
                     {/* Collapsed Top Header: Time, Duration, Energy Level, Title, and Chevron */}
@@ -764,13 +766,13 @@ export const Planner: React.FC<PlannerProps> = ({
                           </span>
 
                           {/* Energy Badge - energy emoji followed by Low/Med/High */}
-                          <span className="px-2 py-0.5 rounded-full bg-surface-muted dark:bg-surface-muted text-ink-muted dark:text-accent text-[11px] font-semibold border border-line dark:border-line flex items-center gap-1">
-                            <span>{energyMeta.icon}</span>
+                          <span className="px-2 py-0.5 rounded-full bg-surface-muted dark:bg-surface-muted text-ink-muted dark:text-accent text-xs font-semibold border border-line dark:border-line flex items-center gap-1">
+                            <span aria-hidden="true">{energyMeta.icon}</span>
                             <span>{energyMeta.label}</span>
                           </span>
 
                           {isBreak && (
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-100 dark:bg-blue-900 text-blue-800 dark:text-blue-200">
+                            <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-blue-100 dark:bg-blue-900 text-blue-800 dark:text-blue-200">
                               {t('planner.restBreak', 'Restorative Break')}
                             </span>
                           )}
@@ -790,7 +792,7 @@ export const Planner: React.FC<PlannerProps> = ({
                             e.stopPropagation();
                             toggleExpandBlock(block.id);
                           }}
-                          className={`p-1.5 rounded-full transition-all cursor-pointer ${
+                          className={`p-1.5 rounded-full transition cursor-pointer ${
                             isExpanded
                               ? 'bg-surface-muted dark:bg-surface-muted text-ink dark:text-ink'
                               : 'text-ink-muted dark:text-ink-muted hover:bg-surface-muted dark:hover:bg-surface-muted hover:text-ink dark:hover:text-ink'
@@ -811,10 +813,7 @@ export const Planner: React.FC<PlannerProps> = ({
                     <AnimatePresence>
                       {isExpanded && (
                         <motion.div
-                          initial={{ opacity: 0, height: 0 }}
-                          animate={{ opacity: 1, height: 'auto' }}
-                          exit={{ opacity: 0, height: 0 }}
-                          transition={COLLAPSE_TRANSITION}
+                          {...collapseProps()}
                           onClick={(e) => e.stopPropagation()}
                           className="overflow-hidden cursor-default"
                         >
@@ -832,7 +831,7 @@ export const Planner: React.FC<PlannerProps> = ({
                                 <button
                                   type="button"
                                   onClick={() => onSendToFocusTimer(block.title, block.durationMinutes)}
-                                  className="px-3 py-1.5 rounded-full bg-surface-muted dark:bg-surface-muted hover:bg-accent-tint-hover text-accent-text-strong dark:text-accent-soft-bright text-xs font-bold flex items-center gap-1.5 transition-all shadow-2xs cursor-pointer"
+                                  className="px-3 py-1.5 rounded-full bg-surface-muted dark:bg-surface-muted hover:bg-accent-tint-hover text-accent-text-strong dark:text-accent-soft-bright text-xs font-bold flex items-center gap-1.5 transition shadow-2xs cursor-pointer"
                                   title={t('planner.focusBtnTitle', 'Start Focus Timer for this block')}
                                 >
                                   <Play className="w-3.5 h-3.5 fill-current text-accent-text dark:text-accent" />
@@ -845,7 +844,7 @@ export const Planner: React.FC<PlannerProps> = ({
                                   type="button"
                                   onClick={() => handleHelpMeStart(block)}
                                   disabled={generatingStepsBlockId === block.id}
-                                  className="px-3 py-1.5 rounded-full bg-accent-tint dark:bg-accent-tint hover:bg-accent-tint-done text-accent-text-strong dark:text-accent-soft-bright text-xs font-bold flex items-center gap-1.5 transition-all shadow-2xs disabled:opacity-75 cursor-pointer"
+                                  className="px-3 py-1.5 rounded-full bg-accent-tint dark:bg-accent-tint hover:bg-accent-tint-done text-accent-text-strong dark:text-accent-soft-bright text-xs font-bold flex items-center gap-1.5 transition shadow-2xs disabled:opacity-75 cursor-pointer"
                                   title={t('planner.helpMeStartTitle', 'Generate gentle 2-minute starter steps')}
                                 >
                                   {generatingStepsBlockId === block.id ? (
@@ -869,14 +868,11 @@ export const Planner: React.FC<PlannerProps> = ({
                             <AnimatePresence>
                               {isStepsOpen && block.microStarterSteps && (
                                 <motion.div
-                                  initial={{ height: 0, opacity: 0 }}
-                                  animate={{ height: 'auto', opacity: 1 }}
-                                  exit={{ height: 0, opacity: 0 }}
-                                  transition={COLLAPSE_TRANSITION}
+                                  {...collapseProps()}
                                   className="overflow-hidden mt-2 pt-2 border-t border-line/70 dark:border-line-strong/70"
                                 >
                                   <div className="space-y-1.5 bg-canvas dark:bg-canvas p-3 rounded-2xl border border-line dark:border-line-strong">
-                                    <div className="text-[11px] font-bold text-accent-text dark:text-accent flex items-center gap-1">
+                                    <div className="text-xs font-bold text-accent-text dark:text-accent flex items-center gap-1">
                                       <Zap className="w-3 h-3" />
                                       <span>{t('planner.adhdSteps', 'ADHD Initiation Steps (Break through task paralysis):')}</span>
                                     </div>
@@ -891,10 +887,10 @@ export const Planner: React.FC<PlannerProps> = ({
                                             className={`w-full text-start p-2 rounded-xl flex items-center gap-2 text-xs transition-colors cursor-pointer ${
                                               isDone
                                                 ? 'bg-accent-tint dark:bg-accent-tint text-accent-text-strong dark:text-accent line-through'
-                                                : 'bg-white dark:bg-surface text-ink dark:text-ink hover:bg-canvas'
+                                                : 'bg-surface-raised dark:bg-surface text-ink dark:text-ink hover:bg-canvas'
                                             }`}
                                           >
-                                            <span className="w-4 h-4 rounded-md border border-accent flex items-center justify-center text-[10px] font-bold shrink-0">
+                                            <span className="w-4 h-4 rounded-md border border-accent flex items-center justify-center text-xs font-bold shrink-0">
                                               {isDone ? '✓' : localizeDigits(sIdx + 1)}
                                             </span>
                                             <span className="flex-1">{step}</span>
@@ -920,7 +916,7 @@ export const Planner: React.FC<PlannerProps> = ({
         </div>
       ) : (
         /* Empty / Pre-Generation Guide State */
-        <section className="p-8 sm:p-10 rounded-[32px] bg-white dark:bg-surface border border-line dark:border-surface-hover text-center space-y-4">
+        <section className="p-8 sm:p-10 rounded-[32px] bg-surface-raised dark:bg-surface border border-line dark:border-surface-hover text-center space-y-4">
           <div className="w-16 h-16 rounded-3xl bg-accent-tint dark:bg-accent-tint border border-accent/50 mx-auto flex items-center justify-center text-accent-text-strong dark:text-accent">
             <Calendar className="w-8 h-8" />
           </div>
@@ -946,7 +942,7 @@ export const Planner: React.FC<PlannerProps> = ({
             <button
               type="button"
               onClick={handleOpenConfigModal}
-              className="px-5 py-2.5 rounded-xl bg-accent hover:bg-accent-hover text-accent-fg font-bold text-xs flex items-center gap-2 shadow-xs transition-colors duration-150 ease-out cursor-pointer"
+              className="px-5 py-2.5 rounded-xl press bg-accent hover:bg-accent-hover text-accent-fg font-bold text-xs flex items-center gap-2 shadow-xs transition-colors duration-150 ease-out cursor-pointer"
             >
               <Sparkles className="w-4 h-4" />
               <span>{t('planner.planSchedule', 'Plan Schedule')}</span>
@@ -958,7 +954,7 @@ export const Planner: React.FC<PlannerProps> = ({
                 soundEngine.playPop();
                 setShowImportModal(true);
               }}
-              className="px-4 py-2.5 rounded-xl bg-white dark:bg-surface-sunk hover:bg-surface-hover dark:hover:bg-surface-hover text-ink dark:text-ink border border-line-strong dark:border-line-strong text-xs font-bold flex items-center gap-1.5 transition-colors shadow-2xs cursor-pointer"
+              className="px-4 py-2.5 rounded-xl bg-surface-raised dark:bg-surface-sunk hover:bg-surface-hover dark:hover:bg-surface-hover text-ink dark:text-ink border border-line-strong dark:border-line-strong text-xs font-bold flex items-center gap-1.5 transition-colors shadow-2xs cursor-pointer"
             >
               <ClipboardPaste className="w-4 h-4 text-accent-text dark:text-accent" />
               <span>{t('planner.importChatbotResponse', 'Import AI Response')}</span>
@@ -972,10 +968,7 @@ export const Planner: React.FC<PlannerProps> = ({
         {showConfigModal && (
           <motion.div
             id="planner-config-fullscreen"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={FADE_TRANSITION}
+            {...presetProps('fullscreen')}
             dir={isRtl ? 'rtl' : 'ltr'}
             className="fixed inset-0 z-50 w-full h-full bg-canvas-soft dark:bg-canvas text-ink dark:text-ink flex flex-col overflow-hidden"
             role="dialog"
@@ -983,7 +976,7 @@ export const Planner: React.FC<PlannerProps> = ({
             aria-label={t('planner.modalTitle', 'Step back and hand it over to me')}
           >
             {/* Header */}
-            <div className="shrink-0 sticky top-0 z-20 bg-canvas-soft/95 dark:bg-canvas/95 backdrop-blur-md px-4 sm:px-8 py-3.5 border-b border-line dark:border-surface-hover">
+            <div className="shrink-0 sticky top-0 z-20 bg-canvas-soft/95 dark:bg-canvas/95 backdrop-blur-xs px-4 sm:px-8 py-3.5 border-b border-line dark:border-surface-hover">
               <div className="max-w-xl mx-auto flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
                   <button
@@ -1013,9 +1006,10 @@ export const Planner: React.FC<PlannerProps> = ({
                     type="button"
                     onClick={handleGenerateSchedule}
                     disabled={isGenerating || !isTimeRangeValid}
+                    aria-busy={isGenerating}
                     className="min-h-[40px] px-3.5 py-2 rounded-xl bg-accent-tint dark:bg-accent-tint hover:bg-accent hover:text-accent-fg disabled:opacity-40 text-accent-text-strong dark:text-accent text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
                   >
-                    {isGenerating ? <Hourglass className="w-3.5 h-3.5 opacity-80" /> : <Sparkles className="w-3.5 h-3.5" />}
+                    {isGenerating ? <Loader2 aria-hidden="true" className="w-3.5 h-3.5 motion-safe:animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
                     <span>{dayPlan ? t('planner.reoptimize', 'Re-optimize Schedule') : t('planner.startPlanning', 'Start Planning')}</span>
                   </button>
                 )}
@@ -1033,7 +1027,7 @@ export const Planner: React.FC<PlannerProps> = ({
                       animate={{ opacity: 1 }}
                       exit={{ opacity: 0 }}
                       transition={FAST_FADE}
-                      className="bg-white dark:bg-surface border border-line dark:border-line rounded-[24px] p-4 sm:p-5 shadow-2xs space-y-3"
+                      className="bg-surface-raised dark:bg-surface border border-line dark:border-line rounded-sheet p-4 sm:p-5 shadow-2xs space-y-3"
                     >
                       <span className="text-xs font-bold text-ink dark:text-ink flex items-center gap-1.5">
                         <Clock className="w-4 h-4 text-accent-text dark:text-accent" />
@@ -1076,7 +1070,7 @@ export const Planner: React.FC<PlannerProps> = ({
                       animate={{ opacity: 1 }}
                       exit={{ opacity: 0 }}
                       transition={FAST_FADE}
-                      className="bg-white dark:bg-surface border border-line dark:border-line rounded-[24px] p-4 sm:p-5 shadow-2xs space-y-3"
+                      className="bg-surface-raised dark:bg-surface border border-line dark:border-line rounded-sheet p-4 sm:p-5 shadow-2xs space-y-3"
                     >
                       <span className="text-xs font-bold text-ink dark:text-ink flex items-center gap-1.5">
                         <Clock className="w-4 h-4 text-accent-text dark:text-accent" />
@@ -1091,7 +1085,7 @@ export const Planner: React.FC<PlannerProps> = ({
                         buttonClassName="w-full justify-between"
                       />
                       {!isTimeRangeValid && (
-                        <p className="text-xs font-semibold text-red-600 dark:text-red-400">
+                        <p className="text-xs font-semibold text-danger">
                           {t('planner.endAfterStartError', 'End time must be after start')}
                         </p>
                       )}
@@ -1105,7 +1099,7 @@ export const Planner: React.FC<PlannerProps> = ({
                       animate={{ opacity: 1 }}
                       exit={{ opacity: 0 }}
                       transition={FAST_FADE}
-                      className="bg-white dark:bg-surface border border-line dark:border-line rounded-[24px] p-4 sm:p-5 shadow-2xs space-y-3"
+                      className="bg-surface-raised dark:bg-surface border border-line dark:border-line rounded-sheet p-4 sm:p-5 shadow-2xs space-y-3"
                     >
                       <span className="text-xs font-bold text-ink dark:text-ink flex items-center gap-1.5">
                         <Sparkles className="w-4 h-4 text-accent-text dark:text-accent" />
@@ -1182,7 +1176,7 @@ export const Planner: React.FC<PlannerProps> = ({
                       animate={{ opacity: 1 }}
                       exit={{ opacity: 0 }}
                       transition={FAST_FADE}
-                      className="bg-white dark:bg-surface border border-line dark:border-line rounded-[24px] p-4 sm:p-5 shadow-2xs"
+                      className="bg-surface-raised dark:bg-surface border border-line dark:border-line rounded-sheet p-4 sm:p-5 shadow-2xs"
                     >
                       <button
                         type="button"
@@ -1192,7 +1186,7 @@ export const Planner: React.FC<PlannerProps> = ({
                           soundEngine.playPop();
                           setIncludeBacklog((prev) => !prev);
                         }}
-                        className="w-full flex items-center justify-between gap-3 text-start cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded-xl p-1 -m-1"
+                        className="w-full flex items-center justify-between gap-3 text-start cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-deep rounded-xl p-1 -m-1"
                       >
                         <div className="flex items-center gap-2.5 min-w-0">
                           <div className="w-9 h-9 rounded-xl bg-[#F2EFFA] dark:bg-[#272235] text-purple-600 dark:text-purple-400 flex items-center justify-center shrink-0">
@@ -1204,15 +1198,16 @@ export const Planner: React.FC<PlannerProps> = ({
                         </div>
 
                         <div
-                          className={`w-11 h-6 rounded-full p-0.5 transition-colors duration-150 shrink-0 ${
-                            includeBacklog ? 'bg-accent' : 'bg-line dark:bg-line-strong'
+                          aria-hidden="true"
+                          className={`w-11 h-6 rounded-full p-0.5 border-2 transition-colors duration-150 shrink-0 flex items-center ${
+                            includeBacklog ? 'bg-accent border-accent-deep' : 'bg-surface-muted border-ink-soft'
                           }`}
                         >
                           <div
-                            className={`w-5 h-5 rounded-full bg-white shadow-xs transition-transform duration-150 ${
+                            className={`w-4 h-4 rounded-full shadow-xs transition-transform duration-150 ${
                               includeBacklog
-                                ? 'translate-x-5 rtl:-translate-x-5'
-                                : 'translate-x-0'
+                                ? 'bg-white translate-x-5 rtl:-translate-x-5'
+                                : 'bg-ink-soft translate-x-0'
                             }`}
                           />
                         </div>
@@ -1227,7 +1222,7 @@ export const Planner: React.FC<PlannerProps> = ({
                       animate={{ opacity: 1 }}
                       exit={{ opacity: 0 }}
                       transition={FAST_FADE}
-                      className="bg-white dark:bg-surface border border-line dark:border-line rounded-[24px] p-4 sm:p-5 shadow-2xs space-y-3"
+                      className="bg-surface-raised dark:bg-surface border border-line dark:border-line rounded-sheet p-4 sm:p-5 shadow-2xs space-y-3"
                     >
                       <FloatingTextarea
                         label={
@@ -1290,7 +1285,7 @@ export const Planner: React.FC<PlannerProps> = ({
                       animate={{ opacity: 1 }}
                       exit={{ opacity: 0 }}
                       transition={FAST_FADE}
-                      className="bg-white dark:bg-surface border border-line dark:border-line rounded-[24px] p-4 sm:p-5 shadow-2xs space-y-3"
+                      className="bg-surface-raised dark:bg-surface border border-line dark:border-line rounded-sheet p-4 sm:p-5 shadow-2xs space-y-3"
                     >
                       <span className="text-xs font-bold text-ink dark:text-ink flex items-center gap-1.5">
                         <Bot className="w-4 h-4 text-accent-text dark:text-accent" />
@@ -1319,7 +1314,7 @@ export const Planner: React.FC<PlannerProps> = ({
                             soundEngine.playPop();
                             setShowImportModal(true);
                           }}
-                          className="min-h-[44px] px-4 py-2.5 rounded-xl bg-white dark:bg-surface-sunk hover:bg-surface-hover dark:hover:bg-surface-hover text-ink dark:text-ink border border-line-strong dark:border-line-strong text-xs font-bold flex items-center justify-center gap-2 transition-colors duration-150 ease-out shadow-2xs cursor-pointer"
+                          className="min-h-[44px] px-4 py-2.5 rounded-xl bg-surface-raised dark:bg-surface-sunk hover:bg-surface-hover dark:hover:bg-surface-hover text-ink dark:text-ink border border-line-strong dark:border-line-strong text-xs font-bold flex items-center justify-center gap-2 transition-colors duration-150 ease-out shadow-2xs cursor-pointer"
                           title={t('planner.importChatbotResponse', 'Import AI Response')}
                         >
                           <ClipboardPaste className="w-4 h-4 text-accent-text dark:text-accent" />
@@ -1333,7 +1328,7 @@ export const Planner: React.FC<PlannerProps> = ({
             </div>
 
             {/* Bottom Sticky Action Bar */}
-            <div className="shrink-0 sticky bottom-0 z-20 bg-canvas-soft/95 dark:bg-canvas/95 backdrop-blur-md px-4 sm:px-8 py-3.5 border-t border-line dark:border-surface-hover">
+            <div className="shrink-0 sticky bottom-0 z-20 bg-canvas-soft/95 dark:bg-canvas/95 backdrop-blur-xs px-4 sm:px-8 py-3.5 border-t border-line dark:border-surface-hover">
               <div className="max-w-xl mx-auto flex items-center justify-between gap-2.5">
                 <button
                   type="button"
@@ -1345,7 +1340,7 @@ export const Planner: React.FC<PlannerProps> = ({
                       setConfigStep(Math.max(0, safeConfigStep - 1));
                     }
                   }}
-                  className="min-h-[44px] px-4 py-2 rounded-2xl border border-line dark:border-line bg-white dark:bg-surface text-xs sm:text-sm font-bold text-ink-muted dark:text-ink-muted hover:bg-surface-muted dark:hover:bg-surface-sunk inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                  className="min-h-[44px] px-4 py-2 rounded-2xl border border-line dark:border-line bg-surface-raised dark:bg-surface text-xs sm:text-sm font-bold text-ink-muted dark:text-ink-muted hover:bg-surface-muted dark:hover:bg-surface-sunk inline-flex items-center gap-1.5 transition-colors cursor-pointer"
                 >
                   {safeConfigStep > 0 && <ArrowLeft className="w-4 h-4 rtl:rotate-180" />}
                   <span>
@@ -1362,7 +1357,7 @@ export const Planner: React.FC<PlannerProps> = ({
                       setConfigStep(Math.min(plannerStepIds.length - 1, safeConfigStep + 1));
                     }}
                     disabled={activeConfigStep === 'end' && !isTimeRangeValid}
-                    className="min-h-[44px] px-5 py-2.5 rounded-2xl bg-accent hover:bg-accent-hover disabled:opacity-40 text-accent-fg font-bold text-xs sm:text-sm shadow-md inline-flex items-center gap-1.5 transition-colors duration-150 ease-out cursor-pointer"
+                    className="min-h-[44px] px-5 py-2.5 rounded-2xl press bg-accent hover:bg-accent-hover disabled:opacity-40 text-accent-fg font-bold text-xs sm:text-sm shadow-md inline-flex items-center gap-1.5 transition-colors duration-150 ease-out cursor-pointer"
                   >
                     <span>{t('common.next', 'Next')}</span>
                     <ArrowRight className="w-4 h-4 rtl:rotate-180" />
@@ -1373,9 +1368,10 @@ export const Planner: React.FC<PlannerProps> = ({
                     id="btn-planner-start-planning"
                     onClick={handleGenerateSchedule}
                     disabled={isGenerating || !isTimeRangeValid}
-                    className="min-h-[44px] px-6 py-2.5 rounded-2xl bg-accent hover:bg-accent-hover text-accent-fg text-xs sm:text-sm font-bold shadow-md flex items-center justify-center gap-2 transition-colors duration-150 ease-out disabled:opacity-50 cursor-pointer"
+                    aria-busy={isGenerating}
+                    className="min-h-[44px] px-6 py-2.5 rounded-2xl press bg-accent hover:bg-accent-hover text-accent-fg text-xs sm:text-sm font-bold shadow-md flex items-center justify-center gap-2 transition-colors duration-150 ease-out disabled:opacity-50 cursor-pointer"
                   >
-                    {isGenerating ? <Hourglass className="w-4 h-4 opacity-80" /> : <Sparkles className="w-4 h-4" />}
+                    {isGenerating ? <Loader2 aria-hidden="true" className="w-4 h-4 motion-safe:animate-spin" /> : <Sparkles className="w-4 h-4" />}
                     <span>{dayPlan ? t('planner.reoptimize', 'Re-optimize Schedule') : t('planner.startPlanning', 'Start Planning')}</span>
                   </button>
                 )}
@@ -1393,15 +1389,13 @@ export const Planner: React.FC<PlannerProps> = ({
               setShowImportModal(false);
               setImportError(null);
             }}
-            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs"
+            className="fixed inset-0 z-50 flex items-center justify-center p-4"
           >
+            <motion.div aria-hidden="true" {...presetProps('backdrop')} className="absolute inset-0 -z-10 bg-black/45 backdrop-blur-xs" />
             <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={FADE_TRANSITION}
+              {...presetProps('dialog')}
               onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-xl max-h-[90vh] bg-white dark:bg-surface border border-line dark:border-line rounded-[28px] shadow-2xl overflow-hidden flex flex-col"
+              className="w-full max-w-xl max-h-[90vh] bg-surface-raised dark:bg-surface border border-line dark:border-line rounded-card shadow-2xl overflow-hidden flex flex-col"
               role="dialog"
               aria-modal="true"
               aria-label={t('planner.importModalTitle', 'Import Schedule from AI Chatbot')}
@@ -1447,8 +1441,8 @@ export const Planner: React.FC<PlannerProps> = ({
                 />
 
                 {importError && (
-                  <div className="p-3 rounded-xl bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-900/60 text-xs text-red-800 dark:text-red-200 flex items-start gap-2">
-                    <AlertCircle className="w-4 h-4 text-red-600 dark:text-red-400 shrink-0 mt-0.5" />
+                  <div className="p-3 rounded-xl bg-danger-soft border border-danger-border text-xs text-danger flex items-start gap-2">
+                    <AlertCircle className="w-4 h-4 text-danger shrink-0 mt-0.5" />
                     <span>{importError}</span>
                   </div>
                 )}
@@ -1472,7 +1466,7 @@ export const Planner: React.FC<PlannerProps> = ({
                   id="btn-submit-import-schedule"
                   onClick={handleImportAiResponse}
                   disabled={!importText.trim()}
-                  className="min-h-[44px] px-5 py-2 rounded-xl bg-accent hover:bg-accent-hover disabled:opacity-40 text-accent-fg text-xs font-bold transition-colors shadow-xs cursor-pointer flex items-center gap-1.5"
+                  className="min-h-[44px] px-5 py-2 rounded-xl press bg-accent hover:bg-accent-hover disabled:opacity-40 text-accent-fg text-xs font-bold transition-colors shadow-xs cursor-pointer flex items-center gap-1.5"
                 >
                   <ClipboardPaste className="w-4 h-4" />
                   <span>{t('planner.importSubmit', 'Import Schedule')}</span>

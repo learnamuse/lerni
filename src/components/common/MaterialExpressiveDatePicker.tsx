@@ -23,7 +23,7 @@ import {
 } from '../../utils/dateUtils';
 import { soundEngine } from '../../utils/audioSynth';
 import { useI18n } from '../../utils/i18n';
-import { FADE_TRANSITION } from '../../utils/motion';
+import { FADE_TRANSITION, presetProps } from '../../utils/motion';
 
 interface MaterialExpressiveDatePickerProps {
   value: string; // YYYY-MM-DD
@@ -213,7 +213,7 @@ export const MaterialExpressiveDatePicker: React.FC<MaterialExpressiveDatePicker
               : placeholder}
           </span>
           {value === todayStr && (
-            <span className="px-1.5 py-0.5 rounded-md bg-accent/20 text-accent-text-strong dark:text-accent-soft-bright text-[10px] font-bold shrink-0">
+            <span className="px-1.5 py-0.5 rounded-md bg-accent/20 text-accent-text-strong dark:text-accent-soft-bright text-xs font-bold shrink-0">
               {t('date.today', 'Today')}
             </span>
           )}
@@ -229,20 +229,18 @@ export const MaterialExpressiveDatePicker: React.FC<MaterialExpressiveDatePicker
                 dir={isRtl ? 'rtl' : 'ltr'}
                 data-datepicker-open="true"
                 onClick={handleClose}
-                className="fixed inset-0 z-[70] flex items-center justify-center p-3 sm:p-4 bg-black/45 backdrop-blur-xs"
+                className="fixed inset-0 z-[70] flex items-center justify-center p-3 sm:p-4"
               >
+                <motion.div aria-hidden="true" {...presetProps('backdrop')} className="absolute inset-0 -z-10 bg-black/45 backdrop-blur-xs" />
                 <motion.div
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  exit={{ opacity: 0 }}
-                  transition={FADE_TRANSITION}
+                  {...presetProps('dialog')}
                   onClick={(e) => e.stopPropagation()}
-                  className="w-full max-w-sm sm:max-w-md rounded-[28px] bg-white dark:bg-surface border border-line dark:border-line shadow-2xl overflow-hidden flex flex-col text-start"
+                  className="w-full max-w-sm sm:max-w-md rounded-card bg-surface-raised dark:bg-surface border border-line dark:border-line shadow-2xl overflow-hidden flex flex-col text-start"
                 >
               {/* MD3 Expressive Header */}
               <div className="px-6 pt-5 pb-4 bg-surface-muted dark:bg-surface-sunk border-b border-line dark:border-line">
                 <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-extrabold uppercase tracking-widest text-ink-muted dark:text-ink-muted">
+                  <span className="text-xs font-extrabold uppercase tracking-widest text-ink-muted dark:text-ink-muted">
                     {label || t('date.selectDateTitle', 'Select Date')}
                   </span>
                   <button
@@ -281,10 +279,10 @@ export const MaterialExpressiveDatePicker: React.FC<MaterialExpressiveDatePicker
                             setViewYear(target.year);
                             setViewMonth(target.month);
                           }}
-                          className={`px-2.5 py-1 rounded-full text-[11px] font-bold whitespace-nowrap transition-colors duration-150 ease-out cursor-pointer ${
+                          className={`px-2.5 py-1 rounded-full text-xs font-bold whitespace-nowrap transition-colors duration-150 ease-out cursor-pointer ${
                             isSelected
                               ? 'bg-accent text-accent-fg shadow-xs'
-                              : 'bg-white dark:bg-surface-muted text-ink-muted dark:text-ink-muted border border-line dark:border-line hover:bg-surface-muted dark:hover:bg-surface-hover hover:text-ink dark:hover:text-ink'
+                              : 'bg-surface-raised dark:bg-surface-muted text-ink-muted dark:text-ink-muted border border-line dark:border-line hover:bg-surface-muted dark:hover:bg-surface-hover hover:text-ink dark:hover:text-ink'
                           }`}
                         >
                           {preset.label}
@@ -308,24 +306,26 @@ export const MaterialExpressiveDatePicker: React.FC<MaterialExpressiveDatePicker
                     className="px-3 py-1.5 rounded-xl text-xs sm:text-sm font-bold text-ink dark:text-ink hover:bg-surface-muted dark:hover:bg-surface-muted transition-colors flex items-center gap-1.5"
                   >
                     <span>{monthTitle}</span>
-                    <span className="text-[10px] text-accent-text dark:text-accent">
+                    <span className="text-xs text-accent-text dark:text-accent">
                       {isYearPickerOpen ? '▲' : '▼'}
                     </span>
                   </button>
 
                   <div className="flex items-center gap-1">
                     <button
+                      aria-label={t('calendar.prevMonth', 'Previous Month')}
                       type="button"
                       onClick={handlePrevMonth}
-                      className="p-1.5 rounded-full hover:bg-surface-muted dark:hover:bg-surface-hover text-ink dark:text-ink transition-colors cursor-pointer"
+                      className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center p-1.5 rounded-full hover:bg-surface-muted dark:hover:bg-surface-hover text-ink dark:text-ink transition-colors cursor-pointer"
                       title={t('calendar.prevMonth', 'Previous Month')}
                     >
                       <ChevronLeft className="w-4 h-4 rtl:rotate-180" />
                     </button>
                     <button
+                      aria-label={t('calendar.nextMonth', 'Next Month')}
                       type="button"
                       onClick={handleNextMonth}
-                      className="p-1.5 rounded-full hover:bg-surface-muted dark:hover:bg-surface-hover text-ink dark:text-ink transition-colors cursor-pointer"
+                      className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center p-1.5 rounded-full hover:bg-surface-muted dark:hover:bg-surface-hover text-ink dark:text-ink transition-colors cursor-pointer"
                       title={t('calendar.nextMonth', 'Next Month')}
                     >
                       <ChevronRight className="w-4 h-4 rtl:rotate-180" />
@@ -345,10 +345,10 @@ export const MaterialExpressiveDatePicker: React.FC<MaterialExpressiveDatePicker
                           setIsYearPickerOpen(false);
                           soundEngine.playPop();
                         }}
-                        className={`py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                        className={`py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
                           yr === viewYear
                             ? 'bg-accent text-accent-fg shadow-xs font-extrabold'
-                            : 'bg-white dark:bg-surface-muted text-ink-muted dark:text-ink-muted hover:bg-surface-muted dark:hover:bg-surface-hover hover:text-ink dark:hover:text-ink'
+                            : 'bg-surface-raised dark:bg-surface-muted text-ink-muted dark:text-ink-muted hover:bg-surface-muted dark:hover:bg-surface-hover hover:text-ink dark:hover:text-ink'
                         }`}
                       >
                         {localizeDigits(yr)}
@@ -363,7 +363,7 @@ export const MaterialExpressiveDatePicker: React.FC<MaterialExpressiveDatePicker
                         <div
                           key={idx}
                           title={weekdaysTitles[idx]}
-                          className="text-[11px] font-bold text-ink-muted dark:text-ink-muted py-1"
+                          className="text-xs font-bold text-ink-muted dark:text-ink-muted py-1"
                         >
                           {day}
                         </div>
@@ -405,14 +405,14 @@ export const MaterialExpressiveDatePicker: React.FC<MaterialExpressiveDatePicker
                 <button
                   type="button"
                   onClick={handleClose}
-                  className="px-4 py-2 rounded-full text-xs font-bold text-ink dark:text-ink bg-white dark:bg-surface-muted border border-line-strong dark:border-line-strong hover:bg-surface-hover dark:hover:bg-surface-hover transition-colors cursor-pointer"
+                  className="px-4 py-2 rounded-full text-xs font-bold text-ink dark:text-ink bg-surface-raised dark:bg-surface-muted border border-line-strong dark:border-line-strong hover:bg-surface-hover dark:hover:bg-surface-hover transition-colors cursor-pointer"
                 >
                   {t('common.cancel', 'Cancel')}
                 </button>
                 <button
                   type="button"
                   onClick={handleConfirm}
-                  className="px-5 py-2 rounded-full bg-accent hover:bg-accent-hover text-accent-fg text-xs font-bold shadow-xs flex items-center gap-1.5 transition-all"
+                  className="px-5 py-2 rounded-full press bg-accent hover:bg-accent-hover text-accent-fg text-xs font-bold shadow-xs flex items-center gap-1.5 transition"
                 >
                   <Check className="w-3.5 h-3.5 stroke-[2.5]" />
                   <span>{t('date.confirmDate', 'Select Date')}</span>

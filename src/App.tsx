@@ -3,27 +3,53 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef, lazy, Suspense } from 'react';
 import { motion, AnimatePresence, MotionConfig } from 'motion/react';
-import { Plus, Sparkles, Hourglass } from 'lucide-react';
+import { Plus, Sparkles, Loader2 } from 'lucide-react';
 import { Habit, BujoEntry, FocusSession, UserPreferences, BrainDumpItem, ActiveSection, DEFAULT_NAV_ORDER, hasActiveAiKey, SpaceItem, SensoryTier, TimeTask, TimeLog, TimeTrackerLaunchRequest } from './types';
 import { storage, getTodayDateString } from './utils/storage';
 import { soundEngine } from './utils/audioSynth';
 import { applyThemeToDocument, DEFAULT_ACCENT_COLOR } from './utils/themeColors';
 import { I18nProvider, DEFAULT_LOCALE, getLocaleMeta, isRTL, translate } from './utils/i18n';
 import { UiPrefsProvider } from './utils/uiPrefs';
-import { usePrefersReducedMotion, setRuntimeMotionState, FADE_TRANSITION, FAST_FADE } from './utils/motion';
+import { usePrefersReducedMotion, setRuntimeMotionState, getMotionPresets, presence, TRANSITION } from './utils/motion';
 import { Navigation } from './components/Navigation';
-import { BrainDump } from './components/BrainDump/BrainDump';
-import { HabitTracker } from './components/HabitTracker/HabitTracker';
-import { BulletJournal } from './components/BulletJournal/BulletJournal';
-import { Planner } from './components/Planner/Planner';
-import { FocusTracker } from './components/FocusTracker/FocusTracker';
-import { SpaceItemsView } from './components/Spaces/SpaceItemsView';
-import { SettingsSection } from './components/SettingsSection';
-import { ParalysisBusterModal } from './components/ParalysisBusterModal';
-import { GroundingModal } from './components/GroundingModal';
-import { EnergyStatusModal } from './components/EnergyStatusModal';
+
+// Code-split sections & modals: each view (and its heavy deps such as aiScheduler)
+// is fetched on demand so the initial bundle only carries the app shell.
+const loadBrainDump = () => import('./components/BrainDump/BrainDump');
+const loadHabitTracker = () => import('./components/HabitTracker/HabitTracker');
+const loadBulletJournal = () => import('./components/BulletJournal/BulletJournal');
+const loadPlanner = () => import('./components/Planner/Planner');
+const loadFocusTracker = () => import('./components/FocusTracker/FocusTracker');
+const loadSpaceItemsView = () => import('./components/Spaces/SpaceItemsView');
+const loadSettingsSection = () => import('./components/SettingsSection');
+const loadParalysisBusterModal = () => import('./components/ParalysisBusterModal');
+const loadGroundingModal = () => import('./components/GroundingModal');
+const loadEnergyStatusModal = () => import('./components/EnergyStatusModal');
+
+const BrainDump = lazy(() => loadBrainDump().then((m) => ({ default: m.BrainDump })));
+const HabitTracker = lazy(() => loadHabitTracker().then((m) => ({ default: m.HabitTracker })));
+const BulletJournal = lazy(() => loadBulletJournal().then((m) => ({ default: m.BulletJournal })));
+const Planner = lazy(() => loadPlanner().then((m) => ({ default: m.Planner })));
+const FocusTracker = lazy(() => loadFocusTracker().then((m) => ({ default: m.FocusTracker })));
+const SpaceItemsView = lazy(() => loadSpaceItemsView().then((m) => ({ default: m.SpaceItemsView })));
+const SettingsSection = lazy(() => loadSettingsSection().then((m) => ({ default: m.SettingsSection })));
+const ParalysisBusterModal = lazy(() => loadParalysisBusterModal().then((m) => ({ default: m.ParalysisBusterModal })));
+const GroundingModal = lazy(() => loadGroundingModal().then((m) => ({ default: m.GroundingModal })));
+const EnergyStatusModal = lazy(() => loadEnergyStatusModal().then((m) => ({ default: m.EnergyStatusModal })));
+
+const PREFETCH_LOADERS = [
+  loadPlanner, loadBulletJournal, loadHabitTracker, loadSpaceItemsView, loadBrainDump,
+  loadSettingsSection, loadParalysisBusterModal, loadGroundingModal, loadEnergyStatusModal,
+];
+
+/** Returns true once `flag` has been true at least once (keeps modals mounted for exit animations). */
+function useLatch(flag: boolean): boolean {
+  const [latched, setLatched] = useState(flag);
+  if (flag && !latched) setLatched(true);
+  return latched || flag;
+}
 
 export default function App() {
   const [prefs, setPrefs] = useState<UserPreferences>(() => storage.getPreferences());
@@ -74,6 +100,22 @@ export default function App() {
 
   const isAnyModalOpen = isSubModalOpen || isParalysisOpen || isGroundingOpen || isStatusModalOpen;
 
+  // Warm the remaining section/modal chunks once the browser is idle so later navigation is instant.
+  useEffect(() => {
+    const prefetch = () => PREFETCH_LOADERS.forEach((load) => { load().catch(() => {}); });
+    const w = window as Window & { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number; cancelIdleCallback?: (id: number) => void };
+    if (typeof w.requestIdleCallback === 'function') {
+      const id = w.requestIdleCallback(prefetch, { timeout: 3000 });
+      return () => w.cancelIdleCallback?.(id);
+    }
+    const timer = window.setTimeout(prefetch, 1500);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  const hasOpenedParalysis = useLatch(isParalysisOpen);
+  const hasOpenedGrounding = useLatch(isGroundingOpen);
+  const hasOpenedStatus = useLatch(isStatusModalOpen);
+
   // Sync dark theme & dynamic accent colors on document element
   useEffect(() => {
     const isDark = prefs.theme === 'dark';
@@ -83,6 +125,11 @@ export default function App() {
       document.documentElement.classList.remove('dark');
     }
     applyThemeToDocument(prefs.accentColor || DEFAULT_ACCENT_COLOR, isDark);
+    // The in-app theme overrides the OS scheme: sync every theme-color meta (light/dark media variants)
+    const themeMetas = document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]');
+    const lightColor = themeMetas[0]?.content || DEFAULT_ACCENT_COLOR;
+    const darkColor = getComputedStyle(document.documentElement).getPropertyValue('--app-canvas').trim() || '#121B11';
+    themeMetas.forEach((meta) => meta.setAttribute('content', isDark ? darkColor : lightColor));
   }, [prefs.theme, prefs.accentColor]);
 
   // Sync Language & RTL direction on document element
@@ -97,6 +144,7 @@ export default function App() {
   const configuredSensoryTier: SensoryTier = prefs.sensoryTier || 'calm';
   const effectiveReduceMotion = Boolean(prefs.reduceMotion) || osPrefersReducedMotion || configuredSensoryTier === 'minimal';
   const effectiveSensoryTier: SensoryTier = effectiveReduceMotion ? 'minimal' : configuredSensoryTier;
+  const motionPresets = getMotionPresets({ reduceMotion: effectiveReduceMotion, sensoryTier: effectiveSensoryTier });
 
   // Sync motion & sensory tier globally for CSS, MotionConfig, and non-React feedback helpers
   useEffect(() => {
@@ -175,7 +223,7 @@ export default function App() {
 
   const handleSendSingleToJournal = (entry: Partial<BujoEntry>) => {
     const newEntry: BujoEntry = {
-      id: `bujo-${Date.now()}`,
+      id: `bujo-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
       date: entry.date || getTodayDateString(),
       type: entry.type || 'task',
       status: entry.status || 'open',
@@ -185,7 +233,13 @@ export default function App() {
       createdAt: Date.now(),
       linkedItemId: entry.linkedItemId,
     };
-    handleUpdateBujoEntries([newEntry, ...bujoEntries]);
+    // Functional update: callers (e.g. "import all" in Brain Dump) may call this several times
+    // in one tick; using the closed-over bujoEntries would keep only the last entry.
+    setBujoEntries((prev) => {
+      const next = [newEntry, ...prev];
+      storage.saveBujoEntries(next);
+      return next;
+    });
   };
 
   const handleUpdateBrainDump = (newItems: BrainDumpItem[]) => {
@@ -320,8 +374,11 @@ export default function App() {
         return {
           id: 'fab-generate-schedule',
           label: translate(lang, 'fab.generateSchedule', 'Generate schedule with AI'),
+          visibleLabel: isPlannerGenerating
+            ? translate(lang, 'a11y.fabGenerating', 'Generating…')
+            : translate(lang, 'a11y.fabGenerateShort', 'Generate'),
           icon: isPlannerGenerating ? (
-            <Hourglass className="w-5 h-5 text-accent-fg opacity-80" />
+            <Loader2 className="w-5 h-5 text-accent-fg opacity-80 motion-safe:animate-spin" aria-hidden="true" />
           ) : (
             <Sparkles className="w-6 h-6 stroke-[2.2]" />
           ),
@@ -369,13 +426,19 @@ export default function App() {
   };
 
   return (
-    <MotionConfig reducedMotion={effectiveReduceMotion ? 'always' : 'user'}>
+    <MotionConfig reducedMotion={effectiveReduceMotion ? 'always' : 'user'} transition={TRANSITION.base}>
       <I18nProvider
         language={prefs.language || 'en'}
         onLanguageChange={(lang) => handleUpdatePrefs({ language: lang })}
       >
         <UiPrefsProvider hideExtraInfo={Boolean(prefs.hideExtraInfo)}>
-        <div className={`min-h-screen transition-colors duration-200 ease-out ${prefs.theme === 'dark' ? 'dark bg-canvas text-ink' : 'bg-canvas text-ink'}`}>
+        <div className={`min-h-dvh transition-colors duration-200 ease-out ${prefs.theme === 'dark' ? 'dark bg-canvas text-ink' : 'bg-canvas text-ink'}`}>
+        <a
+          href="#main-content"
+          className="sr-only focus:not-sr-only focus:fixed focus:top-[max(env(safe-area-inset-top),0.75rem)] focus:start-3 focus:z-[60] focus:px-4 focus:py-3 focus:rounded-xl focus:bg-surface-raised focus:text-ink focus:font-bold focus:shadow-xl focus:border focus:border-line"
+        >
+          {translate(lang, 'a11y.skipToContent', 'Skip to main content')}
+        </a>
         {/* Main Workspace Layout with Desktop Navigation Rail & Content Area */}
         <div className="flex-1 md:flex w-full">
           <Navigation
@@ -391,7 +454,7 @@ export default function App() {
           />
 
           {/* Main Content Area */}
-          <main id="main-content" className="flex-1 min-w-0 relative pt-[max(env(safe-area-inset-top),1rem)] sm:pt-6 pb-36 sm:pb-32 md:pb-24">
+          <main id="main-content" tabIndex={-1} className="focus:outline-none flex-1 min-w-0 relative pt-[max(env(safe-area-inset-top),1rem)] sm:pt-6 pb-36 sm:pb-32 md:pb-24">
             <AnimatePresence
               mode="wait"
               onExitComplete={() => {
@@ -403,11 +466,9 @@ export default function App() {
               {viewPhase === 'non-focus' && activeSection === 'planner' && (
                 <motion.div
                   key={`planner-${dataVersion}`}
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  exit={{ opacity: 0 }}
-                  transition={FADE_TRANSITION}
+                  {...presence(motionPresets.section)}
                 >
+                  <Suspense fallback={null}>
                   <Planner
                     key={`planner-inner-${dataVersion}`}
                     entries={bujoEntries}
@@ -418,17 +479,16 @@ export default function App() {
                     onOpenSettings={handleOpenSettings}
                     onGeneratingChange={setIsPlannerGenerating}
                   />
+                  </Suspense>
                 </motion.div>
               )}
 
               {viewPhase === 'non-focus' && activeSection === 'journal' && (
                 <motion.div
                   key="journal"
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  exit={{ opacity: 0 }}
-                  transition={FADE_TRANSITION}
+                  {...presence(motionPresets.section)}
                 >
+                  <Suspense fallback={null}>
                   <BulletJournal
                     entries={bujoEntries}
                     onUpdateEntries={handleUpdateBujoEntries}
@@ -441,17 +501,16 @@ export default function App() {
                     prefs={prefs}
                     spaceItems={spaceItems}
                   />
+                  </Suspense>
                 </motion.div>
               )}
 
               {viewPhase === 'non-focus' && activeSection === 'habits' && (
                 <motion.div
                   key="habits"
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  exit={{ opacity: 0 }}
-                  transition={FADE_TRANSITION}
+                  {...presence(motionPresets.section)}
                 >
+                  <Suspense fallback={null}>
                   <HabitTracker
                     habits={habits}
                     onUpdateHabits={handleUpdateHabits}
@@ -462,17 +521,16 @@ export default function App() {
                     onUpdateCardFields={(habitCardFields) => handleUpdatePrefs({ habitCardFields })}
                     spaceItems={spaceItems}
                   />
+                  </Suspense>
                 </motion.div>
               )}
 
               {viewPhase === 'non-focus' && activeSection === 'spaces' && (
                 <motion.div
                   key="spaces"
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  exit={{ opacity: 0 }}
-                  transition={FADE_TRANSITION}
+                  {...presence(motionPresets.section)}
                 >
+                  <Suspense fallback={null}>
                   <SpaceItemsView
                     items={spaceItems}
                     bujoEntries={bujoEntries}
@@ -492,17 +550,16 @@ export default function App() {
                     onStartTimeTracker={handleStartTimeTracker}
                     onDetailViewChange={setIsSpaceDetailOpen}
                   />
+                  </Suspense>
                 </motion.div>
               )}
 
               {viewPhase === 'non-focus' && activeSection === 'braindump' && (
                 <motion.div
                   key="braindump"
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  exit={{ opacity: 0 }}
-                  transition={FADE_TRANSITION}
+                  {...presence(motionPresets.section)}
                 >
+                  <Suspense fallback={null}>
                   <BrainDump
                     items={brainDumpItems}
                     onUpdateItems={handleUpdateBrainDump}
@@ -512,17 +569,16 @@ export default function App() {
                     hasApiKey={hasActiveAiKey(prefs)}
                     spaceItems={spaceItems}
                   />
+                  </Suspense>
                 </motion.div>
               )}
 
               {viewPhase === 'non-focus' && activeSection === 'settings' && (
                 <motion.div
                   key="settings"
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  exit={{ opacity: 0 }}
-                  transition={FADE_TRANSITION}
+                  {...presence(motionPresets.section)}
                 >
+                  <Suspense fallback={null}>
                   <SettingsSection
                     prefs={prefs}
                     onUpdatePrefs={handleUpdatePrefs}
@@ -532,6 +588,7 @@ export default function App() {
                       navigateToSection(previousSection !== 'settings' ? previousSection : fallback);
                     }}
                   />
+                  </Suspense>
                 </motion.div>
               )}
             </AnimatePresence>
@@ -541,7 +598,7 @@ export default function App() {
               id="focus-section-container"
               initial={false}
               animate={{ opacity: viewPhase === 'focus' ? 1 : 0 }}
-              transition={effectiveReduceMotion ? { duration: 0 } : FADE_TRANSITION}
+              transition={effectiveReduceMotion ? TRANSITION.none : TRANSITION.base}
               onAnimationComplete={() => {
                 if (viewPhaseRef.current === 'exiting-from-focus') {
                   setViewPhase('non-focus');
@@ -549,7 +606,9 @@ export default function App() {
               }}
               className={viewPhase === 'focus' || viewPhase === 'exiting-from-focus' ? 'block' : 'hidden'}
               aria-hidden={viewPhase !== 'focus'}
+              inert={viewPhase !== 'focus'}
             >
+              <Suspense fallback={null}>
               <FocusTracker
                 key={`focus-${dataVersion}`}
                 sessions={focusSessions}
@@ -575,47 +634,48 @@ export default function App() {
                 timeTrackerLaunchRequest={timeTrackerLaunchRequest}
                 onConsumeTimeTrackerLaunchRequest={() => setTimeTrackerLaunchRequest(null)}
               />
+              </Suspense>
             </motion.div>
           </main>
         </div>
 
-        {/* Unified Floating Action Button (FAB) anchored to Bottom Right (LTR) or Bottom Left (RTL) */}
+        {/* Unified Floating Action Button (FAB) anchored to the inline-end bottom corner; extended (icon + label) on md+ */}
         <AnimatePresence>
           {fabConfig && !isAnyModalOpen && (
             <motion.button
               id={fabConfig.id}
               type="button"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={FADE_TRANSITION}
+              {...presence(motionPresets.fadeUp)}
+              {...motionPresets.press}
               onClick={handleFabClick}
               disabled={activeSection === 'planner' && isPlannerGenerating}
-              className={`fixed bottom-24 sm:bottom-8 z-30 w-14 h-14 rounded-2xl bg-accent hover:bg-accent-hover text-accent-fg flex items-center justify-center shadow-xl border border-accent-edge select-none touch-manipulation cursor-pointer disabled:opacity-80 transition-colors duration-150 ease-out ${
-                isRTL(prefs.language)
-                  ? 'left-5 sm:left-8 right-auto'
-                  : 'right-5 sm:right-8 left-auto'
-              }`}
+              className="fixed bottom-[calc(5.5rem+env(safe-area-inset-bottom))] md:bottom-8 end-5 md:end-8 z-30 h-14 min-w-14 md:px-5 gap-2 rounded-2xl bg-accent hover:bg-accent-hover text-accent-fg flex items-center justify-center shadow-xl border border-accent-edge select-none touch-manipulation cursor-pointer disabled:opacity-80 transition-colors duration-150 ease-out"
               aria-label={fabConfig.label}
+              aria-busy={fabConfig.id === 'fab-generate-schedule' && isPlannerGenerating ? true : undefined}
               title={fabConfig.label}
             >
               <AnimatePresence mode="wait" initial={false}>
                 <motion.div
                   key={fabConfig.iconKey}
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  exit={{ opacity: 0 }}
-                  transition={FAST_FADE}
+                  initial={{ opacity: 0, scale: motionPresets.reduced ? 1 : 0.8 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={{ opacity: 0, scale: motionPresets.reduced ? 1 : 0.8 }}
+                  transition={TRANSITION.fast}
                   className="flex items-center justify-center"
                 >
                   {fabConfig.icon}
                 </motion.div>
               </AnimatePresence>
+              <span aria-hidden="true" className="hidden md:inline text-sm font-bold whitespace-nowrap">
+                {fabConfig.visibleLabel ?? fabConfig.label}
+              </span>
             </motion.button>
           )}
         </AnimatePresence>
 
-        {/* Modals */}
+        {/* Modals (lazy; mounted after first open so exit animations still play) */}
+        <Suspense fallback={null}>
+        {hasOpenedParalysis && (
         <ParalysisBusterModal
           isOpen={isParalysisOpen}
           onClose={() => setIsParalysisOpen(false)}
@@ -624,18 +684,24 @@ export default function App() {
           currentEnergy={prefs.currentEnergy}
           onStartFocus={handleSendToFocusTimer}
         />
+        )}
 
+        {hasOpenedGrounding && (
         <GroundingModal
           isOpen={isGroundingOpen}
           onClose={() => setIsGroundingOpen(false)}
         />
+        )}
 
+        {hasOpenedStatus && (
         <EnergyStatusModal
           isOpen={isStatusModalOpen}
           onClose={() => setIsStatusModalOpen(false)}
           prefs={prefs}
           onUpdatePrefs={handleUpdatePrefs}
         />
+        )}
+        </Suspense>
 
         </div>
         </UiPrefsProvider>

@@ -10,7 +10,7 @@ import {
 } from 'lucide-react';
 import { soundEngine } from '../../utils/audioSynth';
 import { useI18n } from '../../utils/i18n';
-import { FADE_TRANSITION } from '../../utils/motion';
+import { FADE_TRANSITION, presetProps } from '../../utils/motion';
 
 interface MaterialExpressiveTimePickerProps {
   value: string; // "HH:mm" in 24h format e.g. "14:30", or ""
@@ -223,7 +223,7 @@ export const MaterialExpressiveTimePicker: React.FC<MaterialExpressiveTimePicker
               soundEngine.playPop();
               onChange('');
             }}
-            className="p-1.5 rounded-full text-ink-muted dark:text-ink-muted hover:text-[#B3261E] hover:bg-surface-muted dark:hover:bg-surface-sunk transition-colors cursor-pointer"
+            className="p-1.5 rounded-full text-ink-muted dark:text-ink-muted hover:text-danger hover:bg-surface-muted dark:hover:bg-surface-sunk transition-colors cursor-pointer"
             title={t('timePicker.clearTime', 'Clear time')}
             aria-label={t('timePicker.clearTime', 'Clear time')}
           >
@@ -240,23 +240,21 @@ export const MaterialExpressiveTimePicker: React.FC<MaterialExpressiveTimePicker
               <div
                 dir={isRtl ? 'rtl' : 'ltr'}
                 onClick={handleClose}
-                className="fixed inset-0 z-[70] flex items-center justify-center p-3 sm:p-4 bg-black/40 backdrop-blur-xs"
+                className="fixed inset-0 z-[70] flex items-center justify-center p-3 sm:p-4"
               >
+                <motion.div aria-hidden="true" {...presetProps('backdrop')} className="absolute inset-0 -z-10 bg-black/40 backdrop-blur-xs" />
                 <motion.div
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  exit={{ opacity: 0 }}
-                  transition={FADE_TRANSITION}
+                  {...presetProps('dialog')}
                   onClick={(e) => e.stopPropagation()}
                   role="dialog"
                   aria-modal="true"
                   aria-label={resolvedLabel}
-                  className="w-full max-w-xs sm:max-w-sm rounded-[28px] bg-white dark:bg-surface border border-line dark:border-line shadow-2xl overflow-hidden flex flex-col text-start"
+                  className="w-full max-w-xs sm:max-w-sm rounded-card bg-surface-raised dark:bg-surface border border-line dark:border-line shadow-2xl overflow-hidden flex flex-col text-start"
                 >
                   {/* MD3 Header */}
                   <div className="px-6 pt-5 pb-3 bg-surface-muted dark:bg-surface-sunk border-b border-line dark:border-line">
                     <div className="flex items-center justify-between mb-2">
-                      <span className="text-[11px] font-extrabold uppercase tracking-widest rtl:tracking-normal text-ink-muted dark:text-ink-muted">
+                      <span className="text-xs font-extrabold uppercase tracking-widest rtl:tracking-normal text-ink-muted dark:text-ink-muted">
                         {resolvedLabel}
                       </span>
                       <button
@@ -286,7 +284,7 @@ export const MaterialExpressiveTimePicker: React.FC<MaterialExpressiveTimePicker
                           className={`px-4 py-2 rounded-2xl text-3xl font-extrabold font-display tabular-nums transition-colors duration-150 ease-out cursor-pointer ${
                             activeUnit === 'hour'
                               ? 'bg-accent text-accent-fg shadow-md ring-2 ring-accent'
-                              : 'bg-white dark:bg-surface-muted text-ink dark:text-ink border border-line dark:border-line'
+                              : 'bg-surface-raised dark:bg-surface-muted text-ink dark:text-ink border border-line dark:border-line'
                           }`}
                         >
                           {localizeDigits(hour12 < 10 ? `0${hour12}` : `${hour12}`)}
@@ -309,7 +307,7 @@ export const MaterialExpressiveTimePicker: React.FC<MaterialExpressiveTimePicker
                           className={`px-4 py-2 rounded-2xl text-3xl font-extrabold font-display tabular-nums transition-colors duration-150 ease-out cursor-pointer ${
                             activeUnit === 'minute'
                               ? 'bg-accent text-accent-fg shadow-md ring-2 ring-accent'
-                              : 'bg-white dark:bg-surface-muted text-ink dark:text-ink border border-line dark:border-line'
+                              : 'bg-surface-raised dark:bg-surface-muted text-ink dark:text-ink border border-line dark:border-line'
                           }`}
                         >
                           {localizeDigits(minute < 10 ? `0${minute}` : `${minute}`)}
@@ -325,10 +323,10 @@ export const MaterialExpressiveTimePicker: React.FC<MaterialExpressiveTimePicker
                             soundEngine.playPop();
                             setPeriod('AM');
                           }}
-                          className={`px-2.5 py-1 rounded-xl text-xs font-black transition-all cursor-pointer ${
+                          className={`px-2.5 py-1 rounded-xl text-xs font-black transition cursor-pointer ${
                             period === 'AM'
                               ? 'bg-accent text-accent-fg shadow-xs'
-                              : 'bg-white dark:bg-surface-muted text-ink dark:text-ink border border-line-strong dark:border-line-strong hover:bg-surface-hover dark:hover:bg-surface-hover'
+                              : 'bg-surface-raised dark:bg-surface-muted text-ink dark:text-ink border border-line-strong dark:border-line-strong hover:bg-surface-hover dark:hover:bg-surface-hover'
                           }`}
                         >
                           {amLabel}
@@ -340,10 +338,10 @@ export const MaterialExpressiveTimePicker: React.FC<MaterialExpressiveTimePicker
                             soundEngine.playPop();
                             setPeriod('PM');
                           }}
-                          className={`px-2.5 py-1 rounded-xl text-xs font-black transition-all cursor-pointer ${
+                          className={`px-2.5 py-1 rounded-xl text-xs font-black transition cursor-pointer ${
                             period === 'PM'
                               ? 'bg-accent text-accent-fg shadow-xs'
-                              : 'bg-white dark:bg-surface-muted text-ink dark:text-ink border border-line-strong dark:border-line-strong hover:bg-surface-hover dark:hover:bg-surface-hover'
+                              : 'bg-surface-raised dark:bg-surface-muted text-ink dark:text-ink border border-line-strong dark:border-line-strong hover:bg-surface-hover dark:hover:bg-surface-hover'
                           }`}
                         >
                           {pmLabel}
@@ -369,7 +367,7 @@ export const MaterialExpressiveTimePicker: React.FC<MaterialExpressiveTimePicker
                             soundEngine.playPop();
                             setViewMode(viewMode === 'dial' ? 'presets' : 'dial');
                           }}
-                          className="px-2 py-1 rounded-xl text-[11px] font-bold bg-surface-muted dark:bg-surface-muted text-accent-text dark:text-accent border border-line dark:border-line hover:bg-accent-tint-hover transition-colors flex items-center gap-1 cursor-pointer"
+                          className="px-2 py-1 rounded-xl text-xs font-bold bg-surface-muted dark:bg-surface-muted text-accent-text dark:text-accent border border-line dark:border-line hover:bg-accent-tint-hover transition-colors flex items-center gap-1 cursor-pointer"
                         >
                           {viewMode === 'dial' ? (
                             <>
@@ -460,7 +458,7 @@ export const MaterialExpressiveTimePicker: React.FC<MaterialExpressiveTimePicker
                           <button
                             type="button"
                             onClick={handleSetCurrentTime}
-                            className="px-2 py-2 rounded-xl text-xs font-bold bg-white dark:bg-surface-muted text-ink dark:text-ink border border-line dark:border-line hover:bg-surface-muted dark:hover:bg-line transition-colors cursor-pointer"
+                            className="px-2 py-2 rounded-xl text-xs font-bold bg-surface-raised dark:bg-surface-muted text-ink dark:text-ink border border-line dark:border-line hover:bg-surface-muted dark:hover:bg-line transition-colors cursor-pointer"
                           >
                             {t('timePicker.now', 'Now')}
                           </button>
@@ -483,7 +481,7 @@ export const MaterialExpressiveTimePicker: React.FC<MaterialExpressiveTimePicker
                                 setPeriod(item.p);
                                 soundEngine.playPop();
                               }}
-                              className="px-2 py-2 rounded-xl text-xs font-bold bg-white dark:bg-surface-muted text-ink dark:text-ink border border-line dark:border-line hover:bg-surface-muted dark:hover:bg-line transition-colors flex items-center justify-center cursor-pointer"
+                              className="px-2 py-2 rounded-xl text-xs font-bold bg-surface-raised dark:bg-surface-muted text-ink dark:text-ink border border-line dark:border-line hover:bg-surface-muted dark:hover:bg-line transition-colors flex items-center justify-center cursor-pointer"
                             >
                               {renderTimeDisplay(item.h, item.m, item.p, true)}
                             </button>
@@ -517,7 +515,7 @@ export const MaterialExpressiveTimePicker: React.FC<MaterialExpressiveTimePicker
                         <button
                           type="button"
                           onClick={handleClear}
-                          className="px-3 py-1.5 rounded-full text-xs font-bold text-[#B3261E] hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors cursor-pointer"
+                          className="px-3 py-1.5 rounded-full text-xs font-bold text-danger hover:bg-danger-soft transition-colors cursor-pointer"
                         >
                           {t('timePicker.clear', 'Clear')}
                         </button>
@@ -528,14 +526,14 @@ export const MaterialExpressiveTimePicker: React.FC<MaterialExpressiveTimePicker
                       <button
                         type="button"
                         onClick={handleClose}
-                        className="px-3.5 py-2 rounded-full text-xs font-bold text-ink dark:text-ink bg-white dark:bg-surface-muted border border-line-strong dark:border-line-strong hover:bg-surface-hover dark:hover:bg-surface-hover transition-colors cursor-pointer"
+                        className="px-3.5 py-2 rounded-full text-xs font-bold text-ink dark:text-ink bg-surface-raised dark:bg-surface-muted border border-line-strong dark:border-line-strong hover:bg-surface-hover dark:hover:bg-surface-hover transition-colors cursor-pointer"
                       >
                         {t('common.cancel', 'Cancel')}
                       </button>
                       <button
                         type="button"
                         onClick={handleConfirm}
-                        className="px-4 py-2 rounded-full bg-accent hover:bg-accent-hover text-accent-fg text-xs font-bold shadow-xs flex items-center gap-1.5 transition-all cursor-pointer"
+                        className="px-4 py-2 rounded-full press bg-accent hover:bg-accent-hover text-accent-fg text-xs font-bold shadow-xs flex items-center gap-1.5 transition cursor-pointer"
                       >
                         <Check className="w-3.5 h-3.5 stroke-[2.5]" />
                         <span>{t('timePicker.setTime', 'Set Time')}</span>

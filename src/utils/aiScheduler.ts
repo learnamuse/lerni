@@ -22,7 +22,7 @@ import {
   isHabitActiveOnDate,
   Language,
 } from '../types';
-import { formatDateDisplay, shiftDate } from './dateUtils';
+import { formatDateDisplay, getTodayKey, shiftDate } from './dateUtils';
 import { DEFAULT_LOCALE, getLocaleMeta, translate } from '../locales';
 
 export interface GenerateScheduleParams {
@@ -658,7 +658,7 @@ Return ONLY a valid JSON object matching this exact structure (no markdown fence
     const rawBlocks = Array.isArray(scheduleData?.scheduleBlocks) ? scheduleData.scheduleBlocks.slice(0, 100) : [];
 
     const plan: DayPlan = {
-      date: normalizeDateYYYYMMDD(targetDate, new Date().toISOString().slice(0, 10)),
+      date: normalizeDateYYYYMMDD(targetDate, getTodayKey()),
       summary: String(scheduleData?.summary || 'Optimized energy-aware daily schedule created.').slice(0, 1000),
       predictedEnergyRhythm: {
         morning: validEnergy.includes(scheduleData?.predictedEnergyRhythm?.morning) ? scheduleData.predictedEnergyRhythm.morning : 'medium',
@@ -1433,7 +1433,7 @@ export function parseScheduleFromAiResponse(rawInput: string, fallbackDate: stri
   const calculatedFocus = scheduleBlocks.filter(b => !b.isBreak).reduce((acc, b) => acc + b.durationMinutes, 0);
   const calculatedBreak = scheduleBlocks.filter(b => b.isBreak).reduce((acc, b) => acc + b.durationMinutes, 0);
 
-  const safeFallbackDate = normalizeDateYYYYMMDD(fallbackDate, new Date().toISOString().slice(0, 10));
+  const safeFallbackDate = normalizeDateYYYYMMDD(fallbackDate, getTodayKey());
 
   const plan: DayPlan = {
     date: normalizeDateYYYYMMDD(parsed.date, safeFallbackDate),

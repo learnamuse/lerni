@@ -68,6 +68,16 @@ class SoundEngine {
       }
       this.currentSourceNode = null;
     }
+    // Disconnect the per-session gain node too; otherwise each play/stop cycle leaves
+    // a gain (and its filter) attached to the destination.
+    if (this.gainNode) {
+      try {
+        this.gainNode.disconnect();
+      } catch (e) {
+        // ignore
+      }
+      this.gainNode = null;
+    }
     this.currentType = 'off';
   }
 

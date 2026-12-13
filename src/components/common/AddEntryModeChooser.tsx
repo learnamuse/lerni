@@ -3,7 +3,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { PenLine, Mic, ChevronRight } from 'lucide-react';
 import { soundEngine } from '../../utils/audioSynth';
 import { useI18n } from '../../utils/i18n';
-import { FADE_TRANSITION, FAST_FADE } from '../../utils/motion';
+import { presetProps } from '../../utils/motion';
 
 interface AddEntryModeChooserProps {
   isOpen: boolean;
@@ -33,6 +33,12 @@ export const AddEntryModeChooser: React.FC<AddEntryModeChooserProps> = ({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, onClose]);
 
+  // Bottom-anchored on phones (slides up), centered dialog from `sm` up.
+  const isBottomSheet =
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    !window.matchMedia('(min-width: 640px)').matches;
+
   const title = mode === 'journal' ? t('addChooser.journalTitle') : t('addChooser.habitTitle');
 
   return (
@@ -46,10 +52,7 @@ export const AddEntryModeChooser: React.FC<AddEntryModeChooserProps> = ({
         >
           {/* Backdrop */}
           <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={FAST_FADE}
+            {...presetProps('backdrop')}
             onClick={() => {
               soundEngine.playPop();
               onClose();
@@ -60,11 +63,8 @@ export const AddEntryModeChooser: React.FC<AddEntryModeChooserProps> = ({
           {/* Simplified Chooser Card */}
           <motion.div
             id={`add-mode-chooser-${mode}`}
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={FADE_TRANSITION}
-            className="relative z-10 w-full sm:max-w-md rounded-t-[28px] sm:rounded-[28px] bg-canvas-soft dark:bg-canvas border border-line dark:border-line shadow-2xl p-4 sm:p-5"
+            {...presetProps(isBottomSheet ? 'sheet' : 'dialog')}
+            className="relative z-10 w-full sm:max-w-md rounded-t-card sm:rounded-card bg-canvas-soft dark:bg-canvas border border-line dark:border-line shadow-2xl p-4 sm:p-5"
           >
             <div className="space-y-3">
               {/* 1. Manual Addition */}
@@ -75,7 +75,7 @@ export const AddEntryModeChooser: React.FC<AddEntryModeChooserProps> = ({
                   soundEngine.playPop();
                   onSelectManual();
                 }}
-                className="w-full min-h-[100px] p-5 rounded-2xl bg-white dark:bg-surface border border-line dark:border-line hover:border-accent dark:hover:border-accent/70 text-start flex items-center gap-4 transition-colors duration-150 ease-out cursor-pointer group"
+                className="press w-full min-h-[100px] p-5 rounded-2xl bg-surface-raised dark:bg-surface border border-line dark:border-line hover:border-accent dark:hover:border-accent/70 text-start flex items-center gap-4 transition-colors duration-150 ease-out cursor-pointer group"
               >
                 <div className="w-14 h-14 rounded-2xl bg-surface-muted dark:bg-surface-muted text-accent-text dark:text-accent flex items-center justify-center shrink-0">
                   <PenLine className="w-6 h-6" />
@@ -94,7 +94,7 @@ export const AddEntryModeChooser: React.FC<AddEntryModeChooserProps> = ({
                   soundEngine.playPop();
                   onSelectVoice();
                 }}
-                className="w-full min-h-[100px] p-5 rounded-2xl bg-white dark:bg-surface border border-accent/60 dark:border-accent/40 hover:border-accent text-start flex items-center gap-4 transition-colors duration-150 ease-out cursor-pointer group"
+                className="press w-full min-h-[100px] p-5 rounded-2xl bg-surface-raised dark:bg-surface border border-accent/60 dark:border-accent/40 hover:border-accent text-start flex items-center gap-4 transition-colors duration-150 ease-out cursor-pointer group"
               >
                 <div className="w-14 h-14 rounded-2xl bg-accent text-accent-fg flex items-center justify-center shrink-0">
                   <Mic className="w-6 h-6" />

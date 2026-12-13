@@ -1,12 +1,13 @@
-import React, { useState, useEffect } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
+import React, { useState, useEffect, useId } from 'react';
+import { motion, AnimatePresence, useIsPresent } from 'motion/react';
 import { ArrowLeft, Sparkles, Play, CheckCircle2, Circle, RefreshCw, AlertCircle } from 'lucide-react';
 import { BujoEntry, Language, MicroStep } from '../types';
 import { soundEngine } from '../utils/audioSynth';
 import { DEFAULT_LOCALE, translate, useI18n } from '../utils/i18n';
-import { FADE_TRANSITION, FAST_FADE, triggerCelebration } from '../utils/motion';
+import { FADE_TRANSITION, FAST_FADE, triggerCelebration, useMotionPresets, presence } from '../utils/motion';
 import { useUiPrefs } from '../utils/uiPrefs';
 import { FloatingInput } from './common/FloatingField';
+import { useDialog } from './common/useDialog';
 
 interface UnstickModalProps {
   entry: BujoEntry | null;
@@ -90,7 +91,7 @@ export const getLocalizedStepTip = (
   return translate(resolveLang(langOrIsPersian), key, tip);
 };
 
-export const UnstickModal: React.FC<UnstickModalProps> = ({
+const UnstickModalInner: React.FC<UnstickModalProps> = ({
   entry,
   isOpen,
   onClose,
@@ -114,16 +115,10 @@ export const UnstickModal: React.FC<UnstickModalProps> = ({
     }
   }, [isOpen, language, t]);
 
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
+  const titleId = useId();
+  const isPresent = useIsPresent();
+  const m = useMotionPresets();
+  const dialogRef = useDialog(isOpen && !!entry && isPresent, onClose);
 
   if (!isOpen || !entry) return null;
 
@@ -236,11 +231,12 @@ export const UnstickModal: React.FC<UnstickModalProps> = ({
 
   return (
     <motion.div
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      transition={FADE_TRANSITION}
+      {...presence(m.fullscreen)}
       dir={isRtl ? 'rtl' : 'ltr'}
+      ref={dialogRef}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby={titleId}
       className="fixed inset-0 z-50 bg-surface dark:bg-canvas-soft flex flex-col overflow-hidden text-start"
     >
       {/* Top Header Bar */}
@@ -250,9 +246,9 @@ export const UnstickModal: React.FC<UnstickModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label={t('common.back', 'Back')}
-            className="p-2 -ms-2 rounded-xl text-ink-muted dark:text-ink-muted hover:bg-line dark:hover:bg-line-strong transition-colors flex items-center gap-1.5 font-medium text-sm cursor-pointer"
+            className="p-2 -ms-2 min-w-11 min-h-11 rounded-xl text-ink-muted dark:text-ink-muted hover:bg-line dark:hover:bg-line-strong transition-colors flex items-center gap-1.5 font-medium text-sm cursor-pointer"
           >
-            <ArrowLeft className="w-5 h-5 rtl:rotate-180" />
+            <ArrowLeft className="w-5 h-5 rtl:rotate-180" aria-hidden="true" />
             <span className="hidden sm:inline">{t('common.back', 'Back')}</span>
           </button>
           <div className="flex items-center gap-2.5">
@@ -260,7 +256,7 @@ export const UnstickModal: React.FC<UnstickModalProps> = ({
               <Sparkles className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="font-display text-base sm:text-lg font-bold text-ink dark:text-ink">
+              <h2 id={titleId} className="font-display text-base sm:text-lg font-bold text-ink dark:text-ink">
                 {t('unstick.title')}
               </h2>
               {!hideExtraInfo && (
@@ -278,7 +274,7 @@ export const UnstickModal: React.FC<UnstickModalProps> = ({
         <div className="max-w-2xl mx-auto w-full space-y-5">
           {/* Task Spotlight Banner */}
           <div className="p-4 rounded-2xl bg-surface-muted dark:bg-surface-sunk border border-line dark:border-line">
-            <div className="text-[11px] font-bold uppercase tracking-wider text-accent-text dark:text-accent mb-1">
+            <div className="text-xs font-bold uppercase tracking-wider text-accent-text dark:text-accent mb-1">
               {t('unstick.stickyTask')}
             </div>
             <div className="text-base font-bold text-ink dark:text-ink">
@@ -289,7 +285,7 @@ export const UnstickModal: React.FC<UnstickModalProps> = ({
           {/* Affirmation Note if present */}
           {affirmation && (
             <div className="p-3.5 rounded-2xl bg-accent-tint/60 dark:bg-accent-tint border border-accent/50 dark:border-accent-text flex items-center gap-2.5 text-xs text-accent-text-strong dark:text-accent">
-              <span className="text-lg">💖</span>
+              <span className="text-lg" aria-hidden="true">💖</span>
               <p className="font-semibold italic leading-relaxed">
                 {`${t('unstick.quoteOpen', '"')}${affirmation}${t('unstick.quoteClose', '"')}`}
               </p>
@@ -304,9 +300,9 @@ export const UnstickModal: React.FC<UnstickModalProps> = ({
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
                 transition={FAST_FADE}
-                className="p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-800/60 text-xs text-amber-900 dark:text-amber-200 flex items-start gap-2.5 shadow-xs"
+                className="p-4 rounded-2xl bg-warning-soft border border-warning-border text-xs text-warning flex items-start gap-2.5 shadow-xs"
               >
-                <AlertCircle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                <AlertCircle className="w-4 h-4 text-warning shrink-0 mt-0.5" aria-hidden="true" />
                 <div className="flex-1 leading-relaxed">
                   <span className="font-medium">{missingKeyError}</span>
                   {onOpenSettings && (
@@ -351,7 +347,7 @@ export const UnstickModal: React.FC<UnstickModalProps> = ({
             <button
               type="button"
               onClick={handleGenerateMicroSteps}
-              className="w-full py-3.5 rounded-full bg-accent hover:bg-accent-hover text-accent-fg font-bold text-sm shadow-md flex items-center justify-center gap-2 transition-colors duration-150 ease-out cursor-pointer"
+              className="w-full py-3.5 rounded-full press bg-accent hover:bg-accent-hover text-accent-fg font-bold text-sm shadow-md flex items-center justify-center gap-2 transition-colors duration-150 ease-out cursor-pointer"
             >
               <Sparkles className="w-4 h-4" />
               <span>{t('unstick.sliceBtn')}</span>
@@ -381,36 +377,38 @@ export const UnstickModal: React.FC<UnstickModalProps> = ({
               {microSteps.map((step, idx) => (
                 <div
                   key={step.id}
-                  className={`p-3.5 rounded-2xl border transition-all ${
+                  className={`p-3.5 rounded-2xl border transition ${
                     step.completed
                       ? 'bg-accent-card-done dark:bg-accent-card-done border-accent-border-soft dark:border-accent-border-soft shadow-xs'
-                      : 'bg-white dark:bg-surface-sunk border-line dark:border-line'
+                      : 'bg-surface-raised dark:bg-surface-sunk border-line dark:border-line'
                   }`}
                 >
                   <div className="flex items-start justify-between gap-3">
                     <button
+                      type="button"
                       onClick={() => handleToggleStep(step.id)}
-                      className="flex items-start gap-2.5 text-start flex-1 min-w-0"
+                      aria-pressed={step.completed}
+                      className="flex items-start gap-2.5 text-start flex-1 min-w-0 min-h-11"
                     >
                       <div className="mt-0.5 text-accent-text dark:text-accent">
                         {step.completed ? (
                           <CheckCircle2 className="w-5 h-5 fill-accent text-accent-fg" />
                         ) : (
-                          <Circle className="w-5 h-5 text-[#79747E] dark:text-[#CAC4D0]" />
+                          <Circle className="w-5 h-5 text-ink-soft" />
                         )}
                       </div>
 
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-2 flex-wrap">
-                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-accent-tint dark:bg-accent-tint text-accent-text-strong dark:text-accent">
+                          <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-accent-tint dark:bg-accent-tint text-accent-text-strong dark:text-accent">
                             {t('unstick.step')} {localizeDigits(idx + 1)}
                           </span>
-                          <span className="text-[10px] font-bold text-ink-muted dark:text-ink-muted">
+                          <span className="text-xs font-bold text-ink-muted dark:text-ink-muted">
                             ~{localizeDigits(step.durationMinutes)} {t('unstick.min')}
                           </span>
                         </div>
                         <div
-                          className={`text-xs sm:text-sm font-bold mt-1 transition-all ${
+                          className={`text-xs sm:text-sm font-bold mt-1 transition ${
                             step.completed
                               ? 'text-accent-text-strong dark:text-accent-tint-done-fg'
                               : 'text-ink dark:text-ink'
@@ -419,8 +417,8 @@ export const UnstickModal: React.FC<UnstickModalProps> = ({
                           {getLocalizedStepTitle(step.title, language)}
                         </div>
                         {step.tip && (
-                          <div className="text-[11px] text-ink-muted dark:text-ink-muted mt-1 font-medium italic">
-                            💡 {t('unstick.tip')}: {getLocalizedStepTip(step.tip, language)}
+                          <div className="text-xs text-ink-muted dark:text-ink-muted mt-1 font-medium italic">
+                            <span aria-hidden="true">💡</span> {t('unstick.tip')}: {getLocalizedStepTip(step.tip, language)}
                           </div>
                         )}
                       </div>
@@ -433,10 +431,11 @@ export const UnstickModal: React.FC<UnstickModalProps> = ({
                           onSendToFocusTimer(getLocalizedStepTitle(step.title, language), step.durationMinutes || 3);
                           onClose();
                         }}
-                        className="px-3 py-1.5 rounded-full bg-accent-tint dark:bg-accent-tint hover:bg-accent-tint-done text-accent-text-strong dark:text-accent text-xs font-bold flex items-center gap-1 shrink-0 transition-colors duration-150 ease-out cursor-pointer"
+                        className="px-3 py-1.5 min-h-11 min-w-11 justify-center rounded-full bg-accent-tint dark:bg-accent-tint hover:bg-accent-tint-done text-accent-text-strong dark:text-accent text-xs font-bold flex items-center gap-1 shrink-0 transition-colors duration-150 ease-out cursor-pointer"
                         title={t('unstick.startTimerTip')}
+                        aria-label={t('unstick.startTimerTip')}
                       >
-                        <Play className="w-3 h-3 fill-current" />
+                        <Play className="w-3 h-3 fill-current" aria-hidden="true" />
                         <span className="hidden sm:inline">{t('unstick.timer')}</span>
                       </button>
                     )}
@@ -452,3 +451,9 @@ export const UnstickModal: React.FC<UnstickModalProps> = ({
     </motion.div>
   );
 };
+
+export const UnstickModal: React.FC<UnstickModalProps> = (props) => (
+  <AnimatePresence>
+    {props.isOpen && props.entry && <UnstickModalInner {...props} />}
+  </AnimatePresence>
+);

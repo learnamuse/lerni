@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
+import React, { useState, useEffect, useRef, useMemo, useId } from 'react';
+import { motion, AnimatePresence, useIsPresent } from 'motion/react';
 import {
   X,
   Zap,
@@ -20,11 +20,12 @@ import { BrainDumpItem, BujoEntry, BujoType, EnergyLevel, ENERGY_LEVELS, SpaceIt
 import { soundEngine } from '../../utils/audioSynth';
 import { getTodayKey, shiftDate } from '../../utils/dateUtils';
 import { useI18n, getEnergyLabel } from '../../utils/i18n';
-import { FADE_TRANSITION, FAST_FADE } from '../../utils/motion';
+import { FADE_TRANSITION, FAST_FADE, useMotionPresets, presence } from '../../utils/motion';
 import { MaterialExpressiveDatePicker } from '../common/MaterialExpressiveDatePicker';
 import { MaterialExpressiveTimePicker } from '../common/MaterialExpressiveTimePicker';
 import { SpaceItemPicker } from '../common/SpaceItemPicker';
 import { FloatingInput } from '../common/FloatingField';
+import { useDialog } from '../common/useDialog';
 
 interface SendToJournalModalProps {
   item: BrainDumpItem | null;
@@ -54,7 +55,7 @@ const TYPE_META: Record<
   note: { icon: FileText, typeKey: 'journal.typeNote' },
 };
 
-export const SendToJournalModal: React.FC<SendToJournalModalProps> = ({
+const SendToJournalModalInner: React.FC<SendToJournalModalProps> = ({
   item,
   isOpen,
   onClose,
@@ -76,6 +77,10 @@ export const SendToJournalModal: React.FC<SendToJournalModalProps> = ({
   const [energyCost, setEnergyCost] = useState<EnergyLevel>(currentEnergy);
   const [isPriority, setIsPriority] = useState(false);
   const [linkedItemId, setLinkedItemId] = useState<string | undefined>(undefined);
+  const titleId = useId();
+  const isPresent = useIsPresent();
+  const m = useMotionPresets();
+  const dialogRef = useDialog(isOpen && !!item && isPresent, onClose);
 
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -185,16 +190,18 @@ export const SendToJournalModal: React.FC<SendToJournalModalProps> = ({
   ];
 
   return (
-    <div
+    <motion.div
+      {...presence(m.backdrop)}
       dir={isRtl ? 'rtl' : 'ltr'}
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-xs text-start"
     >
       <motion.div
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        exit={{ opacity: 0 }}
-        transition={FADE_TRANSITION}
-        className="w-full max-w-md p-5 sm:p-6 rounded-[28px] bg-white dark:bg-surface border border-line dark:border-line shadow-2xl space-y-5 max-h-[92vh] overflow-y-auto"
+        {...presence(m.dialog)}
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        className="w-full max-w-md p-5 sm:p-6 rounded-card bg-surface-raised dark:bg-surface border border-line dark:border-line shadow-2xl space-y-5 max-h-[92vh] overflow-y-auto"
       >
         {/* Modal Header */}
         <div className="flex items-center justify-between gap-2 pb-3 border-b border-line dark:border-line">
@@ -202,7 +209,7 @@ export const SendToJournalModal: React.FC<SendToJournalModalProps> = ({
             <div className="w-9 h-9 rounded-2xl bg-accent-tint dark:bg-accent-tint text-accent-text-strong dark:text-accent flex items-center justify-center shrink-0">
               <Plus className="w-5 h-5" />
             </div>
-            <h3 className="font-display text-base sm:text-lg font-bold text-ink dark:text-ink truncate">
+            <h3 id={titleId} className="font-display text-base sm:text-lg font-bold text-ink dark:text-ink truncate">
               {t('journal.sendToJournalTitle', 'Send to Bullet Journal')}
             </h3>
           </div>
@@ -212,7 +219,7 @@ export const SendToJournalModal: React.FC<SendToJournalModalProps> = ({
               <button
                 type="button"
                 onClick={() => handleSubmit()}
-                className="min-h-[36px] px-3 py-1.5 rounded-xl bg-accent-tint dark:bg-accent-tint hover:bg-accent hover:text-accent-fg text-accent-text-strong dark:text-accent text-xs font-bold inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
+                className="min-h-11 px-3 py-1.5 rounded-xl bg-accent-tint dark:bg-accent-tint hover:bg-accent hover:text-accent-fg text-accent-text-strong dark:text-accent text-xs font-bold inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
               >
                 <Check className="w-3.5 h-3.5 stroke-[2.5]" />
                 <span>{t('common.saveNow', 'Save now')}</span>
@@ -225,9 +232,9 @@ export const SendToJournalModal: React.FC<SendToJournalModalProps> = ({
                 onClose();
               }}
               aria-label={t('common.close', 'Close')}
-              className="p-2 rounded-full hover:bg-surface-muted dark:hover:bg-surface-muted text-ink-muted dark:text-ink-muted transition-colors cursor-pointer"
+              className="p-2 min-w-11 min-h-11 inline-flex items-center justify-center rounded-full hover:bg-surface-muted dark:hover:bg-surface-muted text-ink-muted dark:text-ink-muted transition-colors cursor-pointer"
             >
-              <X className="w-5 h-5" />
+              <X className="w-5 h-5" aria-hidden="true" />
             </button>
           </div>
         </div>
@@ -333,11 +340,11 @@ export const SendToJournalModal: React.FC<SendToJournalModalProps> = ({
                   }}
                   className={`min-h-[56px] px-3 py-2.5 rounded-2xl border flex items-center justify-center gap-2 text-xs font-bold transition-colors cursor-pointer ${
                     isPriority
-                      ? 'bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 border-amber-300 dark:border-amber-800 shadow-2xs'
+                      ? 'bg-warning-soft text-warning border-warning-border shadow-2xs'
                       : 'bg-canvas-soft dark:bg-surface-muted text-ink-muted dark:text-ink-muted border-line dark:border-line hover:bg-surface-muted'
                   }`}
                 >
-                  <Star className={`w-4 h-4 shrink-0 ${isPriority ? 'fill-amber-400 text-amber-500' : ''}`} />
+                  <Star className={`w-4 h-4 shrink-0 ${isPriority ? 'fill-warning-border text-warning' : ''}`} />
                   <span>{t('journal.priorityStar')}</span>
                 </button>
               </div>
@@ -406,7 +413,7 @@ export const SendToJournalModal: React.FC<SendToJournalModalProps> = ({
                       soundEngine.playPop();
                       setTargetTime('');
                     }}
-                    className="text-xs font-bold text-ink-muted dark:text-ink-muted hover:text-[#B3261E] cursor-pointer"
+                    className="text-xs font-bold text-ink-muted dark:text-ink-muted hover:text-danger cursor-pointer"
                   >
                     {t('journal.clear', 'Clear')}
                   </button>
@@ -466,7 +473,7 @@ export const SendToJournalModal: React.FC<SendToJournalModalProps> = ({
                       setDurationMinutes('');
                       soundEngine.playPop();
                     }}
-                    className="text-xs text-ink-muted dark:text-ink-muted hover:text-[#B3261E] font-bold cursor-pointer"
+                    className="text-xs text-ink-muted dark:text-ink-muted hover:text-danger font-bold cursor-pointer"
                   >
                     {t('journal.clear')}
                   </button>
@@ -482,7 +489,7 @@ export const SendToJournalModal: React.FC<SendToJournalModalProps> = ({
                       setDurationMinutes(durationMinutes === String(mins) ? '' : String(mins));
                       soundEngine.playPop();
                     }}
-                    className={`min-h-[36px] px-3 py-1 rounded-xl text-xs font-bold border transition-colors duration-150 ease-out tabular-nums cursor-pointer ${
+                    className={`min-h-11 px-3 py-1 rounded-xl text-xs font-bold border transition-colors duration-150 ease-out tabular-nums cursor-pointer ${
                       durationMinutes === String(mins)
                         ? 'bg-accent text-accent-fg border-accent'
                         : 'bg-canvas-soft dark:bg-surface-muted text-ink-muted dark:text-ink-muted border-line dark:border-line hover:bg-surface-muted'
@@ -497,7 +504,7 @@ export const SendToJournalModal: React.FC<SendToJournalModalProps> = ({
                 <button
                   type="button"
                   onClick={() => handleAdjustDuration(-5)}
-                  className="min-w-[40px] min-h-[36px] px-2.5 rounded-xl text-xs font-bold bg-white dark:bg-surface-hover text-ink-muted dark:text-ink-muted border border-line dark:border-line-strong hover:bg-surface-muted transition-colors flex items-center justify-center gap-0.5 cursor-pointer"
+                  className="min-w-[40px] min-h-11 px-2.5 rounded-xl text-xs font-bold bg-surface-raised dark:bg-surface-hover text-ink-muted dark:text-ink-muted border border-line dark:border-line-strong hover:bg-surface-muted transition-colors flex items-center justify-center gap-0.5 cursor-pointer"
                   aria-label={t('common.decreaseBy5Mins', 'Decrease by 5 mins')}
                 >
                   <Minus className="w-3 h-3" />
@@ -513,13 +520,13 @@ export const SendToJournalModal: React.FC<SendToJournalModalProps> = ({
                   onChange={(e) => setDurationMinutes(e.target.value)}
                   placeholder={t('journal.mins')}
                   aria-label={t('journal.durationOptional')}
-                  className="w-16 min-h-[36px] px-2 py-1 rounded-xl bg-white dark:bg-surface border border-line dark:border-line-strong text-xs font-bold text-ink dark:text-ink text-center tabular-nums focus:outline-none focus:ring-2 focus:ring-accent"
+                  className="w-16 min-h-11 px-2 py-1 rounded-xl bg-surface-raised dark:bg-surface border border-line dark:border-line-strong text-xs font-bold text-ink dark:text-ink text-center tabular-nums focus:outline-none focus:ring-2 focus:ring-accent"
                 />
 
                 <button
                   type="button"
                   onClick={() => handleAdjustDuration(5)}
-                  className="min-w-[40px] min-h-[36px] px-2.5 rounded-xl text-xs font-bold bg-white dark:bg-surface-hover text-ink-muted dark:text-ink-muted border border-line dark:border-line-strong hover:bg-surface-muted transition-colors flex items-center justify-center gap-0.5 cursor-pointer"
+                  className="min-w-[40px] min-h-11 px-2.5 rounded-xl text-xs font-bold bg-surface-raised dark:bg-surface-hover text-ink-muted dark:text-ink-muted border border-line dark:border-line-strong hover:bg-surface-muted transition-colors flex items-center justify-center gap-0.5 cursor-pointer"
                   aria-label={t('common.increaseBy5Mins', 'Increase by 5 mins')}
                 >
                   <Plus className="w-3 h-3" />
@@ -557,7 +564,7 @@ export const SendToJournalModal: React.FC<SendToJournalModalProps> = ({
                     }`}
                     title={getEnergyLabel(lvl.id, language)}
                   >
-                    <span>{lvl.icon}</span>
+                    <span aria-hidden="true">{lvl.icon}</span>
                     <span className="capitalize">
                       {getEnergyLabel(lvl.id, language)}
                     </span>
@@ -611,7 +618,7 @@ export const SendToJournalModal: React.FC<SendToJournalModalProps> = ({
                 setStep((s) => s + 1);
               }}
               disabled={!canAdvanceCurrentStep}
-              className="min-h-[42px] px-6 py-2.5 rounded-full bg-accent hover:bg-accent-hover disabled:opacity-40 text-accent-fg font-bold text-xs sm:text-sm shadow-md inline-flex items-center gap-1.5 transition-colors duration-150 ease-out cursor-pointer"
+              className="min-h-[42px] px-6 py-2.5 rounded-full press bg-accent hover:bg-accent-hover disabled:opacity-40 text-accent-fg font-bold text-xs sm:text-sm shadow-md inline-flex items-center gap-1.5 transition-colors duration-150 ease-out cursor-pointer"
             >
               <span>{t('common.next', 'Next')}</span>
               <ArrowRight className="w-4 h-4 rtl:rotate-180" />
@@ -621,7 +628,7 @@ export const SendToJournalModal: React.FC<SendToJournalModalProps> = ({
               type="button"
               onClick={() => handleSubmit()}
               disabled={!content.trim()}
-              className="min-h-[42px] px-6 py-2.5 rounded-full bg-accent hover:bg-accent-hover disabled:opacity-40 text-accent-fg font-bold text-xs sm:text-sm shadow-md flex items-center gap-1.5 transition-colors duration-150 ease-out cursor-pointer"
+              className="min-h-[42px] px-6 py-2.5 rounded-full press bg-accent hover:bg-accent-hover disabled:opacity-40 text-accent-fg font-bold text-xs sm:text-sm shadow-md flex items-center gap-1.5 transition-colors duration-150 ease-out cursor-pointer"
             >
               <Plus className="w-4 h-4 stroke-[2.5]" />
               <span>{t('braindump.addToJournal')}</span>
@@ -629,6 +636,12 @@ export const SendToJournalModal: React.FC<SendToJournalModalProps> = ({
           )}
         </div>
       </motion.div>
-    </div>
+    </motion.div>
   );
 };
+
+export const SendToJournalModal: React.FC<SendToJournalModalProps> = (props) => (
+  <AnimatePresence>
+    {props.isOpen && props.item && <SendToJournalModalInner {...props} />}
+  </AnimatePresence>
+);

@@ -6,7 +6,7 @@ import { BujoEntry, Habit, EnergyLevel, ENERGY_LEVELS } from '../types';
 import { soundEngine } from '../utils/audioSynth';
 import { getTodayKey } from '../utils/dateUtils';
 import { useI18n } from '../utils/i18n';
-import { FADE_TRANSITION, FAST_FADE, triggerCelebration } from '../utils/motion';
+import { FADE_TRANSITION, FAST_FADE, triggerCelebration, presetProps } from '../utils/motion';
 import { useUiPrefs } from '../utils/uiPrefs';
 
 interface ParalysisBusterModalProps {
@@ -126,10 +126,7 @@ export const ParalysisBusterModal: React.FC<ParalysisBusterModalProps> = ({
       {isOpen && (
         <motion.div
           id="paralysis-buster-fullscreen"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={FADE_TRANSITION}
+          {...presetProps('fullscreen')}
           dir={isRtl ? 'rtl' : 'ltr'}
           role="dialog"
           aria-modal="true"
@@ -179,7 +176,7 @@ export const ParalysisBusterModal: React.FC<ParalysisBusterModalProps> = ({
               {/* Current Energy & Candidate Count */}
               <div className="flex items-center justify-center gap-2 text-xs sm:text-sm font-semibold text-accent-text dark:text-accent">
                 <span>{t('paralysis.currentEnergy', 'Current Energy:')}</span>
-                <span>{energyMeta.icon}</span>
+                <span aria-hidden="true">{energyMeta.icon}</span>
                 <span>{energyLabel}</span>
                 <span aria-hidden="true" className="opacity-50">·</span>
                 <span className="tabular-nums text-ink-muted dark:text-ink-muted">
@@ -241,7 +238,7 @@ export const ParalysisBusterModal: React.FC<ParalysisBusterModalProps> = ({
                       onStartFocus(selectedTask, 5);
                       onClose();
                     }}
-                    className="w-full min-h-[48px] py-3.5 px-6 rounded-full bg-accent hover:bg-accent-hover text-accent-fg font-bold text-sm shadow-md flex items-center justify-center gap-2 transition-colors duration-150 ease-out cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                    className="w-full min-h-[48px] py-3.5 px-6 rounded-full press bg-accent hover:bg-accent-hover text-accent-fg font-bold text-sm shadow-md flex items-center justify-center gap-2 transition-colors duration-150 ease-out cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                   >
                     <Play className="w-4 h-4 fill-current" />
                     <span>{t('paralysis.startSprint', 'Start 5-Min Dopamine Sprint')}</span>
@@ -250,7 +247,7 @@ export const ParalysisBusterModal: React.FC<ParalysisBusterModalProps> = ({
               </div>
 
               {candidateTasks.length === 0 && (
-                <div className="text-xs sm:text-sm text-emerald-700 dark:text-emerald-400 font-bold p-3.5 bg-surface-muted dark:bg-surface-sunk rounded-2xl border border-line dark:border-line max-w-md mx-auto">
+                <div className="text-xs sm:text-sm text-success font-bold p-3.5 bg-surface-muted dark:bg-surface-sunk rounded-2xl border border-line dark:border-line max-w-md mx-auto">
                   {t('paralysis.noTasks', 'No open tasks match your current energy. Add an item or adjust energy level.')}
                 </div>
               )}

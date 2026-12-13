@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
+import React, { useState, useEffect, useRef, useMemo, useId } from 'react';
+import { motion, AnimatePresence, useIsPresent } from 'motion/react';
 import {
   X,
   Check,
@@ -27,8 +27,9 @@ import {
 } from '../../utils/i18n';
 import { MaterialExpressiveTimePicker } from '../common/MaterialExpressiveTimePicker';
 import { SpaceItemPicker } from '../common/SpaceItemPicker';
-import { FADE_TRANSITION, FAST_FADE } from '../../utils/motion';
+import { FADE_TRANSITION, FAST_FADE, useMotionPresets, presence } from '../../utils/motion';
 import { FloatingInput } from '../common/FloatingField';
+import { useDialog } from '../common/useDialog';
 
 interface EditHabitModalProps {
   habit: Habit | null;
@@ -50,7 +51,7 @@ type EditHabitStepId =
 
 const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6];
 
-export const EditHabitModal: React.FC<EditHabitModalProps> = ({
+const EditHabitModalInner: React.FC<EditHabitModalProps> = ({
   habit,
   isOpen,
   onClose,
@@ -67,6 +68,10 @@ export const EditHabitModal: React.FC<EditHabitModalProps> = ({
   const [energyCost, setEnergyCost] = useState<EnergyLevel>('low');
   const [unstickTip, setUnstickTip] = useState('');
   const [linkedItemId, setLinkedItemId] = useState<string | undefined>(undefined);
+  const titleId = useId();
+  const isPresent = useIsPresent();
+  const m = useMotionPresets();
+  const dialogRef = useDialog(isOpen && !!habit && isPresent, onClose);
 
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -95,9 +100,9 @@ export const EditHabitModal: React.FC<EditHabitModalProps> = ({
   };
 
   const timeBuckets: { id: TimeBucket; label: string; icon: React.ReactNode }[] = [
-    { id: 'morning', label: t('habits.bucketMorning'), icon: <Sun className="w-4 h-4 text-amber-500" /> },
-    { id: 'midday', label: t('habits.bucketMidday'), icon: <Clock className="w-4 h-4 text-emerald-500" /> },
-    { id: 'evening', label: t('habits.bucketEvening'), icon: <Moon className="w-4 h-4 text-teal-500" /> },
+    { id: 'morning', label: t('habits.bucketMorning'), icon: <Sun className="w-4 h-4 text-warning" aria-hidden="true" /> },
+    { id: 'midday', label: t('habits.bucketMidday'), icon: <Clock className="w-4 h-4 text-success" aria-hidden="true" /> },
+    { id: 'evening', label: t('habits.bucketEvening'), icon: <Moon className="w-4 h-4 text-accent-text" aria-hidden="true" /> },
     { id: 'anytime', label: t('habits.bucketAnytime'), icon: <Sparkles className="w-4 h-4 text-accent" /> },
   ];
 
@@ -170,16 +175,18 @@ export const EditHabitModal: React.FC<EditHabitModalProps> = ({
   };
 
   return (
-    <div
+    <motion.div
+      {...presence(m.backdrop)}
       dir={isRtl ? 'rtl' : 'ltr'}
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-xs"
     >
       <motion.div
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        exit={{ opacity: 0 }}
-        transition={FADE_TRANSITION}
-        className="w-full max-w-md p-5 sm:p-6 rounded-[28px] bg-surface dark:bg-surface border border-line dark:border-line shadow-2xl space-y-5 max-h-[92vh] overflow-y-auto text-start"
+        {...presence(m.dialog)}
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        className="w-full max-w-md p-5 sm:p-6 rounded-card bg-surface dark:bg-surface border border-line dark:border-line shadow-2xl space-y-5 max-h-[92vh] overflow-y-auto text-start"
       >
         {/* Modal Header */}
         <div className="flex items-center justify-between pb-3 border-b border-line dark:border-line">
@@ -187,7 +194,7 @@ export const EditHabitModal: React.FC<EditHabitModalProps> = ({
             <div className="w-9 h-9 rounded-2xl bg-accent-tint dark:bg-accent-tint text-accent-text-strong dark:text-accent flex items-center justify-center shrink-0">
               <Sparkles className="w-4.5 h-4.5" />
             </div>
-            <h3 className="font-display text-base sm:text-lg font-bold text-ink dark:text-ink truncate">
+            <h3 id={titleId} className="font-display text-base sm:text-lg font-bold text-ink dark:text-ink truncate">
               {t('habits.editHabitTitle')}
             </h3>
           </div>
@@ -199,9 +206,9 @@ export const EditHabitModal: React.FC<EditHabitModalProps> = ({
               onClose();
             }}
             aria-label={t('common.close', 'Close')}
-            className="p-2 rounded-full hover:bg-surface-muted dark:hover:bg-surface-muted text-ink-muted dark:text-ink-muted transition-colors cursor-pointer"
+            className="p-2 min-w-11 min-h-11 inline-flex items-center justify-center rounded-full hover:bg-surface-muted dark:hover:bg-surface-muted text-ink-muted dark:text-ink-muted transition-colors cursor-pointer"
           >
-            <X className="w-5 h-5" />
+            <X className="w-5 h-5" aria-hidden="true" />
           </button>
         </div>
 
@@ -253,7 +260,7 @@ export const EditHabitModal: React.FC<EditHabitModalProps> = ({
                       className={`min-h-[52px] p-3 rounded-2xl border text-xs font-bold transition-colors flex items-center gap-2 cursor-pointer ${
                         isSelected
                           ? 'bg-accent text-accent-fg border-accent shadow-xs'
-                          : 'bg-white dark:bg-surface-muted text-ink-muted dark:text-ink-muted border-line dark:border-line hover:bg-surface-muted'
+                          : 'bg-surface-raised dark:bg-surface-muted text-ink-muted dark:text-ink-muted border-line dark:border-line hover:bg-surface-muted'
                       }`}
                     >
                       <span>{b.icon}</span>
@@ -286,7 +293,7 @@ export const EditHabitModal: React.FC<EditHabitModalProps> = ({
                       soundEngine.playPop();
                       setActiveDays(ALL_DAYS);
                     }}
-                    className={`px-2.5 py-1 rounded-xl text-[11px] font-bold transition-colors cursor-pointer ${
+                    className={`px-2.5 py-1 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
                       activeDays.length === 7
                         ? 'bg-accent text-accent-fg'
                         : 'bg-surface-muted dark:bg-surface-sunk text-ink-muted dark:text-ink-muted border border-line dark:border-line'
@@ -300,7 +307,7 @@ export const EditHabitModal: React.FC<EditHabitModalProps> = ({
                       soundEngine.playPop();
                       setActiveDays(weekdayPresetDays);
                     }}
-                    className={`px-2.5 py-1 rounded-xl text-[11px] font-bold transition-colors cursor-pointer ${
+                    className={`px-2.5 py-1 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
                       isSameDaySet(activeDays, weekdayPresetDays)
                         ? 'bg-accent text-accent-fg'
                         : 'bg-surface-muted dark:bg-surface-sunk text-ink-muted dark:text-ink-muted border border-line dark:border-line'
@@ -314,7 +321,7 @@ export const EditHabitModal: React.FC<EditHabitModalProps> = ({
                       soundEngine.playPop();
                       setActiveDays(weekendPresetDays);
                     }}
-                    className={`px-2.5 py-1 rounded-xl text-[11px] font-bold transition-colors cursor-pointer ${
+                    className={`px-2.5 py-1 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
                       isSameDaySet(activeDays, weekendPresetDays)
                         ? 'bg-accent text-accent-fg'
                         : 'bg-surface-muted dark:bg-surface-sunk text-ink-muted dark:text-ink-muted border border-line dark:border-line'
@@ -337,7 +344,7 @@ export const EditHabitModal: React.FC<EditHabitModalProps> = ({
                       className={`min-h-[42px] rounded-2xl text-xs font-bold transition-colors flex items-center justify-center cursor-pointer border ${
                         isSelected
                           ? 'bg-accent text-accent-fg border-accent shadow-xs'
-                          : 'bg-white dark:bg-surface-muted text-ink-muted dark:text-ink-muted border-line dark:border-line hover:border-accent/50'
+                          : 'bg-surface-raised dark:bg-surface-muted text-ink-muted dark:text-ink-muted border-line dark:border-line hover:border-accent/50'
                       }`}
                     >
                       {item.short}
@@ -369,7 +376,7 @@ export const EditHabitModal: React.FC<EditHabitModalProps> = ({
                       soundEngine.playPop();
                       setTargetTime('');
                     }}
-                    className="text-xs font-bold text-ink-muted dark:text-ink-muted hover:text-[#B3261E] cursor-pointer"
+                    className="text-xs font-bold text-ink-muted dark:text-ink-muted hover:text-danger cursor-pointer"
                   >
                     {t('habits.clear', 'Clear')}
                   </button>
@@ -406,7 +413,7 @@ export const EditHabitModal: React.FC<EditHabitModalProps> = ({
                       setDurationMinutes('');
                       soundEngine.playPop();
                     }}
-                    className="text-xs text-ink-muted dark:text-ink-muted hover:text-[#B3261E] font-bold cursor-pointer"
+                    className="text-xs text-ink-muted dark:text-ink-muted hover:text-danger font-bold cursor-pointer"
                   >
                     {t('habits.clear', 'Clear')}
                   </button>
@@ -422,10 +429,10 @@ export const EditHabitModal: React.FC<EditHabitModalProps> = ({
                       soundEngine.playPop();
                       setDurationMinutes(durationMinutes === String(mins) ? '' : String(mins));
                     }}
-                    className={`min-h-[36px] px-3 py-1 rounded-xl text-xs font-bold border transition-colors cursor-pointer tabular-nums ${
+                    className={`min-h-11 px-3 py-1 rounded-xl text-xs font-bold border transition-colors cursor-pointer tabular-nums ${
                       durationMinutes === String(mins)
                         ? 'bg-accent text-accent-fg border-accent'
-                        : 'bg-white dark:bg-surface-muted text-ink-muted dark:text-ink-muted border-line dark:border-line hover:bg-surface-muted'
+                        : 'bg-surface-raised dark:bg-surface-muted text-ink-muted dark:text-ink-muted border-line dark:border-line hover:bg-surface-muted'
                     }`}
                   >
                     {`${localizeDigits(mins)}${t('habits.minsShortSuffix', 'm')}`}
@@ -437,7 +444,7 @@ export const EditHabitModal: React.FC<EditHabitModalProps> = ({
                 <button
                   type="button"
                   onClick={() => handleAdjustDuration(-5)}
-                  className="min-w-[40px] min-h-[36px] px-2.5 rounded-xl text-xs font-bold bg-white dark:bg-surface-hover text-ink-muted dark:text-ink-muted border border-line dark:border-line-strong hover:bg-surface-muted transition-colors flex items-center justify-center gap-0.5 cursor-pointer"
+                  className="min-w-11 min-h-11 px-2.5 rounded-xl text-xs font-bold bg-surface-raised dark:bg-surface-hover text-ink-muted dark:text-ink-muted border border-line dark:border-line-strong hover:bg-surface-muted transition-colors flex items-center justify-center gap-0.5 cursor-pointer"
                   aria-label={t('common.decreaseBy5Mins', 'Decrease by 5 mins')}
                 >
                   <Minus className="w-3 h-3" />
@@ -453,13 +460,13 @@ export const EditHabitModal: React.FC<EditHabitModalProps> = ({
                   onChange={(e) => setDurationMinutes(e.target.value)}
                   placeholder={t('habits.mins', 'min')}
                   aria-label={t('habits.durationOptional', 'Duration (Optional)')}
-                  className="w-16 min-h-[36px] px-2 py-1 rounded-xl bg-white dark:bg-surface border border-line dark:border-line-strong text-xs font-bold text-ink dark:text-ink text-center tabular-nums focus:outline-none focus:ring-2 focus:ring-accent"
+                  className="w-16 min-h-11 px-2 py-1 rounded-xl bg-surface-raised dark:bg-surface border border-line dark:border-line-strong text-xs font-bold text-ink dark:text-ink text-center tabular-nums focus:outline-none focus:ring-2 focus:ring-accent"
                 />
 
                 <button
                   type="button"
                   onClick={() => handleAdjustDuration(5)}
-                  className="min-w-[40px] min-h-[36px] px-2.5 rounded-xl text-xs font-bold bg-white dark:bg-surface-hover text-ink-muted dark:text-ink-muted border border-line dark:border-line-strong hover:bg-surface-muted transition-colors flex items-center justify-center gap-0.5 cursor-pointer"
+                  className="min-w-11 min-h-11 px-2.5 rounded-xl text-xs font-bold bg-surface-raised dark:bg-surface-hover text-ink-muted dark:text-ink-muted border border-line dark:border-line-strong hover:bg-surface-muted transition-colors flex items-center justify-center gap-0.5 cursor-pointer"
                   aria-label={t('common.increaseBy5Mins', 'Increase by 5 mins')}
                 >
                   <Plus className="w-3 h-3" />
@@ -496,7 +503,7 @@ export const EditHabitModal: React.FC<EditHabitModalProps> = ({
                         : 'text-ink-muted dark:text-ink-muted hover:text-ink dark:hover:text-ink'
                     }`}
                   >
-                    <span>{lvl.icon}</span>
+                    <span aria-hidden="true">{lvl.icon}</span>
                     <span className="capitalize">{getEnergyLabel(lvl.id, language)}</span>
                   </button>
                 ))}
@@ -581,7 +588,7 @@ export const EditHabitModal: React.FC<EditHabitModalProps> = ({
               type="button"
               onClick={() => handleSubmit()}
               disabled={!title.trim()}
-              className="min-h-[42px] px-5 py-2 rounded-full bg-accent hover:bg-accent-hover disabled:opacity-40 text-accent-fg font-bold text-xs sm:text-sm shadow-md flex items-center gap-1.5 transition-colors duration-150 ease-out cursor-pointer"
+              className="min-h-[42px] px-5 py-2 rounded-full press bg-accent hover:bg-accent-hover disabled:opacity-40 text-accent-fg font-bold text-xs sm:text-sm shadow-md flex items-center gap-1.5 transition-colors duration-150 ease-out cursor-pointer"
             >
               <Check className="w-4 h-4 stroke-[2.5]" />
               <span>{t('habits.saveHabitBtn')}</span>
@@ -589,6 +596,12 @@ export const EditHabitModal: React.FC<EditHabitModalProps> = ({
           </div>
         </div>
       </motion.div>
-    </div>
+    </motion.div>
   );
 };
+
+export const EditHabitModal: React.FC<EditHabitModalProps> = (props) => (
+  <AnimatePresence>
+    {props.isOpen && props.habit && <EditHabitModalInner {...props} />}
+  </AnimatePresence>
+);

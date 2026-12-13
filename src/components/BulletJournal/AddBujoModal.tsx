@@ -20,7 +20,7 @@ import { BujoEntry, BujoType, EnergyLevel, ENERGY_LEVELS, SpaceItem } from '../.
 import { soundEngine } from '../../utils/audioSynth';
 import { getTodayKey, shiftDate, getRelativeDayLabel } from '../../utils/dateUtils';
 import { useI18n, getEnergyLabel, formatMinutes } from '../../utils/i18n';
-import { FADE_TRANSITION, FAST_FADE } from '../../utils/motion';
+import { FADE_TRANSITION, FAST_FADE, presetProps } from '../../utils/motion';
 import { MaterialExpressiveDatePicker } from '../common/MaterialExpressiveDatePicker';
 import { MaterialExpressiveTimePicker } from '../common/MaterialExpressiveTimePicker';
 import { SpaceItemPicker } from '../common/SpaceItemPicker';
@@ -223,17 +223,14 @@ export const AddBujoModal: React.FC<AddBujoModalProps> = ({
         <motion.div
           id="bujo-modal-fullscreen"
           dir={isRtl ? 'rtl' : 'ltr'}
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={FADE_TRANSITION}
+          {...presetProps('fullscreen')}
           className="fixed inset-0 z-50 w-full h-full bg-canvas-soft dark:bg-canvas text-ink dark:text-ink flex flex-col overflow-hidden text-start"
           role="dialog"
           aria-modal="true"
           aria-label={t('journal.newEntryModalTitle')}
         >
           {/* Sticky Header */}
-          <div className="shrink-0 sticky top-0 z-20 bg-canvas-soft/95 dark:bg-canvas/95 backdrop-blur-md px-4 sm:px-8 py-3.5 border-b border-line dark:border-surface-hover flex items-center justify-between gap-3">
+          <div className="shrink-0 sticky top-0 z-20 bg-canvas-soft/95 dark:bg-canvas/95 backdrop-blur-xs px-4 sm:px-8 py-3.5 border-b border-line dark:border-surface-hover flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
               <button
                 type="button"
@@ -241,7 +238,7 @@ export const AddBujoModal: React.FC<AddBujoModalProps> = ({
                   soundEngine.playPop();
                   onClose();
                 }}
-                className="min-w-[44px] min-h-[44px] px-2.5 -ms-2 rounded-xl text-ink-muted dark:text-ink-muted hover:text-ink dark:hover:text-ink hover:bg-surface-sunk dark:hover:bg-surface-sunk transition-colors flex items-center justify-center gap-1.5 font-bold text-sm shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                className="min-w-11 min-h-[44px] px-2.5 -ms-2 rounded-xl text-ink-muted dark:text-ink-muted hover:text-ink dark:hover:text-ink hover:bg-surface-sunk dark:hover:bg-surface-sunk transition-colors flex items-center justify-center gap-1.5 font-bold text-sm shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                 aria-label={t('common.back', 'Back')}
               >
                 <ArrowLeft className="w-5 h-5 rtl:rotate-180" />
@@ -262,7 +259,7 @@ export const AddBujoModal: React.FC<AddBujoModalProps> = ({
               <button
                 type="button"
                 onClick={() => handleSubmit()}
-                className="min-h-[40px] px-3.5 py-2 rounded-xl bg-accent-tint dark:bg-accent-tint hover:bg-accent hover:text-accent-fg text-accent-text-strong dark:text-accent text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                className="min-h-11 px-3.5 py-2 rounded-xl bg-accent-tint dark:bg-accent-tint hover:bg-accent hover:text-accent-fg text-accent-text-strong dark:text-accent text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
               >
                 <Check className="w-3.5 h-3.5 stroke-[2.5]" />
                 <span>{t('common.saveNow', 'Save now')}</span>
@@ -285,7 +282,7 @@ export const AddBujoModal: React.FC<AddBujoModalProps> = ({
                     animate={{ opacity: 1 }}
                     exit={{ opacity: 0 }}
                     transition={FAST_FADE}
-                    className="bg-white dark:bg-surface border border-line dark:border-line rounded-[28px] p-5 sm:p-6 shadow-2xs space-y-4"
+                    className="bg-surface-raised dark:bg-surface border border-line dark:border-line rounded-card p-5 sm:p-6 shadow-2xs space-y-4"
                   >
                     <h3 className="text-sm font-bold text-ink dark:text-ink">
                       {t('journal.entryType')}
@@ -328,7 +325,7 @@ export const AddBujoModal: React.FC<AddBujoModalProps> = ({
                     animate={{ opacity: 1 }}
                     exit={{ opacity: 0 }}
                     transition={FAST_FADE}
-                    className="bg-white dark:bg-surface border border-line dark:border-line rounded-[28px] p-5 sm:p-6 shadow-2xs"
+                    className="bg-surface-raised dark:bg-surface border border-line dark:border-line rounded-card p-5 sm:p-6 shadow-2xs"
                   >
                     <FloatingInput
                       id="bujo-content-input"
@@ -365,7 +362,7 @@ export const AddBujoModal: React.FC<AddBujoModalProps> = ({
                     animate={{ opacity: 1 }}
                     exit={{ opacity: 0 }}
                     transition={FAST_FADE}
-                    className="bg-white dark:bg-surface border border-line dark:border-line rounded-[28px] p-5 sm:p-6 shadow-2xs space-y-4"
+                    className="bg-surface-raised dark:bg-surface border border-line dark:border-line rounded-card p-5 sm:p-6 shadow-2xs space-y-4"
                   >
                     <h3 className="text-sm font-bold text-ink dark:text-ink">
                       {t('journal.priority')}
@@ -397,11 +394,11 @@ export const AddBujoModal: React.FC<AddBujoModalProps> = ({
                         }}
                         className={`min-h-[64px] px-4 py-3 rounded-2xl border flex items-center justify-center gap-2 text-xs sm:text-sm font-bold transition-colors duration-150 ease-out cursor-pointer ${
                           isPriority
-                            ? 'bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 border-amber-300 dark:border-amber-800 shadow-xs'
+                            ? 'bg-warning-soft text-warning border-warning-border shadow-xs'
                             : 'bg-canvas-soft dark:bg-surface-muted text-ink-muted dark:text-ink-muted border-line dark:border-line hover:bg-surface-muted dark:hover:bg-surface-hover'
                         }`}
                       >
-                        <Star className={`w-4 h-4 shrink-0 ${isPriority ? 'fill-amber-400 text-amber-500' : ''}`} />
+                        <Star className={`w-4 h-4 shrink-0 ${isPriority ? 'fill-warning-border text-warning' : ''}`} />
                         <span>{t('journal.priorityStar', 'Priority Star')}</span>
                       </button>
                     </div>
@@ -415,7 +412,7 @@ export const AddBujoModal: React.FC<AddBujoModalProps> = ({
                     animate={{ opacity: 1 }}
                     exit={{ opacity: 0 }}
                     transition={FAST_FADE}
-                    className="bg-white dark:bg-surface border border-line dark:border-line rounded-[28px] p-5 sm:p-6 shadow-2xs space-y-4"
+                    className="bg-surface-raised dark:bg-surface border border-line dark:border-line rounded-card p-5 sm:p-6 shadow-2xs space-y-4"
                   >
                     <h3 className="text-sm font-bold text-ink dark:text-ink flex items-center gap-2">
                       <CalendarIcon className="w-4 h-4 text-accent-text dark:text-accent" />
@@ -461,7 +458,7 @@ export const AddBujoModal: React.FC<AddBujoModalProps> = ({
                     animate={{ opacity: 1 }}
                     exit={{ opacity: 0 }}
                     transition={FAST_FADE}
-                    className="bg-white dark:bg-surface border border-line dark:border-line rounded-[28px] p-5 sm:p-6 shadow-2xs space-y-4"
+                    className="bg-surface-raised dark:bg-surface border border-line dark:border-line rounded-card p-5 sm:p-6 shadow-2xs space-y-4"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <h3 className="text-sm font-bold text-ink dark:text-ink flex items-center gap-2">
@@ -475,7 +472,7 @@ export const AddBujoModal: React.FC<AddBujoModalProps> = ({
                             soundEngine.playPop();
                             setTargetTime('');
                           }}
-                          className="text-xs font-bold text-ink-muted dark:text-ink-muted hover:text-[#B3261E] dark:hover:text-[#F2B8B5] transition-colors cursor-pointer"
+                          className="text-xs font-bold text-ink-muted dark:text-ink-muted hover:text-danger transition-colors cursor-pointer"
                         >
                           {t('journal.clear', 'Clear')}
                         </button>
@@ -523,7 +520,7 @@ export const AddBujoModal: React.FC<AddBujoModalProps> = ({
                     animate={{ opacity: 1 }}
                     exit={{ opacity: 0 }}
                     transition={FAST_FADE}
-                    className="bg-white dark:bg-surface border border-line dark:border-line rounded-[28px] p-5 sm:p-6 shadow-2xs space-y-4"
+                    className="bg-surface-raised dark:bg-surface border border-line dark:border-line rounded-card p-5 sm:p-6 shadow-2xs space-y-4"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <h3 className="text-sm font-bold text-ink dark:text-ink flex items-center gap-2">
@@ -537,7 +534,7 @@ export const AddBujoModal: React.FC<AddBujoModalProps> = ({
                             setDurationMinutes('');
                             soundEngine.playPop();
                           }}
-                          className="text-xs text-ink-muted dark:text-ink-muted hover:text-[#B3261E] dark:hover:text-[#F2B8B5] font-bold transition-colors cursor-pointer"
+                          className="text-xs text-ink-muted dark:text-ink-muted hover:text-danger font-bold transition-colors cursor-pointer"
                         >
                           {t('journal.clear')}
                         </button>
@@ -555,7 +552,7 @@ export const AddBujoModal: React.FC<AddBujoModalProps> = ({
                               setDurationMinutes(isActive ? '' : String(mins));
                               soundEngine.playPop();
                             }}
-                            className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-bold border transition-colors duration-150 ease-out tabular-nums whitespace-nowrap cursor-pointer ${
+                            className={`min-h-11 px-3.5 py-1.5 rounded-xl text-xs font-bold border transition-colors duration-150 ease-out tabular-nums whitespace-nowrap cursor-pointer ${
                               isActive
                                 ? 'bg-accent text-accent-fg border-accent shadow-2xs'
                                 : 'bg-canvas-soft dark:bg-surface-muted text-ink-muted dark:text-ink-muted border-line dark:border-line hover:bg-surface-muted dark:hover:bg-surface-hover'
@@ -571,7 +568,7 @@ export const AddBujoModal: React.FC<AddBujoModalProps> = ({
                       <button
                         type="button"
                         onClick={() => handleAdjustDuration(-5)}
-                        className="min-w-[44px] min-h-[40px] px-3 rounded-xl text-xs font-bold bg-white dark:bg-surface-hover text-ink-muted dark:text-ink-muted border border-line dark:border-line-strong hover:bg-surface-muted transition-colors flex items-center justify-center gap-0.5 cursor-pointer"
+                        className="min-w-11 min-h-11 px-3 rounded-xl text-xs font-bold bg-surface-raised dark:bg-surface-hover text-ink-muted dark:text-ink-muted border border-line dark:border-line-strong hover:bg-surface-muted transition-colors flex items-center justify-center gap-0.5 cursor-pointer"
                         aria-label={t('common.decreaseBy5Mins', 'Decrease by 5 mins')}
                       >
                         <Minus className="w-3.5 h-3.5" />
@@ -587,13 +584,13 @@ export const AddBujoModal: React.FC<AddBujoModalProps> = ({
                         onChange={(e) => setDurationMinutes(e.target.value)}
                         placeholder={t('journal.mins')}
                         aria-label={t('journal.durationOptional')}
-                        className="w-20 min-h-[40px] px-2 py-1 rounded-xl bg-white dark:bg-surface border border-line dark:border-line-strong text-sm font-bold text-ink dark:text-ink text-center tabular-nums focus:outline-none focus:ring-2 focus:ring-accent"
+                        className="w-20 min-h-11 px-2 py-1 rounded-xl bg-surface-raised dark:bg-surface border border-line dark:border-line-strong text-sm font-bold text-ink dark:text-ink text-center tabular-nums focus:outline-none focus:ring-2 focus:ring-accent"
                       />
 
                       <button
                         type="button"
                         onClick={() => handleAdjustDuration(5)}
-                        className="min-w-[44px] min-h-[40px] px-3 rounded-xl text-xs font-bold bg-white dark:bg-surface-hover text-ink-muted dark:text-ink-muted border border-line dark:border-line-strong hover:bg-surface-muted transition-colors flex items-center justify-center gap-0.5 cursor-pointer"
+                        className="min-w-11 min-h-11 px-3 rounded-xl text-xs font-bold bg-surface-raised dark:bg-surface-hover text-ink-muted dark:text-ink-muted border border-line dark:border-line-strong hover:bg-surface-muted transition-colors flex items-center justify-center gap-0.5 cursor-pointer"
                         aria-label={t('common.increaseBy5Mins', 'Increase by 5 mins')}
                       >
                         <Plus className="w-3.5 h-3.5" />
@@ -610,7 +607,7 @@ export const AddBujoModal: React.FC<AddBujoModalProps> = ({
                     animate={{ opacity: 1 }}
                     exit={{ opacity: 0 }}
                     transition={FAST_FADE}
-                    className="bg-white dark:bg-surface border border-line dark:border-line rounded-[28px] p-5 sm:p-6 shadow-2xs space-y-4"
+                    className="bg-surface-raised dark:bg-surface border border-line dark:border-line rounded-card p-5 sm:p-6 shadow-2xs space-y-4"
                   >
                     <h3 className="text-sm font-bold text-ink dark:text-ink">
                       {t('journal.energyNeeded')}
@@ -649,7 +646,7 @@ export const AddBujoModal: React.FC<AddBujoModalProps> = ({
                     animate={{ opacity: 1 }}
                     exit={{ opacity: 0 }}
                     transition={FAST_FADE}
-                    className="bg-white dark:bg-surface border border-line dark:border-line rounded-[28px] p-5 sm:p-6 shadow-2xs"
+                    className="bg-surface-raised dark:bg-surface border border-line dark:border-line rounded-card p-5 sm:p-6 shadow-2xs"
                   >
                     <SpaceItemPicker
                       spaceItems={spaceItems}
@@ -663,7 +660,7 @@ export const AddBujoModal: React.FC<AddBujoModalProps> = ({
           </form>
 
           {/* Sticky Bottom Action Bar */}
-          <div className="shrink-0 sticky bottom-0 z-20 bg-canvas-soft/95 dark:bg-canvas/95 backdrop-blur-md px-4 sm:px-8 py-3.5 border-t border-line dark:border-surface-hover">
+          <div className="shrink-0 sticky bottom-0 z-20 bg-canvas-soft/95 dark:bg-canvas/95 backdrop-blur-xs px-4 sm:px-8 py-3.5 border-t border-line dark:border-surface-hover">
             <div className="max-w-lg mx-auto flex items-center justify-between gap-3">
               <div className="hidden sm:flex items-center gap-2 text-xs font-medium text-ink-muted dark:text-ink-muted tabular-nums truncate">
                 <span>{getRelativeDayLabel(targetDate || todayStr, language)}</span>
@@ -694,7 +691,7 @@ export const AddBujoModal: React.FC<AddBujoModalProps> = ({
                       setStep((s) => s - 1);
                     }
                   }}
-                  className="min-h-[44px] px-4 py-2 rounded-2xl border border-line dark:border-line bg-white dark:bg-surface hover:bg-surface-muted dark:hover:bg-surface-muted text-ink-muted dark:text-ink-muted font-bold text-xs sm:text-sm inline-flex items-center gap-1.5 transition-colors duration-150 ease-out cursor-pointer"
+                  className="min-h-[44px] px-4 py-2 rounded-2xl border border-line dark:border-line bg-surface-raised dark:bg-surface hover:bg-surface-muted dark:hover:bg-surface-muted text-ink-muted dark:text-ink-muted font-bold text-xs sm:text-sm inline-flex items-center gap-1.5 transition-colors duration-150 ease-out cursor-pointer"
                 >
                   {step > 0 && <ArrowLeft className="w-4 h-4 rtl:rotate-180" />}
                   <span>
@@ -707,7 +704,7 @@ export const AddBujoModal: React.FC<AddBujoModalProps> = ({
                     type="button"
                     onClick={handleNext}
                     disabled={!canAdvanceCurrentStep}
-                    className="flex-1 sm:flex-initial min-h-[44px] px-6 py-2.5 rounded-2xl bg-accent hover:bg-accent-hover disabled:opacity-40 text-accent-fg font-bold text-xs sm:text-sm shadow-sm flex items-center justify-center gap-1.5 transition-colors duration-150 ease-out cursor-pointer"
+                    className="flex-1 sm:flex-initial min-h-[44px] px-6 py-2.5 rounded-2xl press bg-accent hover:bg-accent-hover disabled:opacity-40 text-accent-fg font-bold text-xs sm:text-sm shadow-sm flex items-center justify-center gap-1.5 transition-colors duration-150 ease-out cursor-pointer"
                   >
                     <span>{t('common.next', 'Next')}</span>
                     <ArrowRight className="w-4 h-4 rtl:rotate-180" />
@@ -717,7 +714,7 @@ export const AddBujoModal: React.FC<AddBujoModalProps> = ({
                     type="button"
                     onClick={() => handleSubmit()}
                     disabled={!content.trim()}
-                    className="flex-1 sm:flex-initial min-h-[44px] px-6 py-2.5 rounded-2xl bg-accent hover:bg-accent-hover disabled:opacity-40 text-accent-fg font-bold text-xs sm:text-sm shadow-sm flex items-center justify-center gap-1.5 transition-colors duration-150 ease-out cursor-pointer"
+                    className="flex-1 sm:flex-initial min-h-[44px] px-6 py-2.5 rounded-2xl press bg-accent hover:bg-accent-hover disabled:opacity-40 text-accent-fg font-bold text-xs sm:text-sm shadow-sm flex items-center justify-center gap-1.5 transition-colors duration-150 ease-out cursor-pointer"
                   >
                     <Plus className="w-4 h-4 stroke-[2.5]" />
                     <span>{t('journal.addEntryBtn')}</span>

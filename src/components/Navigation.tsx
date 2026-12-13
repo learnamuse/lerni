@@ -24,7 +24,7 @@ import {
   ENERGY_LEVELS,
 } from '../types';
 import { useI18n } from '../utils/i18n';
-import { FADE_TRANSITION, FAST_FADE } from '../utils/motion';
+import { FADE_TRANSITION, FAST_FADE, presetProps } from '../utils/motion';
 
 export type { ActiveSection };
 
@@ -64,6 +64,8 @@ export const Navigation: React.FC<NavigationProps> = ({
   const [isMoreOpen, setIsMoreOpen] = useState(false);
   const [desktopMenuPos, setDesktopMenuPos] = useState<{ top: number; left?: number; right?: number } | null>(null);
   const railMoreBtnRef = useRef<HTMLButtonElement | null>(null);
+  const mobileMoreBtnRef = useRef<HTMLButtonElement | null>(null);
+  const moreTriggerRef = useRef<HTMLButtonElement | null>(null);
 
   const currentOrder =
     navOrder && navOrder.length >= DEFAULT_NAV_ORDER.length
@@ -99,6 +101,12 @@ export const Navigation: React.FC<NavigationProps> = ({
       ? t('header.highEnergy', 'High Energy')
       : t('header.medEnergy', 'Medium Energy');
 
+  const closeMoreAndRestoreFocus = () => {
+    setIsMoreOpen(false);
+    const trigger = moreTriggerRef.current;
+    if (trigger) requestAnimationFrame(() => trigger.focus());
+  };
+
   const handleSelect = (secId: ActiveSection) => {
     soundEngine.playPop();
     setIsMoreOpen(false);
@@ -130,6 +138,7 @@ export const Navigation: React.FC<NavigationProps> = ({
 
   const handleToggleMore = (fromDesktopRail: boolean) => {
     soundEngine.playPop();
+    moreTriggerRef.current = fromDesktopRail ? railMoreBtnRef.current : mobileMoreBtnRef.current;
     if (!isMoreOpen && fromDesktopRail) {
       updateDesktopMenuAnchor();
     } else if (!fromDesktopRail) {
@@ -153,7 +162,7 @@ export const Navigation: React.FC<NavigationProps> = ({
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        setIsMoreOpen(false);
+        closeMoreAndRestoreFocus();
       }
     };
     const handleResize = () => {
@@ -172,6 +181,17 @@ export const Navigation: React.FC<NavigationProps> = ({
       window.removeEventListener('resize', handleResize);
     };
   }, [isMoreOpen, desktopMenuPos, isRtl]);
+
+  // Move focus into the opened More sheet/popover
+  const isDesktopMenu = desktopMenuPos !== null;
+  useEffect(() => {
+    if (!isMoreOpen) return;
+    const frame = requestAnimationFrame(() => {
+      const container = document.getElementById(isDesktopMenu ? 'desktop-more-menu' : 'mobile-more-sheet');
+      container?.querySelector<HTMLElement>('button')?.focus();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [isMoreOpen, isDesktopMenu]);
 
   const moreNavItems: Array<{
     id: ActiveSection;
@@ -223,10 +243,10 @@ export const Navigation: React.FC<NavigationProps> = ({
       {/* =========================================================================
           1. Desktop Navigation Rail (md and up)
          ========================================================================= */}
-      <aside
+      <nav
         id="desktop-navigation-rail"
-        aria-label="Desktop Navigation Rail"
-        className="hidden md:flex flex-col items-center justify-between sticky top-0 h-screen w-20 lg:w-24 shrink-0 py-6 px-2 border-r rtl:border-r-0 rtl:border-l border-line dark:border-surface-hover bg-surface-muted/40 dark:bg-surface/40 backdrop-blur-xs select-none z-20 transition-colors"
+        aria-label={t('a11y.mainNav', 'Main navigation')}
+        className="hidden md:flex flex-col items-center justify-between sticky top-0 h-dvh w-20 lg:w-24 shrink-0 py-6 px-2 border-r rtl:border-r-0 rtl:border-l border-line dark:border-surface-hover bg-surface-muted/40 dark:bg-surface/40 backdrop-blur-xs select-none z-20 transition-colors"
       >
         <div className="flex flex-col items-center gap-4 w-full">
           {primarySections.map((sec) => {
@@ -237,7 +257,8 @@ export const Navigation: React.FC<NavigationProps> = ({
                 key={`rail-${sec.id}`}
                 type="button"
                 onClick={() => handleSelect(sec.id)}
-                className="group relative flex flex-col items-center justify-center w-full py-2 px-1 rounded-2xl transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent cursor-pointer"
+                aria-current={isActive ? 'page' : undefined}
+                className="group relative flex flex-col items-center justify-center w-full min-h-[44px] py-2 px-1 rounded-2xl transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent cursor-pointer"
               >
                 <div
                   className={`relative w-14 lg:w-16 h-8 flex items-center justify-center rounded-full transition-colors duration-150 ease-out ${
@@ -257,7 +278,10 @@ export const Navigation: React.FC<NavigationProps> = ({
                   </div>
 
                   {sec.isPulsing && (
-                    <span className="absolute -top-0.5 -right-0.5 z-20 w-2.5 h-2.5 rounded-full bg-accent ring-2 ring-surface-muted dark:ring-surface" />
+                    <>
+                      <span aria-hidden="true" className="absolute -top-0.5 -end-0.5 z-20 w-2.5 h-2.5 rounded-full bg-accent ring-2 ring-surface-muted dark:ring-surface" />
+                      <span className="sr-only">{t('a11y.focusRunning', 'Focus timer running')}</span>
+                    </>
                   )}
                 </div>
 
@@ -280,9 +304,8 @@ export const Navigation: React.FC<NavigationProps> = ({
             id="rail-nav-tab-more"
             type="button"
             aria-expanded={isMoreOpen}
-            aria-haspopup="menu"
-            onClick={() => handleToggleMore(true)}
-            className="group relative flex flex-col items-center justify-center w-full py-2 px-1 rounded-2xl transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent cursor-pointer"
+                        onClick={() => handleToggleMore(true)}
+            className="group relative flex flex-col items-center justify-center w-full min-h-[44px] py-2 px-1 rounded-2xl transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent cursor-pointer"
           >
             <div
               className={`relative w-14 lg:w-16 h-8 flex items-center justify-center rounded-full transition-colors duration-150 ease-out ${
@@ -304,7 +327,10 @@ export const Navigation: React.FC<NavigationProps> = ({
               </div>
 
               {isAnyOverflowPulsing && (
-                <span className="absolute -top-0.5 -right-0.5 z-20 w-2.5 h-2.5 rounded-full bg-accent ring-2 ring-surface-muted dark:ring-surface" />
+                <>
+                  <span aria-hidden="true" className="absolute -top-0.5 -end-0.5 z-20 w-2.5 h-2.5 rounded-full bg-accent ring-2 ring-surface-muted dark:ring-surface" />
+                  <span className="sr-only">{t('a11y.focusRunning', 'Focus timer running')}</span>
+                </>
               )}
             </div>
 
@@ -319,7 +345,7 @@ export const Navigation: React.FC<NavigationProps> = ({
             </span>
           </button>
         </div>
-      </aside>
+      </nav>
 
       {/* =========================================================================
           2. Mobile Bottom Navigation Bar (below md)
@@ -330,8 +356,8 @@ export const Navigation: React.FC<NavigationProps> = ({
       >
         <nav
           id="m3-mobile-navigation-bar"
-          aria-label="Mobile Navigation"
-          className="pointer-events-auto w-full bg-surface-muted/98 dark:bg-surface/98 backdrop-blur-xl border-t border-line dark:border-surface-hover shadow-[0_-4px_24px_rgba(0,0,0,0.07)] px-2 pt-1.5 pb-[max(env(safe-area-inset-bottom),0.5rem)] flex items-center justify-around gap-1"
+          aria-label={t('a11y.mainNav', 'Main navigation')}
+          className="pointer-events-auto w-full bg-surface-muted/98 dark:bg-surface/98 backdrop-blur-xs border-t border-line dark:border-surface-hover shadow-[0_-4px_24px_rgba(0,0,0,0.07)] px-2 pt-1.5 pb-[max(env(safe-area-inset-bottom),0.5rem)] flex items-center justify-around gap-1"
         >
           {primarySections.map((sec) => {
             const isActive = !isMoreOpen && activeSection === sec.id;
@@ -341,7 +367,8 @@ export const Navigation: React.FC<NavigationProps> = ({
                 key={`mobile-${sec.id}`}
                 type="button"
                 onClick={() => handleSelect(sec.id)}
-                className="group relative flex flex-col items-center justify-center flex-1 py-1 px-1 rounded-2xl transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent cursor-pointer"
+                aria-current={isActive ? 'page' : undefined}
+                className="group relative flex flex-col items-center justify-center flex-1 min-h-12 py-1 px-1 rounded-2xl transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent cursor-pointer"
               >
                 <div
                   className={`relative w-14 h-8 flex items-center justify-center rounded-full transition-colors duration-150 ease-out ${
@@ -361,7 +388,10 @@ export const Navigation: React.FC<NavigationProps> = ({
                   </div>
 
                   {sec.isPulsing && (
-                    <span className="absolute -top-0.5 -right-0.5 z-20 w-2.5 h-2.5 rounded-full bg-accent ring-2 ring-surface-muted dark:ring-surface" />
+                    <>
+                      <span aria-hidden="true" className="absolute -top-0.5 -end-0.5 z-20 w-2.5 h-2.5 rounded-full bg-accent ring-2 ring-surface-muted dark:ring-surface" />
+                      <span className="sr-only">{t('a11y.focusRunning', 'Focus timer running')}</span>
+                    </>
                   )}
                 </div>
 
@@ -380,12 +410,12 @@ export const Navigation: React.FC<NavigationProps> = ({
 
           {/* 5th Item: More */}
           <button
+            ref={mobileMoreBtnRef}
             id="mobile-nav-tab-more"
             type="button"
             aria-expanded={isMoreOpen}
-            aria-haspopup="menu"
-            onClick={() => handleToggleMore(false)}
-            className="group relative flex flex-col items-center justify-center flex-1 py-1 px-1 rounded-2xl transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent cursor-pointer"
+                        onClick={() => handleToggleMore(false)}
+            className="group relative flex flex-col items-center justify-center flex-1 min-h-12 py-1 px-1 rounded-2xl transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent cursor-pointer"
           >
             <div
               className={`relative w-14 h-8 flex items-center justify-center rounded-full transition-colors duration-150 ease-out ${
@@ -405,7 +435,10 @@ export const Navigation: React.FC<NavigationProps> = ({
               </div>
 
               {isAnyOverflowPulsing && (
-                <span className="absolute -top-0.5 -right-0.5 z-20 w-2.5 h-2.5 rounded-full bg-accent ring-2 ring-surface-muted dark:ring-surface" />
+                <>
+                  <span aria-hidden="true" className="absolute -top-0.5 -end-0.5 z-20 w-2.5 h-2.5 rounded-full bg-accent ring-2 ring-surface-muted dark:ring-surface" />
+                  <span className="sr-only">{t('a11y.focusRunning', 'Focus timer running')}</span>
+                </>
               )}
             </div>
 
@@ -435,11 +468,8 @@ export const Navigation: React.FC<NavigationProps> = ({
               >
                 {/* Desktop Backdrop */}
                 <motion.div
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  exit={{ opacity: 0 }}
-                  transition={FAST_FADE}
-                  onClick={() => setIsMoreOpen(false)}
+                  {...presetProps('backdrop')}
+                  onClick={closeMoreAndRestoreFocus}
                   className="pointer-events-auto hidden md:block fixed inset-0 bg-black/10"
                 />
 
@@ -447,18 +477,16 @@ export const Navigation: React.FC<NavigationProps> = ({
                 {desktopMenuPos && (
                   <motion.div
                     id="desktop-more-menu"
-                    role="menu"
+                    role="group"
                     aria-label={t('nav.moreTitle', 'More')}
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    exit={{ opacity: 0 }}
-                    transition={FAST_FADE}
+                    {...presetProps('popover')}
                     style={{
+                      transformOrigin: isRtl ? 'right center' : 'left center',
                       top: desktopMenuPos.top,
                       left: desktopMenuPos.left,
                       right: desktopMenuPos.right,
                     }}
-                    className="pointer-events-auto hidden md:block fixed w-80 max-h-[calc(100vh-32px)] overflow-y-auto rounded-2xl bg-white dark:bg-surface border border-line dark:border-line-strong shadow-xl p-2 z-50"
+                    className="pointer-events-auto hidden md:block fixed w-80 max-h-[calc(100dvh-32px)] overflow-y-auto rounded-2xl bg-surface-raised dark:bg-surface border border-line dark:border-line-strong shadow-xl p-2 z-50"
                   >
                     {/* Section Navigation Group */}
                     <div className="px-3 py-1.5 text-[11px] font-bold text-ink-soft dark:text-ink-soft">
@@ -473,8 +501,8 @@ export const Navigation: React.FC<NavigationProps> = ({
                             key={`desktop-more-${item.id}`}
                             id={`more-menu-item-${item.id}`}
                             type="button"
-                            role="menuitem"
                             onClick={() => handleSelect(item.id)}
+                            aria-current={isSelected ? 'page' : undefined}
                             className={`w-full min-h-[46px] px-3 py-2 rounded-xl flex items-center gap-3 text-start transition-colors duration-150 ease-out cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                               isSelected
                                 ? 'bg-accent-tint dark:bg-accent-tint text-ink dark:text-ink'
@@ -490,7 +518,10 @@ export const Navigation: React.FC<NavigationProps> = ({
                             >
                               {item.icon}
                               {item.isPulsing && (
-                                <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-accent ring-2 ring-white dark:ring-surface" />
+                                <>
+                                  <span aria-hidden="true" className="absolute -top-0.5 -end-0.5 w-2.5 h-2.5 rounded-full bg-accent ring-2 ring-surface-raised dark:ring-surface" />
+                                  <span className="sr-only">{t('a11y.focusRunning', 'Focus timer running')}</span>
+                                </>
                               )}
                             </div>
                             <div className="flex-1 min-w-0">
@@ -514,7 +545,6 @@ export const Navigation: React.FC<NavigationProps> = ({
                             key={`desktop-tool-${tool.id}`}
                             id={`more-menu-item-${tool.id}`}
                             type="button"
-                            role="menuitem"
                             onClick={tool.onClick}
                             className="w-full min-h-[46px] px-3 py-2 rounded-xl flex items-center gap-3 text-start transition-colors duration-150 ease-out hover:bg-surface-sunk dark:hover:bg-surface-hover text-ink dark:text-ink cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                           >
@@ -536,16 +566,11 @@ export const Navigation: React.FC<NavigationProps> = ({
                   id="mobile-more-sheet"
                   role="region"
                   aria-label={t('nav.moreTitle', 'More')}
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  exit={{ opacity: 0 }}
-                  transition={FADE_TRANSITION}
+                  {...presetProps('fullscreen')}
                   className="pointer-events-auto md:hidden fixed inset-0 z-40 flex flex-col bg-canvas dark:bg-canvas text-ink dark:text-ink overscroll-contain"
                 >
                   {/* Scrollable View Content matching other views */}
                   <div
-                    role="menu"
-                    aria-label={t('nav.moreTitle', 'More')}
                     className="flex-1 overflow-y-auto px-4 pt-[max(env(safe-area-inset-top),1.25rem)] pb-[calc(5.75rem+env(safe-area-inset-bottom))]"
                   >
                     <div className="w-full max-w-5xl mx-auto space-y-6">
@@ -563,12 +588,12 @@ export const Navigation: React.FC<NavigationProps> = ({
                                 key={`mobile-more-${item.id}`}
                                 id={`mobile-more-item-${item.id}`}
                                 type="button"
-                                role="menuitem"
                                 onClick={() => handleSelect(item.id)}
+                                aria-current={isSelected ? 'page' : undefined}
                                 className={`w-full min-h-[58px] px-4 py-3 rounded-2xl border flex items-center gap-3.5 text-start transition-colors duration-150 ease-out active:scale-[0.99] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                                   isSelected
                                     ? 'bg-accent-tint dark:bg-accent-tint border-accent text-ink dark:text-ink'
-                                    : 'bg-white dark:bg-surface border-line dark:border-line text-ink dark:text-ink hover:bg-surface-sunk dark:hover:bg-surface-hover'
+                                    : 'bg-surface-raised dark:bg-surface border-line dark:border-line text-ink dark:text-ink hover:bg-surface-sunk dark:hover:bg-surface-hover'
                                 }`}
                               >
                                 <div
@@ -580,7 +605,10 @@ export const Navigation: React.FC<NavigationProps> = ({
                                 >
                                   {item.icon}
                                   {item.isPulsing && (
-                                    <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-accent ring-2 ring-white dark:ring-surface" />
+                                    <>
+                                      <span aria-hidden="true" className="absolute -top-0.5 -end-0.5 w-2.5 h-2.5 rounded-full bg-accent ring-2 ring-surface-raised dark:ring-surface" />
+                                      <span className="sr-only">{t('a11y.focusRunning', 'Focus timer running')}</span>
+                                    </>
                                   )}
                                 </div>
                                 <div className="flex-1 min-w-0">
@@ -609,9 +637,8 @@ export const Navigation: React.FC<NavigationProps> = ({
                               key={`mobile-tool-${tool.id}`}
                               id={`mobile-more-item-${tool.id}`}
                               type="button"
-                              role="menuitem"
-                              onClick={tool.onClick}
-                              className="w-full min-h-[58px] px-4 py-3 rounded-2xl border bg-white dark:bg-surface border-line dark:border-line text-ink dark:text-ink hover:bg-surface-sunk dark:hover:bg-surface-hover flex items-center gap-3.5 text-start transition-colors duration-150 ease-out active:scale-[0.99] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                                onClick={tool.onClick}
+                              className="w-full min-h-[58px] px-4 py-3 rounded-2xl border bg-surface-raised dark:bg-surface border-line dark:border-line text-ink dark:text-ink hover:bg-surface-sunk dark:hover:bg-surface-hover flex items-center gap-3.5 text-start transition-colors duration-150 ease-out active:scale-[0.99] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                             >
                               <div className="w-10 h-10 rounded-xl bg-surface-muted dark:bg-surface-hover text-ink-muted dark:text-ink-muted flex items-center justify-center shrink-0">
                                 {tool.icon}

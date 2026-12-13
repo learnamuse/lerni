@@ -816,10 +816,17 @@ export const storage = {
       const data = localStorage.getItem(STORAGE_KEYS.HABITS) || localStorage.getItem('kinetic_habits_v1');
       if (!data) return DEFAULT_HABITS;
       const parsed: any[] = JSON.parse(data);
-      return parsed.map((h) => ({
-        ...h,
-        energyCost: normalizeEnergy(h.energyCost || h.spoonCost),
-      }));
+      if (!Array.isArray(parsed)) return DEFAULT_HABITS;
+      return parsed
+        .filter((h) => h && typeof h === 'object')
+        .map((h) => ({
+          ...h,
+          // Guard fields that UI code dereferences directly (e.g. completedDates.includes)
+          completedDates: Array.isArray(h.completedDates) ? h.completedDates : [],
+          streakCount: typeof h.streakCount === 'number' ? h.streakCount : 0,
+          totalCompletions: typeof h.totalCompletions === 'number' ? h.totalCompletions : 0,
+          energyCost: normalizeEnergy(h.energyCost || h.spoonCost),
+        }));
     } catch {
       return DEFAULT_HABITS;
     }
@@ -837,7 +844,8 @@ export const storage = {
       const data = localStorage.getItem(STORAGE_KEYS.BUJO) || localStorage.getItem('kinetic_bujo_v1');
       if (!data) return DEFAULT_BUJO;
       const parsed: any[] = JSON.parse(data);
-      return parsed.map(({ category: _c, tags: _t, ...e }) => ({
+      if (!Array.isArray(parsed)) return DEFAULT_BUJO;
+      return parsed.filter((e) => e && typeof e === 'object').map(({ category: _c, tags: _t, ...e }) => ({
         ...e,
         energyCost: normalizeEnergy(e.energyCost || e.spoonCost),
         microSteps: (e.microSteps || []).map((s: any) => ({
@@ -865,7 +873,8 @@ export const storage = {
       const data = localStorage.getItem(STORAGE_KEYS.BRAIN_DUMP);
       if (!data) return DEFAULT_BRAIN_DUMP;
       const parsed: any[] = JSON.parse(data);
-      return parsed.map((item) => ({
+      if (!Array.isArray(parsed)) return DEFAULT_BRAIN_DUMP;
+      return parsed.filter((item) => item && typeof item === 'object').map((item) => ({
         ...item,
         energyEstimate: item.energyEstimate
           ? normalizeEnergy(item.energyEstimate)
@@ -891,7 +900,9 @@ export const storage = {
   getFocusSessions: (): FocusSession[] => {
     try {
       const data = localStorage.getItem(STORAGE_KEYS.FOCUS) || localStorage.getItem('kinetic_focus_v1');
-      return data ? JSON.parse(data) : DEFAULT_FOCUS_SESSIONS;
+      if (!data) return DEFAULT_FOCUS_SESSIONS;
+      const parsed = JSON.parse(data);
+      return Array.isArray(parsed) ? parsed.filter((s) => s && typeof s === 'object') : DEFAULT_FOCUS_SESSIONS;
     } catch {
       return DEFAULT_FOCUS_SESSIONS;
     }
@@ -1137,6 +1148,9 @@ export const storage = {
           .slice(0, 500)
           .map((h: any) => ({
             ...h,
+            completedDates: Array.isArray(h.completedDates) ? h.completedDates : [],
+            streakCount: typeof h.streakCount === 'number' ? h.streakCount : 0,
+            totalCompletions: typeof h.totalCompletions === 'number' ? h.totalCompletions : 0,
             color: sanitizeHexColor(h.color, DEFAULT_ACCENT_COLOR),
             energyCost: normalizeEnergy(h.energyCost || h.spoonCost),
           }));

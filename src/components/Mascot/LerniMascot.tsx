@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { soundEngine } from '../../utils/audioSynth';
 import { FAST_FADE } from '../../utils/motion';
+import { useI18n } from '../../utils/i18n';
 
 export type LerniPose = 'waving' | 'zen' | 'thinking' | 'cheering' | 'listening' | 'speaking';
 
@@ -15,14 +16,14 @@ interface LerniMascotProps {
   interactive?: boolean;
 }
 
-const LERNI_QUOTES = [
-  "Doing 1% is infinitely better than 0%! 🐻💚",
-  "Don't worry about tidying right now, just drop the thought!",
-  "Take a slow breath. Your nervous system is safe.",
-  "You are capable, and you don't need to finish everything today.",
-  "Hydration check! Drink a sip of water for your brain 💧",
-  "Resting without guilt is a productive skill.",
-  "Let's break it down into a 2-minute step together!"
+const LERNI_QUOTES: Array<[string, string]> = [
+  ['mascot.quote1', 'Doing 1% is infinitely better than 0%! 🐻💚'],
+  ['mascot.quote2', "Don't worry about tidying right now, just drop the thought!"],
+  ['mascot.quote3', 'Take a slow breath. Your nervous system is safe.'],
+  ['mascot.quote4', "You are capable, and you don't need to finish everything today."],
+  ['mascot.quote5', 'Hydration check! Drink a sip of water for your brain 💧'],
+  ['mascot.quote6', 'Resting without guilt is a productive skill.'],
+  ['mascot.quote7', "Let's break it down into a 2-minute step together!"],
 ];
 
 export const LerniMascot: React.FC<LerniMascotProps> = ({
@@ -34,6 +35,7 @@ export const LerniMascot: React.FC<LerniMascotProps> = ({
   onClick,
   interactive = true,
 }) => {
+  const { t } = useI18n();
   const [bubbleText, setBubbleText] = useState<string | null>(speechText || null);
   const [showActiveBubble, setShowActiveBubble] = useState(showSpeechBubble);
 
@@ -48,8 +50,8 @@ export const LerniMascot: React.FC<LerniMascotProps> = ({
 
   const handleMascotClick = () => {
     soundEngine.playPop();
-    const randomQuote = LERNI_QUOTES[Math.floor(Math.random() * LERNI_QUOTES.length)];
-    setBubbleText(randomQuote);
+    const [quoteKey, quoteFallback] = LERNI_QUOTES[Math.floor(Math.random() * LERNI_QUOTES.length)];
+    setBubbleText(t(quoteKey, quoteFallback));
     setShowActiveBubble(true);
 
     if (onClick) onClick();
@@ -66,11 +68,12 @@ export const LerniMascot: React.FC<LerniMascotProps> = ({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={FAST_FADE}
-            className="absolute -top-14 z-30 max-w-xs px-3.5 py-1.5 rounded-2xl bg-white dark:bg-surface-muted text-ink dark:text-ink border border-accent/40 dark:border-accent/50 shadow-md text-xs font-semibold whitespace-normal text-center pointer-events-auto"
+            role="status"
+            className="absolute -top-14 z-30 max-w-xs px-3.5 py-1.5 rounded-2xl bg-surface-raised dark:bg-surface-muted text-ink dark:text-ink border border-accent/40 dark:border-accent/50 shadow-md text-xs font-semibold whitespace-normal text-center pointer-events-auto"
           >
             <span>{bubbleText || speechText}</span>
             {/* Bubble Tail */}
-            <div className="absolute -bottom-1.5 left-1/2 -translate-x-1/2 w-3 h-3 bg-white dark:bg-surface-muted border-r border-b border-accent/40 dark:border-accent/50 rotate-45" />
+            <div className="absolute -bottom-1.5 left-1/2 -translate-x-1/2 w-3 h-3 bg-surface-raised dark:bg-surface-muted border-r border-b border-accent/40 dark:border-accent/50 rotate-45" />
           </motion.div>
         )}
       </AnimatePresence>
@@ -78,8 +81,21 @@ export const LerniMascot: React.FC<LerniMascotProps> = ({
       {/* Mascot Graphic */}
       <div
         onClick={interactive ? handleMascotClick : undefined}
-        className={`${sizeClasses[size]} relative ${interactive ? 'cursor-pointer' : ''} flex items-center justify-center`}
-        title="Lerni the Green Bear - Click for encouragement!"
+        className={`${sizeClasses[size]} relative ${interactive ? 'cursor-pointer rounded-full' : ''} flex items-center justify-center`}
+        {...(interactive
+          ? {
+              role: 'button',
+              tabIndex: 0,
+              'aria-label': t('mascot.title', 'Lerni the green bear – tap for encouragement'),
+              title: t('mascot.title', 'Lerni the green bear – tap for encouragement'),
+              onKeyDown: (e: React.KeyboardEvent<HTMLDivElement>) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  handleMascotClick();
+                }
+              },
+            }
+          : { 'aria-hidden': true })}
       >
         <svg
           viewBox="0 0 120 120"

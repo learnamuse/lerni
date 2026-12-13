@@ -35,7 +35,7 @@ import {
   formatHabitDaysLabel,
 } from '../../utils/i18n';
 import { SpaceItemPicker } from './SpaceItemPicker';
-import { FADE_TRANSITION, FAST_FADE } from '../../utils/motion';
+import { FADE_TRANSITION, FAST_FADE, presetProps } from '../../utils/motion';
 import { useUiPrefs } from '../../utils/uiPrefs';
 import { FloatingTextarea } from './FloatingField';
 
@@ -481,17 +481,14 @@ export const VoiceEntryModal: React.FC<VoiceEntryModalProps> = ({
         <motion.div
           id={`voice-entry-modal-${mode}`}
           dir={isRtl ? 'rtl' : 'ltr'}
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={FADE_TRANSITION}
+          {...presetProps('fullscreen')}
           className="fixed inset-0 z-50 w-full h-full bg-canvas-soft dark:bg-canvas text-ink dark:text-ink flex flex-col overflow-hidden text-start"
           role="dialog"
           aria-modal="true"
           aria-label={mode === 'journal' ? t('voiceAdd.journalTitle') : t('voiceAdd.habitTitle')}
         >
           {/* Header with single Back dismiss control */}
-          <div className="shrink-0 sticky top-0 z-20 bg-canvas-soft/95 dark:bg-canvas/95 backdrop-blur-md px-4 sm:px-8 py-3.5 border-b border-line dark:border-surface-hover flex items-center justify-between">
+          <div className="shrink-0 sticky top-0 z-20 bg-canvas-soft/95 dark:bg-canvas/95 backdrop-blur-xs px-4 sm:px-8 py-3.5 border-b border-line dark:border-surface-hover flex items-center justify-between">
             <div className="flex items-center gap-3 min-w-0">
               <button
                 type="button"
@@ -531,7 +528,7 @@ export const VoiceEntryModal: React.FC<VoiceEntryModalProps> = ({
                 <>
                   {/* Concise "What to say" bullet guide + example */}
                   {!hideExtraInfo && (
-                    <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-surface border border-line dark:border-line space-y-2.5">
+                    <div className="p-4 sm:p-5 rounded-2xl bg-surface-raised dark:bg-surface border border-line dark:border-line space-y-2.5">
                       <h3 className="text-sm font-bold text-ink dark:text-ink">
                         {t('voiceAdd.whatToSay')}
                       </h3>
@@ -540,14 +537,14 @@ export const VoiceEntryModal: React.FC<VoiceEntryModalProps> = ({
                           <li key={idx}>{item}</li>
                         ))}
                       </ul>
-                      <p className="text-[11px] sm:text-xs text-ink-soft dark:text-ink-soft pt-1.5 border-t border-surface-muted dark:border-surface-hover italic leading-relaxed">
+                      <p className="text-xs sm:text-xs text-ink-soft dark:text-ink-soft pt-1.5 border-t border-surface-muted dark:border-surface-hover italic leading-relaxed">
                         {mode === 'journal' ? t('voiceAdd.journalExample') : t('voiceAdd.habitExample')}
                       </p>
                     </div>
                   )}
 
                   {speechError && (
-                    <div className="p-3.5 rounded-2xl bg-[#FFE9E9] dark:bg-[#3D1E22] border border-[#F2B8B5]/40 text-xs sm:text-sm text-[#B3261E] dark:text-[#F2B8B5] flex items-center gap-2">
+                    <div className="p-3.5 rounded-2xl bg-danger-soft border border-danger-border text-xs sm:text-sm text-danger flex items-center gap-2">
                       <AlertCircle className="w-4 h-4 shrink-0" />
                       <span>{speechError}</span>
                     </div>
@@ -621,7 +618,7 @@ export const VoiceEntryModal: React.FC<VoiceEntryModalProps> = ({
                               setAiError(null);
                               textareaRef.current?.focus();
                             }}
-                            className="min-h-[40px] px-3.5 py-2 rounded-xl bg-white dark:bg-surface border border-line dark:border-line hover:bg-[#FFE9E9] dark:hover:bg-[#3D1E22] hover:border-[#B3261E]/40 text-xs font-bold text-ink-muted dark:text-ink-muted hover:text-[#B3261E] dark:hover:text-[#F2B8B5] flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                            className="min-h-[40px] px-3.5 py-2 rounded-xl bg-surface-raised dark:bg-surface border border-line dark:border-line hover:bg-danger-soft hover:border-danger-border text-xs font-bold text-ink-muted dark:text-ink-muted hover:text-danger flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                           >
                             <Eraser className="w-3.5 h-3.5" />
                             <span>{t('voiceAdd.clearText')}</span>
@@ -633,9 +630,9 @@ export const VoiceEntryModal: React.FC<VoiceEntryModalProps> = ({
 
                   {/* Unconfigured AI helper notice or runtime AI error */}
                   {(!aiConfigured || aiError) && (
-                    <div className="p-4 rounded-2xl bg-[#FFF8E1] dark:bg-[#2A2414] border border-amber-300/70 dark:border-amber-800/60 space-y-2.5 text-xs sm:text-sm text-[#4A3B12] dark:text-amber-200">
+                    <div className="p-4 rounded-2xl bg-warning-soft border border-warning-border space-y-2.5 text-xs sm:text-sm text-warning">
                       <div className="flex items-start gap-2.5">
-                        <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+                        <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-warning" />
                         <div className="space-y-1 flex-1">
                           {isMissingKeyError || !aiConfigured ? (
                             <>
@@ -658,7 +655,7 @@ export const VoiceEntryModal: React.FC<VoiceEntryModalProps> = ({
                               onClose();
                               onOpenSettings();
                             }}
-                            className="min-h-[44px] px-3.5 py-2 rounded-xl bg-white dark:bg-surface-sunk border border-amber-300 dark:border-amber-700/60 text-xs font-bold text-ink dark:text-ink flex items-center gap-1.5 cursor-pointer hover:bg-surface-muted"
+                            className="min-h-[44px] px-3.5 py-2 rounded-xl bg-surface-raised dark:bg-surface-sunk border border-warning-border text-xs font-bold text-ink dark:text-ink flex items-center gap-1.5 cursor-pointer hover:bg-surface-muted"
                           >
                             <Settings className="w-3.5 h-3.5" />
                             <span>{t('voiceAdd.openSettings')}</span>
@@ -684,7 +681,7 @@ export const VoiceEntryModal: React.FC<VoiceEntryModalProps> = ({
                   initial={{ opacity: 0 }}
                   animate={{ opacity: 1 }}
                   transition={FAST_FADE}
-                  className="p-5 sm:p-6 rounded-2xl bg-white dark:bg-surface border border-line dark:border-line space-y-5"
+                  className="p-5 sm:p-6 rounded-2xl bg-surface-raised dark:bg-surface border border-line dark:border-line space-y-5"
                 >
                   <div className="flex items-center justify-between gap-3">
                     <span className="text-xs font-bold text-accent-text dark:text-accent">
@@ -711,7 +708,7 @@ export const VoiceEntryModal: React.FC<VoiceEntryModalProps> = ({
 
                       <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-3 pt-3 border-t border-line dark:border-line text-xs sm:text-sm">
                         <div>
-                          <div className="text-[11px] text-ink-muted dark:text-ink-muted">
+                          <div className="text-xs text-ink-muted dark:text-ink-muted">
                             {t('voiceAdd.fieldType')}
                           </div>
                           <div className="font-bold text-ink dark:text-ink mt-0.5">
@@ -720,7 +717,7 @@ export const VoiceEntryModal: React.FC<VoiceEntryModalProps> = ({
                         </div>
 
                         <div>
-                          <div className="text-[11px] text-ink-muted dark:text-ink-muted">
+                          <div className="text-xs text-ink-muted dark:text-ink-muted">
                             {t('voiceAdd.fieldDate')}
                           </div>
                           <div className="font-bold text-ink dark:text-ink mt-0.5 tabular-nums">
@@ -730,7 +727,7 @@ export const VoiceEntryModal: React.FC<VoiceEntryModalProps> = ({
 
                         {journalDraft.time && (
                           <div>
-                            <div className="text-[11px] text-ink-muted dark:text-ink-muted">
+                            <div className="text-xs text-ink-muted dark:text-ink-muted">
                               {t('voiceAdd.fieldTime')}
                             </div>
                             <div className="font-bold text-ink dark:text-ink mt-0.5 tabular-nums">
@@ -741,7 +738,7 @@ export const VoiceEntryModal: React.FC<VoiceEntryModalProps> = ({
 
                         {journalDraft.durationMinutes && (
                           <div>
-                            <div className="text-[11px] text-ink-muted dark:text-ink-muted">
+                            <div className="text-xs text-ink-muted dark:text-ink-muted">
                               {t('voiceAdd.fieldDuration')}
                             </div>
                             <div className="font-bold text-ink dark:text-ink mt-0.5 tabular-nums">
@@ -751,7 +748,7 @@ export const VoiceEntryModal: React.FC<VoiceEntryModalProps> = ({
                         )}
 
                         <div>
-                          <div className="text-[11px] text-ink-muted dark:text-ink-muted">
+                          <div className="text-xs text-ink-muted dark:text-ink-muted">
                             {t('voiceAdd.fieldEnergy')}
                           </div>
                           <div className="font-bold text-ink dark:text-ink mt-0.5">
@@ -760,7 +757,7 @@ export const VoiceEntryModal: React.FC<VoiceEntryModalProps> = ({
                         </div>
 
                         <div>
-                          <div className="text-[11px] text-ink-muted dark:text-ink-muted">
+                          <div className="text-xs text-ink-muted dark:text-ink-muted">
                             {t('voiceAdd.fieldPriority')}
                           </div>
                           <div className="font-bold text-ink dark:text-ink mt-0.5">
@@ -793,7 +790,7 @@ export const VoiceEntryModal: React.FC<VoiceEntryModalProps> = ({
 
                       <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-3 pt-3 border-t border-line dark:border-line text-xs sm:text-sm">
                         <div>
-                          <div className="text-[11px] text-ink-muted dark:text-ink-muted">
+                          <div className="text-xs text-ink-muted dark:text-ink-muted">
                             {t('voiceAdd.fieldBucket')}
                           </div>
                           <div className="font-bold text-ink dark:text-ink mt-0.5">
@@ -802,7 +799,7 @@ export const VoiceEntryModal: React.FC<VoiceEntryModalProps> = ({
                         </div>
 
                         <div>
-                          <div className="text-[11px] text-ink-muted dark:text-ink-muted">
+                          <div className="text-xs text-ink-muted dark:text-ink-muted">
                             {t('voiceAdd.fieldDays')}
                           </div>
                           <div className="font-bold text-ink dark:text-ink mt-0.5">
@@ -812,7 +809,7 @@ export const VoiceEntryModal: React.FC<VoiceEntryModalProps> = ({
 
                         {habitDraft.time && (
                           <div>
-                            <div className="text-[11px] text-ink-muted dark:text-ink-muted">
+                            <div className="text-xs text-ink-muted dark:text-ink-muted">
                               {t('voiceAdd.fieldTime')}
                             </div>
                             <div className="font-bold text-ink dark:text-ink mt-0.5 tabular-nums">
@@ -823,7 +820,7 @@ export const VoiceEntryModal: React.FC<VoiceEntryModalProps> = ({
 
                         {habitDraft.durationMinutes && (
                           <div>
-                            <div className="text-[11px] text-ink-muted dark:text-ink-muted">
+                            <div className="text-xs text-ink-muted dark:text-ink-muted">
                               {t('voiceAdd.fieldDuration')}
                             </div>
                             <div className="font-bold text-ink dark:text-ink mt-0.5 tabular-nums">
@@ -833,7 +830,7 @@ export const VoiceEntryModal: React.FC<VoiceEntryModalProps> = ({
                         )}
 
                         <div>
-                          <div className="text-[11px] text-ink-muted dark:text-ink-muted">
+                          <div className="text-xs text-ink-muted dark:text-ink-muted">
                             {t('voiceAdd.fieldEnergy')}
                           </div>
                           <div className="font-bold text-ink dark:text-ink mt-0.5">
@@ -844,7 +841,7 @@ export const VoiceEntryModal: React.FC<VoiceEntryModalProps> = ({
 
                       {habitDraft.unstickTip && (
                         <div className="pt-3 border-t border-line dark:border-line text-xs sm:text-sm">
-                          <div className="text-[11px] font-bold text-accent-text dark:text-accent mb-1">
+                          <div className="text-xs font-bold text-accent-text dark:text-accent mb-1">
                             {t('voiceAdd.fieldUnstickTip')}
                           </div>
                           <p className="text-ink-muted dark:text-ink-muted leading-relaxed">
@@ -879,7 +876,7 @@ export const VoiceEntryModal: React.FC<VoiceEntryModalProps> = ({
           </div>
 
           {/* Sticky Bottom Action Bar (Thumb Zone Below Text Box) */}
-          <div className="shrink-0 sticky bottom-0 z-20 bg-canvas-soft/95 dark:bg-canvas/95 backdrop-blur-md px-4 sm:px-8 py-3 border-t border-line dark:border-surface-hover flex items-center justify-between gap-2.5">
+          <div className="shrink-0 sticky bottom-0 z-20 bg-canvas-soft/95 dark:bg-canvas/95 backdrop-blur-xs px-4 sm:px-8 py-3 border-t border-line dark:border-surface-hover flex items-center justify-between gap-2.5">
             {!hasDraft ? (
               <>
                 <button
@@ -889,10 +886,10 @@ export const VoiceEntryModal: React.FC<VoiceEntryModalProps> = ({
                   disabled={isProcessing}
                   className={`min-h-[48px] px-4 sm:px-5 py-2.5 rounded-xl font-bold text-xs sm:text-sm flex items-center justify-center gap-2 transition-colors duration-150 ease-out cursor-pointer whitespace-nowrap disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                     isListening
-                      ? 'flex-[1.2] sm:flex-none bg-[#FFE9E9] dark:bg-[#432125] text-[#B3261E] dark:text-[#F2B8B5] border border-[#B3261E]/40'
+                      ? 'flex-[1.2] sm:flex-none bg-danger-soft text-danger border border-danger-border'
                       : !combinedText
-                      ? 'flex-[1.25] sm:flex-none bg-accent hover:bg-accent-hover text-accent-fg shadow-md'
-                      : 'flex-1 sm:flex-none bg-white dark:bg-surface-sunk border border-line dark:border-line hover:bg-surface-muted dark:hover:bg-surface-hover text-ink dark:text-ink'
+                      ? 'flex-[1.25] sm:flex-none press bg-accent hover:bg-accent-hover text-accent-fg shadow-md'
+                      : 'flex-1 sm:flex-none bg-surface-raised dark:bg-surface-sunk border border-line dark:border-line hover:bg-surface-muted dark:hover:bg-surface-hover text-ink dark:text-ink'
                   }`}
                 >
                   {isListening ? (
@@ -916,7 +913,7 @@ export const VoiceEntryModal: React.FC<VoiceEntryModalProps> = ({
                   disabled={!combinedText || isProcessing}
                   className={`min-h-[48px] px-4 sm:px-6 py-2.5 rounded-xl font-bold text-xs sm:text-sm flex items-center justify-center gap-2 transition-colors duration-150 ease-out cursor-pointer whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                     combinedText && !isListening
-                      ? 'flex-[1.25] sm:flex-none bg-accent hover:bg-accent-hover text-accent-fg shadow-md'
+                      ? 'flex-[1.25] sm:flex-none press bg-accent hover:bg-accent-hover text-accent-fg shadow-md'
                       : 'flex-1 sm:flex-none bg-surface-sunk dark:bg-surface-sunk text-ink-muted dark:text-ink-muted'
                   }`}
                 >
@@ -940,7 +937,7 @@ export const VoiceEntryModal: React.FC<VoiceEntryModalProps> = ({
                 <button
                   type="button"
                   onClick={() => handleOpenInManualForm(true)}
-                  className="flex-1 sm:flex-none min-h-[48px] px-4 py-2.5 rounded-xl bg-white dark:bg-surface-sunk border border-line dark:border-line hover:bg-surface-muted text-ink dark:text-ink font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                  className="flex-1 sm:flex-none min-h-[48px] px-4 py-2.5 rounded-xl bg-surface-raised dark:bg-surface-sunk border border-line dark:border-line hover:bg-surface-muted text-ink dark:text-ink font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                 >
                   <PenLine className="w-4 h-4" />
                   <span>{t('voiceAdd.editDetails')}</span>
@@ -949,7 +946,7 @@ export const VoiceEntryModal: React.FC<VoiceEntryModalProps> = ({
                   id={`btn-voice-save-${mode}`}
                   type="button"
                   onClick={handleSaveDirect}
-                  className="flex-1 sm:flex-none min-h-[48px] px-6 py-2.5 rounded-xl bg-accent hover:bg-accent-hover text-accent-fg font-bold text-xs sm:text-sm shadow-md flex items-center justify-center gap-1.5 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                  className="flex-1 sm:flex-none min-h-[48px] px-6 py-2.5 rounded-xl press bg-accent hover:bg-accent-hover text-accent-fg font-bold text-xs sm:text-sm shadow-md flex items-center justify-center gap-1.5 transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                 >
                   <Check className="w-4 h-4 stroke-[2.5]" />
                   <span>{mode === 'journal' ? t('voiceAdd.saveJournal') : t('voiceAdd.saveHabit')}</span>

@@ -32,6 +32,18 @@
   --app-ink: #151E14;
   --app-ink-muted: #485B44;
   --app-ink-soft: #5A7055;
+
+  --app-surface-raised: #FFFFFF;
+
+  --app-warning-soft: #FFF4D6;
+  --app-warning-ink: #6B4A00;
+  --app-warning-border: #F2D488;
+  --app-danger-soft: #FDE7E4;
+  --app-danger-ink: #A11F12;
+  --app-danger-border: #F2B8B0;
+  --app-success-soft: #E3F6DC;
+  --app-success-ink: #1F6A12;
+  --app-success-border: #A9DD94;
 }
 
 html.dark {
@@ -64,6 +76,18 @@ html.dark {
   --app-ink: #E8F2E4;
   --app-ink-muted: #9EB598;
   --app-ink-soft: #8EA887;
+
+  --app-surface-raised: #1F2B1D;
+
+  --app-warning-soft: #3A2E0E;
+  --app-warning-ink: #F5D27A;
+  --app-warning-border: #6B5418;
+  --app-danger-soft: #3D1A16;
+  --app-danger-ink: #FFB4A9;
+  --app-danger-border: #7A2E25;
+  --app-success-soft: #1B3618;
+  --app-success-ink: #A6E28C;
+  --app-success-border: #3F7A2C;
 }
 
 @theme {
@@ -96,6 +120,36 @@ html.dark {
   --color-ink: var(--app-ink);
   --color-ink-muted: var(--app-ink-muted);
   --color-ink-soft: var(--app-ink-soft);
+
+  --color-surface-raised: var(--app-surface-raised);
+
+  --color-warning-soft: var(--app-warning-soft);
+  --color-warning: var(--app-warning-ink);
+  --color-warning-border: var(--app-warning-border);
+  --color-danger-soft: var(--app-danger-soft);
+  --color-danger: var(--app-danger-ink);
+  --color-danger-border: var(--app-danger-border);
+  --color-success-soft: var(--app-success-soft);
+  --color-success: var(--app-success-ink);
+  --color-success-border: var(--app-success-border);
+  --color-warning-ink: var(--app-warning-ink);
+  --color-danger-ink: var(--app-danger-ink);
+  --color-success-ink: var(--app-success-ink);
+
+  --radius-card: 28px;
+  --radius-sheet: 24px;
+
+  /* Motion tokens — mirror src/utils/motion.ts (EASE / DURATION) */
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ease-standard-decelerate: cubic-bezier(0, 0, 0, 1);
+  --ease-standard-accelerate: cubic-bezier(0.3, 0, 1, 1);
+  --ease-emphasized-decelerate: cubic-bezier(0.05, 0.7, 0.1, 1);
+  --ease-emphasized-accelerate: cubic-bezier(0.3, 0, 0.8, 0.15);
+  /* `ease-out` (used app-wide) now resolves to the Material standard curve */
+  --ease-out: cubic-bezier(0.2, 0, 0, 1);
+  /* Bare `transition` / `transition-colors` utilities: one consistent feel */
+  --default-transition-duration: 150ms;
+  --default-transition-timing-function: cubic-bezier(0.2, 0, 0, 1);
 }
 
 @layer base {
@@ -103,7 +157,7 @@ html.dark {
     font-family: 'Vazirmatn', system-ui, -apple-system, sans-serif;
     background-color: var(--app-canvas);
     color: var(--app-ink);
-    transition: background-color 180ms ease-out, color 180ms ease-out;
+    transition: background-color 180ms var(--ease-standard), color 180ms var(--ease-standard);
   }
 
   html.dark body {
@@ -130,6 +184,19 @@ html.dark {
   border-radius: 9999px;
 }
 
+/* Press feedback for primary actions (Material Expressive "squish").
+   Unlayered so it extends Tailwind's transition utilities with `transform`. */
+.press {
+  transition-property: color, background-color, border-color, box-shadow, opacity, transform;
+  transition-duration: 150ms;
+  transition-timing-function: var(--ease-standard);
+}
+
+.press:active:not(:disabled) {
+  transform: scale(0.97);
+  transition-duration: 100ms;
+}
+
 /* Honor OS prefers-reduced-motion and in-app Reduce Motion / Minimal tier */
 @media (prefers-reduced-motion: reduce) {
   *,
@@ -154,18 +221,36 @@ html[data-sensory-tier="minimal"] *::after {
   scroll-behavior: auto !important;
 }
 
-/* Hide scrollbars globally across all browsers and elements while maintaining smooth scrolling */
-* {
+html[data-reduce-motion="true"] .press:active,
+html[data-sensory-tier="minimal"] .press:active {
+  transform: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .press:active:not(:disabled) {
+    transform: none;
+  }
+}
+
+/* Hide scrollbars only where opted in (chip rows, carousels) */
+.no-scrollbar {
   -ms-overflow-style: none; /* IE and Edge */
   scrollbar-width: none; /* Firefox */
 }
 
-*::-webkit-scrollbar,
-::-webkit-scrollbar {
+.no-scrollbar::-webkit-scrollbar {
   display: none;
   width: 0;
   height: 0;
 }
 
+/* Visible keyboard focus everywhere */
+:where(button, a, [role="button"], input, select, textarea, summary):focus-visible {
+  outline: 2px solid var(--app-accent-deep, #469B14);
+  outline-offset: 2px;
+}
 
-
+/* Persian / RTL microtype floor: Vazirmatn below 12px is illegible */
+:where(:lang(fa), [dir="rtl"]) :is(.text-\[9px\], .text-\[10px\], .text-\[11px\]) {
+  font-size: 12px;
+}

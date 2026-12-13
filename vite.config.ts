@@ -15,6 +15,19 @@ export default defineConfig(() => {
         'react-dom': path.resolve(__dirname, 'node_modules/react-dom'),
       },
     },
+    build: {
+      rollupOptions: {
+        output: {
+          // Split stable vendor code into long-term-cacheable chunks.
+          manualChunks(id: string) {
+            if (!id.includes('node_modules')) return undefined;
+            if (/[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/.test(id)) return 'vendor-react';
+            if (/[\\/]node_modules[\\/](motion|framer-motion|motion-dom|motion-utils)[\\/]/.test(id)) return 'vendor-motion';
+            return undefined;
+          },
+        },
+      },
+    },
     optimizeDeps: {
       include: ['react', 'react-dom', 'motion/react', 'lucide-react'],
     },

@@ -58,7 +58,7 @@ import {
   FAST_FADE,
   COLLAPSE_TRANSITION,
   triggerCelebration,
-} from '../../utils/motion';
+  presetProps, collapseProps } from '../../utils/motion';
 import { useUiPrefs } from '../../utils/uiPrefs';
 
 interface SpaceDetailViewProps {
@@ -619,7 +619,7 @@ export const SpaceDetailView: React.FC<SpaceDetailViewProps> = ({
       className="w-full max-w-5xl mx-auto px-4 pb-24 space-y-5"
     >
       {/* Top Space Header Card */}
-      <div className="bg-white dark:bg-surface p-4 sm:p-5 rounded-[28px] border border-line dark:border-line shadow-xs space-y-4">
+      <div className="bg-surface-raised dark:bg-surface p-4 sm:p-5 rounded-card border border-line dark:border-line shadow-xs space-y-4">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
             <button
@@ -697,7 +697,7 @@ export const SpaceDetailView: React.FC<SpaceDetailViewProps> = ({
               }}
               aria-label={t('common.delete', 'Delete')}
               title={t('common.delete', 'Delete')}
-              className="min-w-[44px] min-h-[44px] rounded-xl text-[#B3261E] hover:bg-[#FFE9E9] dark:hover:bg-[#432125] flex items-center justify-center transition-colors duration-150 ease-out cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+              className="min-w-[44px] min-h-[44px] rounded-xl text-danger hover:bg-danger-soft flex items-center justify-center transition-colors duration-150 ease-out cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
             >
               <Trash2 className="w-4 h-4" />
             </button>
@@ -708,15 +708,12 @@ export const SpaceDetailView: React.FC<SpaceDetailViewProps> = ({
         <AnimatePresence>
           {confirmDeleteSpace && (
             <motion.div
-              initial={{ opacity: 0, height: 0 }}
-              animate={{ opacity: 1, height: 'auto' }}
-              exit={{ opacity: 0, height: 0 }}
-              transition={COLLAPSE_TRANSITION}
+              {...collapseProps()}
               className="overflow-hidden"
             >
               {totalLinkedCount > 0 ? (
                 <div className="pt-3 border-t border-line dark:border-line space-y-2.5">
-                  <p className="text-xs font-semibold text-[#B3261E] dark:text-[#F2B8B5]">
+                  <p className="text-xs font-semibold text-danger">
                     {totalLinkedCount === 1
                       ? t(
                           'spaces.deleteConfirmWithLinksSingle',
@@ -763,7 +760,7 @@ export const SpaceDetailView: React.FC<SpaceDetailViewProps> = ({
                 </div>
               ) : (
                 <div className="pt-3 border-t border-line dark:border-line flex items-center justify-between gap-2 flex-wrap">
-                  <span className="text-xs font-medium text-[#B3261E] dark:text-[#F2B8B5]">
+                  <span className="text-xs font-medium text-danger">
                     {t('spaces.deleteConfirm', 'Delete "{title}"?').replace('{title}', space.title)}
                   </span>
                   <div className="flex items-center gap-1.5">
@@ -875,7 +872,7 @@ export const SpaceDetailView: React.FC<SpaceDetailViewProps> = ({
 
       {/* Empty State */}
       {isCurrentViewEmpty ? (
-        <div className="text-center py-12 px-5 rounded-[28px] bg-white/80 dark:bg-surface/60 border border-dashed border-line dark:border-line space-y-3">
+        <div className="text-center py-12 px-5 rounded-card bg-surface-raised/80 dark:bg-surface/60 border border-dashed border-line dark:border-line space-y-3">
           <div
             className="w-12 h-12 rounded-2xl flex items-center justify-center mx-auto shadow-2xs"
             style={{ backgroundColor: accent, color: iconColor }}
@@ -936,8 +933,8 @@ export const SpaceDetailView: React.FC<SpaceDetailViewProps> = ({
                         isCompleted
                           ? 'bg-accent-card-done dark:bg-accent-card-done border-accent-border-soft dark:border-accent-border-soft'
                           : isMigrated
-                          ? 'bg-[#FFF8E1] dark:bg-[#2D291E] border-[#FFE082] dark:border-[#4C442E]'
-                          : 'bg-white dark:bg-surface border-line dark:border-line hover:border-accent/60 dark:hover:border-accent/40'
+                          ? 'bg-warning-soft border-warning-border'
+                          : 'bg-surface-raised dark:bg-surface border-line dark:border-line hover:border-accent/60 dark:hover:border-accent/40'
                       }`}
                     >
                       <div className="flex items-start sm:items-center justify-between gap-3">
@@ -967,7 +964,7 @@ export const SpaceDetailView: React.FC<SpaceDetailViewProps> = ({
                               isCompleted
                                 ? 'bg-accent text-accent-fg shadow-xs'
                                 : isMigrated
-                                ? 'bg-amber-100 dark:bg-amber-900/60 text-amber-800 dark:text-amber-200'
+                                ? 'bg-warning-soft text-warning'
                                 : 'bg-surface-muted dark:bg-surface-muted text-accent-text dark:text-accent hover:bg-accent-tint-hover'
                             }`}
                           >
@@ -1010,14 +1007,14 @@ export const SpaceDetailView: React.FC<SpaceDetailViewProps> = ({
 
                               <span aria-hidden="true">·</span>
                               <span className="inline-flex items-center gap-1">
-                                <span>{energyMeta.icon}</span>
+                                <span aria-hidden="true">{energyMeta.icon}</span>
                                 <span>{getEnergyLabel(entry.energyCost, language)}</span>
                               </span>
 
                               {entry.isPriority && (
                                 <>
                                   <span aria-hidden="true">·</span>
-                                  <span className="inline-flex items-center gap-1 font-bold text-[#B3261E] dark:text-[#F2B8B5]">
+                                  <span className="inline-flex items-center gap-1 font-bold text-danger">
                                     <Star className="w-3 h-3 fill-current" />
                                     <span>{t('journal.priority')}</span>
                                   </span>
@@ -1027,7 +1024,7 @@ export const SpaceDetailView: React.FC<SpaceDetailViewProps> = ({
                               {isOverdue && (
                                 <>
                                   <span aria-hidden="true">·</span>
-                                  <span className="font-bold text-[#B3261E] dark:text-[#F2B8B5]">
+                                  <span className="font-bold text-danger">
                                     {t('journal.overdue')}
                                   </span>
                                 </>
@@ -1036,7 +1033,7 @@ export const SpaceDetailView: React.FC<SpaceDetailViewProps> = ({
                               {isMigrated && (
                                 <>
                                   <span aria-hidden="true">·</span>
-                                  <span className="font-bold text-amber-600 dark:text-amber-400">
+                                  <span className="font-bold text-warning">
                                     {t('journal.migrated')}
                                   </span>
                                 </>
@@ -1077,10 +1074,7 @@ export const SpaceDetailView: React.FC<SpaceDetailViewProps> = ({
                       <AnimatePresence>
                         {isExpanded && hasEntryActions && (
                           <motion.div
-                            initial={{ opacity: 0, height: 0 }}
-                            animate={{ opacity: 1, height: 'auto' }}
-                            exit={{ opacity: 0, height: 0 }}
-                            transition={COLLAPSE_TRANSITION}
+                            {...collapseProps()}
                             onClick={(e) => e.stopPropagation()}
                             className="overflow-hidden cursor-default"
                           >
@@ -1149,8 +1143,8 @@ export const SpaceDetailView: React.FC<SpaceDetailViewProps> = ({
                                       title={t('common.delete', 'Delete')}
                                       className={`min-w-[36px] min-h-[36px] p-1.5 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
                                         isConfirmingDelete
-                                          ? 'bg-[#FFE9E9] dark:bg-[#432125] text-[#B3261E] dark:text-[#F2B8B5]'
-                                          : 'text-[#B3261E] hover:bg-[#FFE9E9] dark:hover:bg-[#432125]'
+                                          ? 'bg-danger-soft text-danger'
+                                          : 'text-danger hover:bg-danger-soft'
                                       }`}
                                     >
                                       <Trash2 className="w-4 h-4" />
@@ -1161,7 +1155,7 @@ export const SpaceDetailView: React.FC<SpaceDetailViewProps> = ({
 
                               {isConfirmingDelete && (
                                 <div className="pt-2.5 border-t border-dashed border-line dark:border-line flex items-center justify-between gap-2 flex-wrap">
-                                  <span className="text-xs font-medium text-[#B3261E] dark:text-[#F2B8B5]">
+                                  <span className="text-xs font-medium text-danger">
                                     {t('journal.deleteConfirm', 'Delete this entry?')}
                                   </span>
                                   <div className="flex items-center gap-1.5">
@@ -1227,7 +1221,7 @@ export const SpaceDetailView: React.FC<SpaceDetailViewProps> = ({
                       } ${
                         isCompletedToday
                           ? 'bg-accent-card-done dark:bg-accent-card-done border-accent-border-soft dark:border-accent-border-soft'
-                          : 'bg-white dark:bg-surface border-line dark:border-line hover:border-accent/60 dark:hover:border-accent/40'
+                          : 'bg-surface-raised dark:bg-surface border-line dark:border-line hover:border-accent/60 dark:hover:border-accent/40'
                       }`}
                     >
                       <div className="flex items-start sm:items-center justify-between gap-3">
@@ -1304,7 +1298,7 @@ export const SpaceDetailView: React.FC<SpaceDetailViewProps> = ({
 
                               <span aria-hidden="true">·</span>
                               <span className="inline-flex items-center gap-1">
-                                <span>{energyMeta.icon}</span>
+                                <span aria-hidden="true">{energyMeta.icon}</span>
                                 <span>{getEnergyLabel(habit.energyCost, language)}</span>
                               </span>
 
@@ -1358,10 +1352,7 @@ export const SpaceDetailView: React.FC<SpaceDetailViewProps> = ({
                       <AnimatePresence>
                         {isExpanded && hasHabitActions && (
                           <motion.div
-                            initial={{ opacity: 0, height: 0 }}
-                            animate={{ opacity: 1, height: 'auto' }}
-                            exit={{ opacity: 0, height: 0 }}
-                            transition={COLLAPSE_TRANSITION}
+                            {...collapseProps()}
                             onClick={(e) => e.stopPropagation()}
                             className="overflow-hidden cursor-default"
                           >
@@ -1396,7 +1387,7 @@ export const SpaceDetailView: React.FC<SpaceDetailViewProps> = ({
 
                                 {/* Right: Habit Management Actions */}
                                 {onUpdateHabits && (
-                                  <div className="flex items-center gap-1 ml-auto">
+                                  <div className="flex items-center gap-1 ms-auto">
                                     <button
                                       type="button"
                                       onClick={() => {
@@ -1430,8 +1421,8 @@ export const SpaceDetailView: React.FC<SpaceDetailViewProps> = ({
                                       title={t('common.delete', 'Delete')}
                                       className={`min-w-[36px] min-h-[36px] p-1.5 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
                                         isConfirmingDelete
-                                          ? 'bg-[#FFE9E9] dark:bg-[#432125] text-[#B3261E] dark:text-[#F2B8B5]'
-                                          : 'text-[#B3261E] hover:bg-[#FFE9E9] dark:hover:bg-[#432125]'
+                                          ? 'bg-danger-soft text-danger'
+                                          : 'text-danger hover:bg-danger-soft'
                                       }`}
                                     >
                                       <Trash2 className="w-4 h-4" />
@@ -1442,7 +1433,7 @@ export const SpaceDetailView: React.FC<SpaceDetailViewProps> = ({
 
                               {isConfirmingDelete && (
                                 <div className="pt-2.5 border-t border-dashed border-line dark:border-line flex items-center justify-between gap-2 flex-wrap">
-                                  <span className="text-xs font-medium text-[#B3261E] dark:text-[#F2B8B5]">
+                                  <span className="text-xs font-medium text-danger">
                                     {t('habits.deleteConfirm')}
                                   </span>
                                   <div className="flex items-center gap-1.5">
@@ -1529,7 +1520,7 @@ export const SpaceDetailView: React.FC<SpaceDetailViewProps> = ({
                       onClick={() => {
                         if (hasActions) toggleExpandTimeTask(task.id);
                       }}
-                      className={`p-3.5 sm:p-4 rounded-2xl border bg-white dark:bg-surface border-line dark:border-line hover:border-accent/60 dark:hover:border-accent/40 transition-colors duration-150 ease-out select-none ${
+                      className={`p-3.5 sm:p-4 rounded-2xl border bg-surface-raised dark:bg-surface border-line dark:border-line hover:border-accent/60 dark:hover:border-accent/40 transition-colors duration-150 ease-out select-none ${
                         hasActions ? 'cursor-pointer' : ''
                       }`}
                     >
@@ -1589,10 +1580,7 @@ export const SpaceDetailView: React.FC<SpaceDetailViewProps> = ({
                       <AnimatePresence>
                         {isExpanded && hasActions && (
                           <motion.div
-                            initial={{ opacity: 0, height: 0 }}
-                            animate={{ opacity: 1, height: 'auto' }}
-                            exit={{ opacity: 0, height: 0 }}
-                            transition={COLLAPSE_TRANSITION}
+                            {...collapseProps()}
                             onClick={(e) => e.stopPropagation()}
                             className="overflow-hidden cursor-default"
                           >
@@ -1646,8 +1634,8 @@ export const SpaceDetailView: React.FC<SpaceDetailViewProps> = ({
                                       title={t('common.delete', 'Delete')}
                                       className={`min-w-[36px] min-h-[36px] p-1.5 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
                                         isConfirmingDelete
-                                          ? 'bg-[#FFE9E9] dark:bg-[#432125] text-[#B3261E] dark:text-[#F2B8B5]'
-                                          : 'text-[#B3261E] hover:bg-[#FFE9E9] dark:hover:bg-[#432125]'
+                                          ? 'bg-danger-soft text-danger'
+                                          : 'text-danger hover:bg-danger-soft'
                                       }`}
                                     >
                                       <Trash2 className="w-4 h-4" />
@@ -1658,7 +1646,7 @@ export const SpaceDetailView: React.FC<SpaceDetailViewProps> = ({
 
                               {isConfirmingDelete && (
                                 <div className="pt-2.5 border-t border-dashed border-line dark:border-line flex items-center justify-between gap-2 flex-wrap">
-                                  <span className="text-xs font-medium text-[#B3261E] dark:text-[#F2B8B5]">
+                                  <span className="text-xs font-medium text-danger">
                                     {t('spaces.deleteTimeTaskConfirm', 'Delete this time tracker task?')}
                                   </span>
                                   <div className="flex items-center gap-1.5">
@@ -1714,7 +1702,7 @@ export const SpaceDetailView: React.FC<SpaceDetailViewProps> = ({
                       type="button"
                       onClick={handleAddInlineTimeTask}
                       disabled={!inlineTimeTaskInput.trim()}
-                      className="min-h-[42px] px-3.5 py-2.5 rounded-xl bg-accent hover:bg-accent-hover disabled:opacity-40 text-accent-fg text-xs font-bold inline-flex items-center gap-1 transition-colors cursor-pointer shrink-0"
+                      className="min-h-[42px] px-3.5 py-2.5 rounded-xl press bg-accent hover:bg-accent-hover disabled:opacity-40 text-accent-fg text-xs font-bold inline-flex items-center gap-1 transition-colors cursor-pointer shrink-0"
                     >
                       <Plus className="w-3.5 h-3.5" />
                       <span>{t('tracker.addTask')}</span>
@@ -1841,14 +1829,12 @@ export const SpaceDetailView: React.FC<SpaceDetailViewProps> = ({
             {isAddTimeModalOpen && onUpdateTimeTasks && (
               <div
                 dir={isRtl ? 'rtl' : 'ltr'}
-                className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs text-start"
+                className="fixed inset-0 z-50 flex items-center justify-center p-4 text-start"
               >
+                <motion.div aria-hidden="true" {...presetProps('backdrop')} className="absolute inset-0 -z-10 bg-black/45 backdrop-blur-xs" />
                 <motion.div
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  exit={{ opacity: 0 }}
-                  transition={FADE_TRANSITION}
-                  className="w-full max-w-lg max-h-[90vh] overflow-y-auto p-5 sm:p-6 rounded-[28px] bg-white dark:bg-surface border border-line dark:border-line shadow-2xl space-y-5"
+                  {...presetProps('dialog')}
+                  className="w-full max-w-lg max-h-[90vh] overflow-y-auto p-5 sm:p-6 rounded-card bg-surface-raised dark:bg-surface border border-line dark:border-line shadow-2xl space-y-5"
                   role="dialog"
                   aria-modal="true"
                   aria-label={t('spaces.addTimeTrackerTitle', 'Time Tracker')}
@@ -1865,7 +1851,7 @@ export const SpaceDetailView: React.FC<SpaceDetailViewProps> = ({
                         <h3 className="font-display text-base sm:text-lg font-bold text-ink dark:text-ink truncate">
                           {t('spaces.addTimeTrackerTitle', 'Time Tracker')}
                         </h3>
-                        <p className="text-[11px] text-ink-muted dark:text-ink-muted truncate">
+                        <p className="text-xs text-ink-muted dark:text-ink-muted truncate">
                           {space.title}
                         </p>
                       </div>
@@ -1946,7 +1932,7 @@ export const SpaceDetailView: React.FC<SpaceDetailViewProps> = ({
                             type="button"
                             onClick={() => handleCreateTimeTaskFromModal(true)}
                             disabled={!newTaskTitleInput.trim()}
-                            className="px-5 py-2.5 rounded-full bg-accent hover:bg-accent-hover disabled:opacity-40 text-accent-fg text-xs font-bold shadow-sm inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                            className="px-5 py-2.5 rounded-full press bg-accent hover:bg-accent-hover disabled:opacity-40 text-accent-fg text-xs font-bold shadow-sm inline-flex items-center gap-1.5 transition-colors cursor-pointer"
                           >
                             <Play className="w-3.5 h-3.5 fill-current" />
                             <span>{t('spaces.createAndStartTimer', 'Add & Start Timer')}</span>
@@ -1994,7 +1980,7 @@ export const SpaceDetailView: React.FC<SpaceDetailViewProps> = ({
                                 <div className="text-xs font-semibold text-ink dark:text-ink truncate">
                                   {tk.title}
                                 </div>
-                                <div className="text-[10px] text-ink-muted dark:text-ink-muted truncate">
+                                <div className="text-xs text-ink-muted dark:text-ink-muted truncate">
                                   {currentOwnerSpace
                                     ? currentOwnerSpace.title
                                     : isLinkedHere
@@ -2031,8 +2017,9 @@ export const SpaceDetailView: React.FC<SpaceDetailViewProps> = ({
             {editingTimeTask && onUpdateTimeTasks && (
               <div
                 dir={isRtl ? 'rtl' : 'ltr'}
-                className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs text-start"
+                className="fixed inset-0 z-50 flex items-center justify-center p-4 text-start"
               >
+                <motion.div aria-hidden="true" {...presetProps('backdrop')} className="absolute inset-0 -z-10 bg-black/45 backdrop-blur-xs" />
                 <motion.form
                   onSubmit={(e) => {
                     e.preventDefault();
@@ -2044,11 +2031,8 @@ export const SpaceDetailView: React.FC<SpaceDetailViewProps> = ({
                     }
                     handleSaveEditTimeTask(e);
                   }}
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  exit={{ opacity: 0 }}
-                  transition={FADE_TRANSITION}
-                  className="w-full max-w-md p-5 sm:p-6 rounded-[28px] bg-white dark:bg-surface border border-line dark:border-line shadow-2xl space-y-5"
+                  {...presetProps('dialog')}
+                  className="w-full max-w-md p-5 sm:p-6 rounded-card bg-surface-raised dark:bg-surface border border-line dark:border-line shadow-2xl space-y-5"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <h3 className="font-display text-base font-bold text-ink dark:text-ink">
@@ -2151,7 +2135,7 @@ export const SpaceDetailView: React.FC<SpaceDetailViewProps> = ({
                         type="button"
                         onClick={() => handleSaveEditTimeTask()}
                         disabled={!editTimeTaskTitle.trim()}
-                        className="min-h-[40px] px-5 py-2 rounded-full bg-accent hover:bg-accent-hover disabled:opacity-40 text-accent-fg text-xs font-bold shadow-sm inline-flex items-center gap-1.5 cursor-pointer"
+                        className="min-h-[40px] px-5 py-2 rounded-full press bg-accent hover:bg-accent-hover disabled:opacity-40 text-accent-fg text-xs font-bold shadow-sm inline-flex items-center gap-1.5 cursor-pointer"
                       >
                         <Check className="w-3.5 h-3.5 stroke-[2.5]" />
                         <span>{t('common.save')}</span>

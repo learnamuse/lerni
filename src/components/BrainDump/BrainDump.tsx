@@ -25,9 +25,11 @@ import { useI18n, getEnergyLabel } from '../../utils/i18n';
 import { EditBrainDumpModal } from './EditBrainDumpModal';
 import { AddBujoModal } from '../BulletJournal/AddBujoModal';
 import { getTodayKey } from '../../utils/dateUtils';
-import { FADE_TRANSITION, FAST_FADE, COLLAPSE_TRANSITION, triggerCelebration } from '../../utils/motion';
+import { FADE_TRANSITION, FAST_FADE, COLLAPSE_TRANSITION, triggerCelebration, presetProps, listItemProps, collapseProps } from '../../utils/motion';
 import { useUiPrefs } from '../../utils/uiPrefs';
 import { FloatingInput, FloatingTextarea } from '../common/FloatingField';
+import { useToast } from '../common/Toast';
+import { useDialog } from '../common/useDialog';
 
 interface BrainDumpProps {
   items: BrainDumpItem[];
@@ -58,6 +60,12 @@ export const BrainDump: React.FC<BrainDumpProps> = ({
   const [editingItem, setEditingItem] = useState<BrainDumpItem | null>(null);
   const [journalTransferItem, setJournalTransferItem] = useState<BrainDumpItem | null>(null);
   const [expandedItemIds, setExpandedItemIds] = useState<Set<string>>(new Set());
+  const { showToast } = useToast();
+  const itemsRef = useRef(items);
+  useEffect(() => {
+    itemsRef.current = items;
+  }, [items]);
+  const addDialogRef = useDialog(isAddModalOpen, () => setIsAddModalOpen(false));
 
   // Listen for unified FAB click from App
   useEffect(() => {
@@ -292,8 +300,24 @@ export const BrainDump: React.FC<BrainDumpProps> = ({
   };
 
   const handleDeleteItem = (id: string) => {
+    const index = items.findIndex((it) => it.id === id);
+    if (index === -1) return;
+    const removed = items[index];
     soundEngine.playPop();
     onUpdateItems(items.filter((it) => it.id !== id));
+    showToast({
+      message: t('braindump.deletedToast', 'Thought deleted'),
+      action: {
+        label: t('common.undo', 'Undo'),
+        onClick: () => {
+          const current = itemsRef.current;
+          if (current.some((it) => it.id === removed.id)) return;
+          const next = [...current];
+          next.splice(Math.min(index, next.length), 0, removed);
+          onUpdateItems(next);
+        },
+      },
+    });
   };
 
   const handleConfirmSendToJournal = (entryData: Partial<BujoEntry>) => {
@@ -302,6 +326,7 @@ export const BrainDump: React.FC<BrainDumpProps> = ({
     // Remove the item from Brain Dump completely
     onUpdateItems(items.filter((it) => it.id !== journalTransferItem.id));
     setJournalTransferItem(null);
+    showToast(t('braindump.sentToJournalToast', 'Sent to your journal'));
   };
 
   // Local Tidy Up (Fast & Offline)
@@ -318,7 +343,8 @@ export const BrainDump: React.FC<BrainDumpProps> = ({
     const unprocessed = items.filter((i) => !i.isProcessed);
 
     if (unprocessed.length === 0) {
-      alert(t('braindump.noUnprocessed'));
+      soundEngine.playPop();
+      showToast(t('braindump.noUnprocessed'));
       return;
     }
 
@@ -390,6 +416,7 @@ export const BrainDump: React.FC<BrainDumpProps> = ({
     // Remove imported items from Brain Dump
     onUpdateItems(items.filter((i) => !tidyContents.has(i.content)));
     setTidyResult(null);
+    showToast(t('braindump.sentToJournalToast', 'Sent to your journal'));
   };
 
   // Filter and sort items:
@@ -437,7 +464,7 @@ export const BrainDump: React.FC<BrainDumpProps> = ({
     <div className="w-full max-w-5xl mx-auto px-4 pb-24 space-y-6">
       
       {/* Expandable Brain Dump Filters & Actions Top Panel */}
-      <div className="bg-surface dark:bg-surface p-4 sm:p-5 rounded-[28px] border border-line dark:border-line shadow-xs space-y-3">
+      <div className="bg-surface dark:bg-surface p-4 sm:p-5 rounded-card border border-line dark:border-line shadow-xs space-y-3">
         {/* Header Bar with Filter Summary & Actions */}
         <div className="flex items-center justify-between gap-3">
           <button
@@ -446,7 +473,7 @@ export const BrainDump: React.FC<BrainDumpProps> = ({
               soundEngine.playPop();
               setIsFilterExpanded((prev) => !prev);
             }}
-            className="flex items-center gap-2 group text-left cursor-pointer"
+            className="flex items-center gap-2 group text-start cursor-pointer"
             aria-expanded={isFilterExpanded}
           >
             <div className="w-8 h-8 rounded-xl bg-surface-muted dark:bg-surface-sunk text-accent-text dark:text-accent flex items-center justify-center border border-line dark:border-line transition-colors duration-150 ease-out">
@@ -458,7 +485,7 @@ export const BrainDump: React.FC<BrainDumpProps> = ({
                   {getFilterModeTitle()}
                 </span>
               </div>
-              <p className="text-[11px] text-ink-muted dark:text-ink-muted">
+              <p className="text-xs text-ink-muted dark:text-ink-muted">
                 {searchQuery 
                   ? `${t('common.searchPrefix', 'Search:')} "${searchQuery}"` 
                   : `${localizeDigits(filteredItems.length)} ${filteredItems.length === 1 ? t('braindump.thoughtUnit') : t('braindump.thoughtsUnit')}`}
@@ -471,8 +498,9 @@ export const BrainDump: React.FC<BrainDumpProps> = ({
             {unprocessedCount > 0 && (
               <button
                 id="btn-tidy-brain-dump"
+                type="button"
                 onClick={handleAITidyUp}
-                className="px-3 sm:px-3.5 py-1.5 rounded-full bg-surface-muted dark:bg-surface-sunk hover:bg-surface-hover text-ink dark:text-ink border border-line dark:border-line font-bold text-xs shadow-xs flex items-center gap-1.5 transition-colors duration-150 ease-out cursor-pointer"
+                className="min-h-11 px-3 sm:px-3.5 py-1.5 rounded-full bg-surface-muted dark:bg-surface-sunk hover:bg-surface-hover text-ink dark:text-ink border border-line dark:border-line font-bold text-xs shadow-xs flex items-center gap-1.5 transition-colors duration-150 ease-out cursor-pointer"
                 title={t('braindump.tidyDump')}
               >
                 <Wand2 className="w-3.5 h-3.5 text-accent-text dark:text-accent" />
@@ -486,11 +514,13 @@ export const BrainDump: React.FC<BrainDumpProps> = ({
                 soundEngine.playPop();
                 setIsFilterExpanded((prev) => !prev);
               }}
-              className="p-1.5 sm:px-2.5 sm:py-1.5 rounded-xl bg-surface-muted dark:bg-surface-sunk hover:bg-surface-hover dark:hover:bg-surface-hover text-ink dark:text-ink border border-line-strong dark:border-line-strong text-xs font-semibold flex items-center gap-1 transition-colors cursor-pointer"
+              type="button"
+              aria-expanded={isFilterExpanded}
+              className="min-w-11 min-h-11 justify-center p-1.5 sm:px-2.5 sm:py-1.5 rounded-xl bg-surface-muted dark:bg-surface-sunk hover:bg-surface-hover dark:hover:bg-surface-hover text-ink dark:text-ink border border-line-strong dark:border-line-strong text-xs font-semibold flex items-center gap-1 transition-colors cursor-pointer"
               title={isFilterExpanded ? t('braindump.hide') : t('braindump.filters')}
               aria-label={isFilterExpanded ? t('braindump.hide') : t('braindump.filters')}
             >
-              <span className="hidden sm:inline text-[11px] font-bold">{isFilterExpanded ? t('braindump.hide') : t('braindump.filters')}</span>
+              <span className="hidden sm:inline text-xs font-bold">{isFilterExpanded ? t('braindump.hide') : t('braindump.filters')}</span>
               <ChevronDown className={`w-4 h-4 transition-transform duration-200 ${isFilterExpanded ? 'rotate-180' : ''}`} />
             </button>
           </div>
@@ -500,15 +530,12 @@ export const BrainDump: React.FC<BrainDumpProps> = ({
         <AnimatePresence>
           {isFilterExpanded && (
             <motion.div
-              initial={{ opacity: 0, height: 0 }}
-              animate={{ opacity: 1, height: 'auto' }}
-              exit={{ opacity: 0, height: 0 }}
-              transition={COLLAPSE_TRANSITION}
+              {...collapseProps()}
               className="overflow-hidden"
             >
               <div className="pt-3 border-t border-line dark:border-line flex flex-wrap items-center justify-between gap-3">
                 {/* Filter Pills */}
-                <div className="flex items-center gap-1.5 bg-surface-muted dark:bg-surface p-1 rounded-full border border-line dark:border-line overflow-x-auto max-w-full">
+                <div className="flex items-center gap-1.5 bg-surface-muted dark:bg-surface p-1 rounded-full border border-line dark:border-line overflow-x-auto no-scrollbar max-w-full">
                   {[
                     { id: 'all', label: `${t('braindump.filterAll')} (${localizeDigits(items.length)})` },
                     { id: 'unprocessed', label: `${t('braindump.filterUnprocessed')} (${localizeDigits(unprocessedCount)})` },
@@ -521,7 +548,7 @@ export const BrainDump: React.FC<BrainDumpProps> = ({
                         setFilterMode(tab.id as any);
                         soundEngine.playPop();
                       }}
-                      className={`px-3 py-1 rounded-full text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${
+                      className={`px-3 py-1 rounded-full text-xs font-bold whitespace-nowrap transition cursor-pointer ${
                         filterMode === tab.id
                           ? 'bg-accent text-accent-fg shadow-xs'
                           : 'text-ink-muted dark:text-ink-muted hover:text-ink dark:hover:text-ink hover:bg-surface-hover dark:hover:bg-surface-hover'
@@ -568,20 +595,19 @@ export const BrainDump: React.FC<BrainDumpProps> = ({
         {isAddModalOpen && (
           <div 
             id="add-thought-modal-overlay"
-            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-xs"
+            className="fixed inset-0 z-50 flex items-center justify-center p-4"
             onClick={(e) => {
               if (e.target === e.currentTarget) {
                 setIsAddModalOpen(false);
               }
             }}
           >
+            <motion.div aria-hidden="true" {...presetProps('backdrop')} onClick={() => setIsAddModalOpen(false)} className="absolute inset-0 -z-10 bg-black/40 backdrop-blur-xs" />
             <motion.div
               id="add-thought-modal-window"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={FADE_TRANSITION}
-              className="bg-white dark:bg-surface rounded-[28px] p-5 sm:p-6 border border-line dark:border-line shadow-2xl w-full max-w-xl space-y-4"
+              {...presetProps('dialog')}
+              ref={addDialogRef}
+              className="bg-surface-raised dark:bg-surface rounded-card p-5 sm:p-6 border border-line dark:border-line shadow-2xl w-full max-w-xl space-y-4"
               role="dialog"
               aria-modal="true"
               aria-labelledby="add-thought-title"
@@ -610,10 +636,11 @@ export const BrainDump: React.FC<BrainDumpProps> = ({
                     soundEngine.playPop();
                     setIsAddModalOpen(false);
                   }}
-                  className="p-1.5 rounded-full text-ink-muted dark:text-ink-muted hover:text-ink dark:hover:text-ink hover:bg-surface-muted dark:hover:bg-surface-hover transition-colors cursor-pointer"
-                  aria-label="Close add thought window"
+                  type="button"
+                  className="min-w-11 min-h-11 inline-flex items-center justify-center p-1.5 rounded-full text-ink-muted dark:text-ink-muted hover:text-ink dark:hover:text-ink hover:bg-surface-muted dark:hover:bg-surface-hover transition-colors cursor-pointer"
+                  aria-label={t('braindump.closeAddThought', 'Close add thought window')}
                 >
-                  <X className="w-5 h-5" />
+                  <X className="w-5 h-5" aria-hidden="true" />
                 </button>
               </div>
 
@@ -635,7 +662,7 @@ export const BrainDump: React.FC<BrainDumpProps> = ({
                 {/* Listening indicator & live interim preview */}
                 {isListening && (
                   <div className="flex flex-wrap items-center gap-2 mt-2">
-                    <div className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-[#FEE1DC] dark:bg-[#3E1C18] text-[#B3261E] dark:text-[#F2B8B5] text-xs font-bold w-fit">
+                    <div className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-danger-soft text-danger text-xs font-bold w-fit">
                       <Mic className="w-3.5 h-3.5 shrink-0" />
                       <span>{t('braindump.listeningVoice')}</span>
                     </div>
@@ -648,7 +675,7 @@ export const BrainDump: React.FC<BrainDumpProps> = ({
                 )}
 
                 {speechError && (
-                  <p className="text-xs text-[#B3261E] dark:text-[#F2B8B5] mt-1.5 font-medium">
+                  <p className="text-xs text-danger mt-1.5 font-medium" role="alert">
                     {speechError}
                   </p>
                 )}
@@ -661,9 +688,10 @@ export const BrainDump: React.FC<BrainDumpProps> = ({
                   id="btn-thought-dictate"
                   type="button"
                   onClick={toggleListening}
-                  className={`px-3 py-2 rounded-full transition-colors duration-150 ease-out flex items-center gap-1.5 text-xs font-bold cursor-pointer ${
+                  aria-pressed={isListening}
+                  className={`min-h-11 px-3 py-2 rounded-full transition-colors duration-150 ease-out flex items-center gap-1.5 text-xs font-bold cursor-pointer ${
                     isListening
-                      ? 'bg-[#B3261E] text-white shadow-md'
+                      ? 'bg-danger text-danger-soft shadow-md'
                       : 'bg-surface-muted dark:bg-surface-muted text-accent-text-strong dark:text-accent-soft-bright hover:bg-accent-tint-done'
                   }`}
                   title={isListening ? t('braindump.stopDictating', 'Stop Dictating') : t('braindump.voiceDictation')}
@@ -687,7 +715,7 @@ export const BrainDump: React.FC<BrainDumpProps> = ({
                     type="button"
                     onClick={handleAddThought}
                     disabled={!inputText.trim() && !interimTranscript.trim()}
-                    className="px-5 py-2.5 rounded-full bg-accent hover:bg-accent-hover disabled:opacity-40 text-accent-fg font-bold text-xs sm:text-sm shadow-md flex items-center gap-1.5 transition-colors duration-150 ease-out cursor-pointer"
+                    className="px-5 py-2.5 rounded-full press bg-accent hover:bg-accent-hover disabled:opacity-40 text-accent-fg font-bold text-xs sm:text-sm shadow-md flex items-center gap-1.5 transition-colors duration-150 ease-out cursor-pointer"
                   >
                     <Plus className="w-4 h-4 stroke-[2.5]" />
                     <span>{t('braindump.dropThoughtBtn')}</span>
@@ -707,10 +735,10 @@ export const BrainDump: React.FC<BrainDumpProps> = ({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={FAST_FADE}
-            className="p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-800/60 text-xs text-amber-900 dark:text-amber-200 flex items-center justify-between gap-3 shadow-xs"
+            className="p-4 rounded-2xl bg-warning-soft border border-warning-border text-xs text-warning flex items-center justify-between gap-3 shadow-xs"
           >
             <div className="flex items-start gap-2.5 flex-1">
-              <AlertCircle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+              <AlertCircle className="w-4 h-4 text-warning shrink-0 mt-0.5" aria-hidden="true" />
               <div className="flex-1 leading-relaxed">
                 <span className="font-medium">{missingKeyError}</span>
                 {onOpenSettings && (
@@ -727,10 +755,10 @@ export const BrainDump: React.FC<BrainDumpProps> = ({
             <button
               type="button"
               onClick={() => setMissingKeyError(null)}
-              className="p-1 rounded-full hover:bg-amber-200/50 dark:hover:bg-amber-900/50 text-amber-700 dark:text-amber-300 transition-colors shrink-0 cursor-pointer"
+              className="min-w-11 min-h-11 inline-flex items-center justify-center p-1 rounded-full hover:bg-warning-border/50 text-warning transition-colors shrink-0 cursor-pointer"
               aria-label={t('common.close', 'Close')}
             >
-              <X className="w-4 h-4" />
+              <X className="w-4 h-4" aria-hidden="true" />
             </button>
           </motion.div>
         )}
@@ -744,11 +772,11 @@ export const BrainDump: React.FC<BrainDumpProps> = ({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={FADE_TRANSITION}
-            className="bg-white dark:bg-surface rounded-[28px] p-6 border-2 border-accent shadow-xl space-y-4"
+            className="bg-surface-raised dark:bg-surface rounded-card p-6 border-2 border-accent shadow-xl space-y-4"
           >
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <div className="w-8 h-8 rounded-full bg-accent text-accent-fg flex items-center justify-center font-bold">
+                <div className="w-8 h-8 rounded-full bg-accent text-accent-fg flex items-center justify-center font-bold" aria-hidden="true">
                   ✨
                 </div>
                 <div>
@@ -763,8 +791,9 @@ export const BrainDump: React.FC<BrainDumpProps> = ({
 
               <div className="flex items-center gap-2">
                 <button
+                  type="button"
                   onClick={handleImportAllTidy}
-                  className="px-3.5 py-1.5 rounded-full bg-accent hover:bg-accent-hover text-accent-fg font-bold text-xs shadow-xs flex items-center gap-1"
+                  className="min-h-11 px-3.5 py-1.5 rounded-full press bg-accent hover:bg-accent-hover text-accent-fg font-bold text-xs shadow-xs flex items-center gap-1"
                 >
                   <Check className="w-3.5 h-3.5" />
                   <span>{t('braindump.acceptAllTidy')}</span>
@@ -773,14 +802,14 @@ export const BrainDump: React.FC<BrainDumpProps> = ({
                   type="button"
                   onClick={() => setTidyResult(null)}
                   aria-label={t('common.close', 'Close')}
-                  className="p-1.5 rounded-full text-ink-muted dark:text-ink-muted hover:text-ink dark:hover:text-ink hover:bg-surface-muted dark:hover:bg-surface-hover transition-colors cursor-pointer"
+                  className="min-w-11 min-h-11 inline-flex items-center justify-center p-1.5 rounded-full text-ink-muted dark:text-ink-muted hover:text-ink dark:hover:text-ink hover:bg-surface-muted dark:hover:bg-surface-hover transition-colors cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-h-80 overflow-y-auto pr-1">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-h-80 overflow-y-auto pe-1">
               {tidyResult.items.map((it, idx) => (
                 <div
                   key={idx}
@@ -792,7 +821,7 @@ export const BrainDump: React.FC<BrainDumpProps> = ({
                         {it.type === 'task' ? t('journal.typeTask') : it.type === 'event' ? t('journal.typeEvent') : t('journal.typeNote')}
                       </span>
                       <span className="text-[10px] text-ink-muted dark:text-ink-muted flex items-center gap-1 font-semibold">
-                        <span>{ENERGY_LEVELS.find((l) => l.id === it.energyCost)?.icon || '🤏'}</span>
+                        <span aria-hidden="true">{ENERGY_LEVELS.find((l) => l.id === it.energyCost)?.icon || '🤏'}</span>
                         <span className="capitalize">{getEnergyLabel(it.energyCost, language)}</span>
                       </span>
                     </div>
@@ -803,8 +832,9 @@ export const BrainDump: React.FC<BrainDumpProps> = ({
 
                   <div className="flex items-center justify-end gap-1.5 pt-2 border-t border-line/60 dark:border-line-strong">
                     <button
+                      type="button"
                       onClick={() => handleImportTidyItem(it)}
-                      className="px-2.5 py-1 rounded-full bg-accent text-accent-fg text-[11px] font-bold hover:bg-accent-hover flex items-center gap-1"
+                      className="min-h-11 px-3 py-1 rounded-full bg-accent text-accent-fg text-xs font-bold hover:bg-accent-hover flex items-center gap-1"
                     >
                       <Plus className="w-3 h-3" />
                       <span>{t('braindump.addToJournal')}</span>
@@ -821,7 +851,7 @@ export const BrainDump: React.FC<BrainDumpProps> = ({
 
       {/* Thoughts List */}
       {filteredItems.length === 0 ? (
-        <div id="braindump-empty-state" className="text-center py-12 px-4 rounded-[28px] bg-white/70 dark:bg-surface/50 border border-dashed border-line dark:border-line space-y-3">
+        <div id="braindump-empty-state" className="text-center py-12 px-4 rounded-card bg-surface-raised/70 dark:bg-surface/50 border border-dashed border-line dark:border-line space-y-3">
           <LerniMascot pose="zen" size="md" className="mb-2 mx-auto" />
           <h3 className="font-display text-base font-bold text-ink dark:text-ink mb-1">
             {searchQuery ? t('braindump.noMatchingSearch') : t('braindump.mindClearTitle', 'Your mind is clear!')}
@@ -844,7 +874,7 @@ export const BrainDump: React.FC<BrainDumpProps> = ({
                 soundEngine.playPop();
                 setIsAddModalOpen(true);
               }}
-              className="px-5 py-2.5 rounded-full bg-accent hover:bg-accent-hover text-accent-fg font-bold text-xs sm:text-sm shadow-sm inline-flex items-center gap-1.5 transition-colors duration-150 ease-out cursor-pointer"
+              className="px-5 py-2.5 rounded-full press bg-accent hover:bg-accent-hover text-accent-fg font-bold text-xs sm:text-sm shadow-sm inline-flex items-center gap-1.5 transition-colors duration-150 ease-out cursor-pointer"
             >
               <Plus className="w-4 h-4 stroke-[2.5]" />
               <span>{t('braindump.dropFirstThought')}</span>
@@ -852,26 +882,23 @@ export const BrainDump: React.FC<BrainDumpProps> = ({
           )}
         </div>
       ) : (
-        <div className="space-y-3">
-          <AnimatePresence>
-            {filteredItems.map((item) => {
+        <div className="relative space-y-3">
+          <AnimatePresence mode="popLayout" initial={false}>
+            {filteredItems.map((item, index) => {
               const isPinned = item.isPinned;
               const isProcessed = item.isProcessed;
 
               return (
                 <motion.div
                   key={item.id}
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  exit={{ opacity: 0 }}
-                  transition={FAST_FADE}
+                  {...listItemProps(index)}
                   onClick={() => toggleExpandItem(item.id)}
-                  className={`p-4 sm:p-5 rounded-[24px] transition-colors duration-150 ease-out border cursor-pointer select-none ${
+                  className={`p-4 sm:p-5 rounded-sheet transition-colors duration-150 ease-out border cursor-pointer select-none ${
                     isProcessed
                       ? 'bg-accent-card-done dark:bg-accent-card-done border-accent-border-soft dark:border-accent-border-soft shadow-xs'
                       : isPinned
-                      ? 'bg-white dark:bg-surface-sunk border-2 border-accent shadow-xs'
-                      : 'bg-white dark:bg-surface border-line dark:border-line hover:border-accent/60 shadow-2xs'
+                      ? 'bg-surface-raised dark:bg-surface-sunk border-2 border-accent shadow-xs'
+                      : 'bg-surface-raised dark:bg-surface border-line dark:border-line hover:border-accent/60 shadow-2xs'
                   }`}
                 >
                   <div className="flex items-start justify-between gap-2.5 sm:gap-3">
@@ -881,30 +908,33 @@ export const BrainDump: React.FC<BrainDumpProps> = ({
                       
                       {/* Check off / Mark processed */}
                       <button
+                        type="button"
                         onClick={(e) => {
                           e.stopPropagation();
                           handleToggleProcessed(item.id);
                         }}
-                        className={`mt-0.5 w-5 h-5 shrink-0 rounded-full flex items-center justify-center transition-all ${
+                        aria-pressed={isProcessed}
+                        aria-label={t('braindump.toggleProcessedLabel', 'Processed: {title}').replace('{title}', item.content)}
+                        className={`relative mt-0.5 w-5 h-5 shrink-0 rounded-full flex after:absolute after:-inset-3 after:content-[''] items-center justify-center transition ${
                           isProcessed
                             ? 'bg-accent text-accent-fg shadow-xs'
                             : 'border-2 border-ink-soft hover:border-accent'
                         }`}
                         title={isProcessed ? t('braindump.markAsActive', 'Mark as active thought') : t('braindump.markAsArchived', 'Mark as processed / archived')}
                       >
-                        {isProcessed && <Check className="w-3 h-3 stroke-[3]" />}
+                        {isProcessed && <Check className="w-3 h-3 stroke-[3]" aria-hidden="true" />}
                       </button>
 
                       <div className="flex-1 min-w-0 space-y-1.5">
                         {isPinned && (
                           <div>
-                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#FFF8E1] text-[#B45309]">
-                              📌 {t('braindump.filterPinned')}
+                            <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-warning-soft text-warning">
+                              <span aria-hidden="true">📌 </span>{t('braindump.filterPinned')}
                             </span>
                           </div>
                         )}
 
-                        <p className="text-sm font-medium leading-relaxed break-words text-ink dark:text-ink transition-all">
+                        <p className="text-sm font-medium leading-relaxed break-words text-ink dark:text-ink transition">
                           {item.content}
                         </p>
                       </div>
@@ -918,7 +948,9 @@ export const BrainDump: React.FC<BrainDumpProps> = ({
                           e.stopPropagation();
                           toggleExpandItem(item.id);
                         }}
-                        className={`p-1.5 rounded-full transition-all ${
+                        type="button"
+                        aria-expanded={expandedItemIds.has(item.id)}
+                        className={`min-w-11 min-h-11 inline-flex items-center justify-center p-1.5 rounded-full transition ${
                           expandedItemIds.has(item.id)
                             ? 'bg-surface-muted dark:bg-surface-muted text-ink dark:text-ink'
                             : 'text-ink-muted dark:text-ink-muted hover:bg-surface-muted dark:hover:bg-surface-muted hover:text-ink dark:hover:text-ink'
@@ -940,10 +972,7 @@ export const BrainDump: React.FC<BrainDumpProps> = ({
                   <AnimatePresence>
                     {expandedItemIds.has(item.id) && (
                       <motion.div
-                        initial={{ opacity: 0, height: 0 }}
-                        animate={{ opacity: 1, height: 'auto' }}
-                        exit={{ opacity: 0, height: 0 }}
-                        transition={COLLAPSE_TRANSITION}
+                        {...collapseProps()}
                         onClick={(e) => e.stopPropagation()}
                         className="overflow-hidden cursor-default"
                       >
@@ -966,7 +995,8 @@ export const BrainDump: React.FC<BrainDumpProps> = ({
                                   soundEngine.playPop();
                                   setJournalTransferItem(item);
                                 }}
-                                className="px-3 py-1.5 rounded-full bg-surface-muted dark:bg-surface-muted hover:bg-accent-tint-hover text-accent-text-strong dark:text-accent-soft-bright text-xs font-bold flex items-center gap-1.5 transition-all shadow-2xs"
+                                type="button"
+                                className="min-h-11 px-3 py-1.5 rounded-full bg-surface-muted dark:bg-surface-muted hover:bg-accent-tint-hover text-accent-text-strong dark:text-accent-soft-bright text-xs font-bold flex items-center gap-1.5 transition shadow-2xs"
                                 title={t('braindump.addToJournal')}
                               >
                                 <BookOpen className="w-3.5 h-3.5" />
@@ -975,16 +1005,19 @@ export const BrainDump: React.FC<BrainDumpProps> = ({
                             </div>
 
                             {/* Right: Item Management Actions */}
-                            <div className="flex items-center gap-1 ml-auto">
+                            <div className="flex items-center gap-1 ms-auto">
                               {/* Pin */}
                               <button
+                                type="button"
                                 onClick={() => handleTogglePin(item.id)}
-                                className={`p-1.5 rounded-full transition-all ${
+                                aria-pressed={isPinned}
+                                aria-label={isPinned ? t('braindump.unpin') : t('braindump.pin')}
+                                className={`min-w-11 min-h-11 inline-flex items-center justify-center p-1.5 rounded-full transition ${
                                   isPinned ? 'text-accent bg-accent-tint dark:bg-accent-tint' : 'text-ink-muted dark:text-ink-muted hover:bg-surface-muted dark:hover:bg-surface-muted'
                                 }`}
                                 title={isPinned ? t('braindump.unpin') : t('braindump.pin')}
                               >
-                                <Pin className="w-4 h-4" />
+                                <Pin className="w-4 h-4" aria-hidden="true" />
                               </button>
 
                               {/* Edit */}
@@ -993,19 +1026,23 @@ export const BrainDump: React.FC<BrainDumpProps> = ({
                                   soundEngine.playPop();
                                   setEditingItem(item);
                                 }}
-                                className="p-1.5 rounded-full text-ink-muted dark:text-ink-muted hover:text-ink dark:hover:text-ink hover:bg-surface-muted dark:hover:bg-surface-muted transition-colors"
+                                type="button"
+                                aria-label={t('braindump.editThought', 'Edit thought')}
+                                className="min-w-11 min-h-11 inline-flex items-center justify-center p-1.5 rounded-full text-ink-muted dark:text-ink-muted hover:text-ink dark:hover:text-ink hover:bg-surface-muted dark:hover:bg-surface-muted transition-colors"
                                 title={t('braindump.editThought', 'Edit thought')}
                               >
-                                <Pencil className="w-4 h-4" />
+                                <Pencil className="w-4 h-4" aria-hidden="true" />
                               </button>
 
                               {/* Delete */}
                               <button
+                                type="button"
                                 onClick={() => handleDeleteItem(item.id)}
-                                className="p-1.5 rounded-full text-[#B3261E] hover:bg-[#FEE1DC] dark:hover:bg-[#3E1C18] transition-colors"
+                                aria-label={t('braindump.deleteThought', 'Delete thought')}
+                                className="min-w-11 min-h-11 inline-flex items-center justify-center p-1.5 rounded-full text-danger hover:bg-danger-soft transition-colors"
                                 title={t('braindump.deleteThought', 'Delete thought')}
                               >
-                                <Trash2 className="w-4 h-4" />
+                                <Trash2 className="w-4 h-4" aria-hidden="true" />
                               </button>
                             </div>
                           </div>

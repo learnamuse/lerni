@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
   Sprout, 
@@ -39,7 +39,8 @@ import { MaterialExpressiveDatePicker } from '../common/MaterialExpressiveDatePi
 import { AddEntryModeChooser } from '../common/AddEntryModeChooser';
 import { VoiceEntryModal } from '../common/VoiceEntryModal';
 import { getSpaceIconComponent, DEFAULT_SPACE_COLOR } from '../Spaces/spaceIcons';
-import { FADE_EASE, FAST_FADE, COLLAPSE_TRANSITION, triggerCelebration } from '../../utils/motion';
+import { FADE_EASE, FAST_FADE, COLLAPSE_TRANSITION, triggerCelebration, listItemProps, TRANSITION, collapseProps } from '../../utils/motion';
+import { useToast } from '../common/Toast';
 
 interface HabitTrackerProps {
   habits: Habit[];
@@ -63,6 +64,11 @@ export const HabitTracker: React.FC<HabitTrackerProps> = ({
   spaceItems = [],
 }) => {
   const { t, language, localizeDigits } = useI18n();
+  const { showToast } = useToast();
+  const habitsRef = useRef(habits);
+  useEffect(() => {
+    habitsRef.current = habits;
+  }, [habits]);
   const [localCardFields, setLocalCardFields] = useState<HabitCardFields>(
     cardFields || prefs?.habitCardFields || DEFAULT_HABIT_CARD_FIELDS
   );
@@ -152,29 +158,25 @@ export const HabitTracker: React.FC<HabitTrackerProps> = ({
     return () => window.removeEventListener('app:fab-clicked', handleFabClick);
   }, []);
 
-  const bucketInfo: Record<TimeBucket, { title: string; icon: React.ReactNode; color: string; desc: string }> = {
+  const bucketInfo: Record<TimeBucket, { title: string; icon: React.ReactNode; desc: string }> = {
     morning: {
       title: t('habits.bucketMorning'),
-      icon: <Sun className="w-4 h-4 text-amber-500" />,
-      color: 'from-amber-500/10 to-orange-500/10 border-amber-200/50 dark:border-amber-900/30',
+      icon: <Sun className="w-4 h-4 text-warning" aria-hidden="true" />,
       desc: t('habits.bucketMorningDesc')
     },
     midday: {
       title: t('habits.bucketMidday'),
-      icon: <Clock className="w-4 h-4 text-emerald-500" />,
-      color: 'from-emerald-500/10 to-teal-500/10 border-emerald-200/50 dark:border-emerald-900/30',
+      icon: <Clock className="w-4 h-4 text-success" aria-hidden="true" />,
       desc: t('habits.bucketMiddayDesc')
     },
     evening: {
       title: t('habits.bucketEvening'),
-      icon: <Moon className="w-4 h-4 text-teal-600 dark:text-teal-400" />,
-      color: 'from-teal-500/10 to-emerald-500/10 border-teal-200/50 dark:border-teal-900/30',
+      icon: <Moon className="w-4 h-4 text-accent-text" aria-hidden="true" />,
       desc: t('habits.bucketEveningDesc')
     },
     anytime: {
       title: t('habits.bucketAnytime'),
       icon: <Sprout className="w-4 h-4 text-accent" />,
-      color: 'from-lime-500/10 to-emerald-500/10 border-lime-200/50 dark:border-lime-900/30',
       desc: t('habits.bucketAnytimeDesc')
     }
   };
@@ -245,10 +247,24 @@ export const HabitTracker: React.FC<HabitTrackerProps> = ({
   };
 
   const handleDeleteHabit = (habitId: string) => {
-    if (window.confirm(t('habits.deleteConfirm'))) {
-      onUpdateHabits(habits.filter((h) => h.id !== habitId));
-      soundEngine.playPop();
-    }
+    const index = habits.findIndex((h) => h.id === habitId);
+    if (index === -1) return;
+    const removed = habits[index];
+    onUpdateHabits(habits.filter((h) => h.id !== habitId));
+    soundEngine.playPop();
+    showToast({
+      message: t('habits.deletedToast', 'Habit removed'),
+      action: {
+        label: t('common.undo', 'Undo'),
+        onClick: () => {
+          const current = habitsRef.current;
+          if (current.some((h) => h.id === removed.id)) return;
+          const next = [...current];
+          next.splice(Math.min(index, next.length), 0, removed);
+          onUpdateHabits(next);
+        },
+      },
+    });
   };
 
   // 10-Second Low Barrier Fallback (Unstick) Handler with AI Generation & Persistence
@@ -329,7 +345,7 @@ export const HabitTracker: React.FC<HabitTrackerProps> = ({
     <div className="w-full max-w-5xl mx-auto px-4 pb-20 space-y-6">
       
       {/* Expandable Habit Date Navigation, Progress & Filters Top Panel */}
-      <div className="bg-surface dark:bg-surface p-4 sm:p-5 rounded-[28px] border border-line dark:border-line shadow-xs space-y-3">
+      <div className="bg-surface dark:bg-surface p-4 sm:p-5 rounded-card border border-line dark:border-line shadow-xs space-y-3">
         {/* Header Bar with Date Summary, Progress & Quick Date Stepper */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <button
@@ -338,7 +354,7 @@ export const HabitTracker: React.FC<HabitTrackerProps> = ({
               soundEngine.playPop();
               setIsFilterExpanded((prev) => !prev);
             }}
-            className="flex items-center gap-2.5 group text-left cursor-pointer"
+            className="flex items-center gap-2.5 group text-start cursor-pointer"
             aria-expanded={isFilterExpanded}
           >
             <div className="w-8 h-8 rounded-xl bg-surface-muted dark:bg-surface-sunk text-accent-text dark:text-accent flex items-center justify-center border border-line dark:border-line transition-colors duration-150 ease-out shrink-0">
@@ -350,12 +366,12 @@ export const HabitTracker: React.FC<HabitTrackerProps> = ({
                 <span className="text-xs sm:text-sm font-bold text-ink dark:text-ink">
                   {formatDateDisplay(selectedDate, { showDayOfWeek: true, includeYear: true, lang: language })}
                 </span>
-                <span className="text-[11px] px-2 py-0.5 rounded-full bg-surface-muted dark:bg-surface-sunk text-accent-text dark:text-accent font-bold">
+                <span className="text-xs px-2 py-0.5 rounded-full bg-surface-muted dark:bg-surface-sunk text-accent-text dark:text-accent font-bold">
                   {getRelativeDayLabel(selectedDate, language)}
                 </span>
               </div>
 
-              <div className="flex items-center gap-2 text-[11px] text-ink-muted dark:text-ink-muted font-medium mt-0.5">
+              <div className="flex items-center gap-2 text-xs text-ink-muted dark:text-ink-muted font-medium mt-0.5">
                 <span>
                   <strong className="text-ink dark:text-ink">
                     {localizeDigits(totalCompletionsOnDate)}/{localizeDigits(baseHabits.length)}
@@ -364,10 +380,10 @@ export const HabitTracker: React.FC<HabitTrackerProps> = ({
                 </span>
                 <div className="w-16 sm:w-24 h-1.5 rounded-full bg-surface-muted dark:bg-surface-sunk overflow-hidden border border-line dark:border-line">
                   <motion.div
-                    initial={{ width: 0 }}
-                    animate={{ width: `${habitCompletionRate}%` }}
-                    transition={{ duration: 0.2, ease: FADE_EASE }}
-                    className="h-full bg-accent rounded-full"
+                    initial={{ scaleX: 0 }}
+                    animate={{ scaleX: habitCompletionRate / 100 }}
+                    transition={TRANSITION.progress}
+                    className="h-full w-full bg-accent rounded-full ltr:origin-left rtl:origin-right"
                   />
                 </div>
               </div>
@@ -378,26 +394,31 @@ export const HabitTracker: React.FC<HabitTrackerProps> = ({
           <div className="flex items-center gap-2">
             <div className="flex items-center gap-1">
               <button
+                type="button"
                 onClick={handlePrevDay}
-                className="p-1.5 rounded-lg bg-surface-muted dark:bg-surface-sunk hover:bg-accent-tint-hover dark:hover:bg-surface-hover text-ink dark:text-ink border border-line-strong dark:border-line-strong transition-colors cursor-pointer"
+                className="min-w-11 min-h-11 inline-flex items-center justify-center rounded-xl bg-surface-muted dark:bg-surface-sunk hover:bg-accent-tint-hover dark:hover:bg-surface-hover text-ink dark:text-ink border border-line-strong dark:border-line-strong transition-colors cursor-pointer"
                 title={t('journal.prevDay')}
+                aria-label={t('journal.prevDay')}
               >
-                <ChevronLeft className="w-3.5 h-3.5 rtl:rotate-180" />
+                <ChevronLeft className="w-4 h-4 rtl:rotate-180" aria-hidden="true" />
               </button>
               {selectedDate !== todayStr && (
                 <button
+                  type="button"
                   onClick={handleJumpToToday}
-                  className="px-2.5 py-1 rounded-lg bg-accent hover:bg-accent-hover text-accent-fg text-[11px] font-bold shadow-xs transition-colors duration-150 ease-out cursor-pointer"
+                  className="min-h-11 px-3 rounded-xl press bg-accent hover:bg-accent-hover text-accent-fg text-xs font-bold shadow-xs transition-colors duration-150 ease-out cursor-pointer"
                 >
                   {t('journal.jumpToday')}
                 </button>
               )}
               <button
+                type="button"
                 onClick={handleNextDay}
-                className="p-1.5 rounded-lg bg-surface-muted dark:bg-surface-sunk hover:bg-accent-tint-hover dark:hover:bg-surface-hover text-ink dark:text-ink border border-line-strong dark:border-line-strong transition-colors cursor-pointer"
+                className="min-w-11 min-h-11 inline-flex items-center justify-center rounded-xl bg-surface-muted dark:bg-surface-sunk hover:bg-accent-tint-hover dark:hover:bg-surface-hover text-ink dark:text-ink border border-line-strong dark:border-line-strong transition-colors cursor-pointer"
                 title={t('journal.nextDay')}
+                aria-label={t('journal.nextDay')}
               >
-                <ChevronRight className="w-3.5 h-3.5 rtl:rotate-180" />
+                <ChevronRight className="w-4 h-4 rtl:rotate-180" aria-hidden="true" />
               </button>
             </div>
 
@@ -407,11 +428,12 @@ export const HabitTracker: React.FC<HabitTrackerProps> = ({
                 soundEngine.playPop();
                 setIsFilterExpanded((prev) => !prev);
               }}
-              className="p-1.5 sm:px-2.5 sm:py-1.5 rounded-xl bg-surface-muted dark:bg-surface-sunk hover:bg-surface-hover dark:hover:bg-surface-hover text-ink dark:text-ink border border-line-strong dark:border-line-strong text-xs font-semibold flex items-center gap-1 transition-colors shrink-0 cursor-pointer"
+              aria-expanded={isFilterExpanded}
+              className="min-w-11 min-h-11 justify-center p-1.5 sm:px-2.5 sm:py-1.5 rounded-xl bg-surface-muted dark:bg-surface-sunk hover:bg-surface-hover dark:hover:bg-surface-hover text-ink dark:text-ink border border-line-strong dark:border-line-strong text-xs font-semibold flex items-center gap-1 transition-colors shrink-0 cursor-pointer"
               title={isFilterExpanded ? t('habits.hideFilters') : t('habits.filters')}
               aria-label={isFilterExpanded ? t('habits.hideFilters') : t('habits.filters')}
             >
-              <span className="hidden sm:inline text-[11px] font-bold">{isFilterExpanded ? t('habits.hideFilters') : t('habits.filters')}</span>
+              <span className="hidden sm:inline text-xs font-bold">{isFilterExpanded ? t('habits.hideFilters') : t('habits.filters')}</span>
               <ChevronDown className={`w-4 h-4 transition-transform duration-200 ${isFilterExpanded ? 'rotate-180' : ''}`} />
             </button>
           </div>
@@ -421,10 +443,7 @@ export const HabitTracker: React.FC<HabitTrackerProps> = ({
         <AnimatePresence>
           {isFilterExpanded && (
             <motion.div
-              initial={{ opacity: 0, height: 0 }}
-              animate={{ opacity: 1, height: 'auto' }}
-              exit={{ opacity: 0, height: 0 }}
-              transition={COLLAPSE_TRANSITION}
+              {...collapseProps()}
               className="overflow-hidden"
             >
               <div className="pt-3 border-t border-line dark:border-line space-y-3 text-xs">
@@ -432,8 +451,10 @@ export const HabitTracker: React.FC<HabitTrackerProps> = ({
                 <div className="flex flex-col sm:flex-row items-center justify-between gap-3">
                   <div className="flex items-center justify-center gap-1.5 flex-wrap w-full sm:w-auto">
                     <button
+                      type="button"
                       onClick={handlePrevDay}
-                      className="p-2 rounded-xl bg-surface-muted dark:bg-surface-sunk hover:bg-accent-tint-hover dark:hover:bg-surface-hover text-ink dark:text-ink border border-line-strong dark:border-line-strong transition-colors cursor-pointer"
+                      aria-label={t('journal.prevDay')}
+                      className="min-w-11 min-h-11 inline-flex items-center justify-center p-2 rounded-xl bg-surface-muted dark:bg-surface-sunk hover:bg-accent-tint-hover dark:hover:bg-surface-hover text-ink dark:text-ink border border-line-strong dark:border-line-strong transition-colors cursor-pointer"
                       title={t('journal.prevDay')}
                     >
                       <ChevronLeft className="w-4 h-4 rtl:rotate-180" />
@@ -447,8 +468,10 @@ export const HabitTracker: React.FC<HabitTrackerProps> = ({
                     />
 
                     <button
+                      type="button"
                       onClick={handleNextDay}
-                      className="p-2 rounded-xl bg-surface-muted dark:bg-surface-sunk hover:bg-accent-tint-hover dark:hover:bg-surface-hover text-ink dark:text-ink border border-line-strong dark:border-line-strong transition-colors cursor-pointer"
+                      aria-label={t('journal.nextDay')}
+                      className="min-w-11 min-h-11 inline-flex items-center justify-center p-2 rounded-xl bg-surface-muted dark:bg-surface-sunk hover:bg-accent-tint-hover dark:hover:bg-surface-hover text-ink dark:text-ink border border-line-strong dark:border-line-strong transition-colors cursor-pointer"
                       title={t('journal.nextDay')}
                     >
                       <ChevronRight className="w-4 h-4 rtl:rotate-180" />
@@ -456,8 +479,9 @@ export const HabitTracker: React.FC<HabitTrackerProps> = ({
 
                     {selectedDate !== todayStr && (
                       <button
+                        type="button"
                         onClick={handleJumpToToday}
-                        className="px-3 py-1.5 rounded-xl bg-accent hover:bg-accent-hover text-accent-fg text-xs font-bold shadow-xs transition-colors duration-150 ease-out cursor-pointer"
+                        className="min-h-11 px-3 py-1.5 rounded-xl press bg-accent hover:bg-accent-hover text-accent-fg text-xs font-bold shadow-xs transition-colors duration-150 ease-out cursor-pointer"
                       >
                         {t('journal.jumpToday')}
                       </button>
@@ -471,7 +495,7 @@ export const HabitTracker: React.FC<HabitTrackerProps> = ({
                         soundEngine.playPop();
                         setShowAllHabits(false);
                       }}
-                      className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                      className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${
                         !showAllHabits
                           ? 'bg-accent text-accent-fg shadow-xs'
                           : 'text-ink-muted dark:text-ink-muted hover:text-ink'
@@ -484,7 +508,7 @@ export const HabitTracker: React.FC<HabitTrackerProps> = ({
                         soundEngine.playPop();
                         setShowAllHabits(true);
                       }}
-                      className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                      className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${
                         showAllHabits
                           ? 'bg-accent text-accent-fg shadow-xs'
                           : 'text-ink-muted dark:text-ink-muted hover:text-ink'
@@ -503,7 +527,7 @@ export const HabitTracker: React.FC<HabitTrackerProps> = ({
                         soundEngine.playPop();
                         setFilterEnergy(null);
                       }}
-                      className={`px-3 py-1 rounded-full text-xs font-bold transition-all cursor-pointer ${
+                      className={`px-3 py-1 rounded-full text-xs font-bold transition cursor-pointer ${
                         filterEnergy === null
                           ? 'bg-accent text-accent-fg'
                           : 'bg-surface-muted dark:bg-surface-sunk text-ink-muted dark:text-ink-muted border border-line dark:border-line hover:bg-surface-hover dark:hover:bg-surface-hover hover:text-ink dark:hover:text-ink'
@@ -518,7 +542,7 @@ export const HabitTracker: React.FC<HabitTrackerProps> = ({
                           soundEngine.playPop();
                           setFilterEnergy(lvl.id === filterEnergy ? null : lvl.id);
                         }}
-                        className={`px-3 py-1 rounded-full text-xs font-bold flex items-center gap-1 transition-all cursor-pointer ${
+                        className={`px-3 py-1 rounded-full text-xs font-bold flex items-center gap-1 transition cursor-pointer ${
                           filterEnergy === lvl.id
                             ? 'bg-accent text-accent-fg'
                             : 'bg-surface-muted dark:bg-surface-sunk text-ink-muted dark:text-ink-muted border border-line dark:border-line hover:bg-surface-hover dark:hover:bg-surface-hover hover:text-ink dark:hover:text-ink'
@@ -530,7 +554,7 @@ export const HabitTracker: React.FC<HabitTrackerProps> = ({
                     ))}
                   </div>
 
-                  <div className="text-[11px] text-ink-muted dark:text-ink-muted font-medium">
+                  <div className="text-xs text-ink-muted dark:text-ink-muted font-medium">
                     {t('habits.showingCount')
                       .replace('{count}', localizeDigits(filteredHabits.length))
                       .replace('{total}', localizeDigits(habits.length))}
@@ -597,7 +621,7 @@ export const HabitTracker: React.FC<HabitTrackerProps> = ({
                 {/* Row 3: Card Field Visibility Controls */}
                 <div className="pt-2.5 border-t border-line/70 dark:border-line/70 flex flex-wrap items-center justify-between gap-2.5">
                   <div className="flex items-center gap-1.5 flex-wrap">
-                    <span className="text-[11px] font-bold text-ink-muted dark:text-ink-muted me-1 inline-flex items-center gap-1">
+                    <span className="text-xs font-bold text-ink-muted dark:text-ink-muted me-1 inline-flex items-center gap-1">
                       <Eye className="w-3.5 h-3.5 text-accent-text dark:text-accent" />
                       <span>{t('cardFields.title')}:</span>
                     </span>
@@ -618,7 +642,7 @@ export const HabitTracker: React.FC<HabitTrackerProps> = ({
                           type="button"
                           onClick={() => toggleCardField(item.key)}
                           aria-pressed={isShown}
-                          className={`px-2.5 py-1 rounded-full text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-all cursor-pointer ${
+                          className={`px-2.5 py-1 rounded-full text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition cursor-pointer ${
                             isShown
                               ? 'bg-accent text-accent-fg shadow-2xs'
                               : 'bg-surface-muted dark:bg-surface-sunk text-ink-muted dark:text-ink-muted border border-line dark:border-line opacity-80 hover:opacity-100'
@@ -649,7 +673,7 @@ export const HabitTracker: React.FC<HabitTrackerProps> = ({
                         });
                       }}
                       disabled={allHabitFieldsVisible}
-                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                         allHabitFieldsVisible
                           ? 'text-accent-text dark:text-accent bg-accent-tint dark:bg-accent-tint'
                           : 'text-ink-muted dark:text-ink-muted hover:bg-surface-muted dark:hover:bg-surface-sunk'
@@ -670,7 +694,7 @@ export const HabitTracker: React.FC<HabitTrackerProps> = ({
                         });
                       }}
                       disabled={allHabitFieldsHidden}
-                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                         allHabitFieldsHidden
                           ? 'text-accent-text dark:text-accent bg-accent-tint dark:bg-accent-tint'
                           : 'text-ink-muted dark:text-ink-muted hover:bg-surface-muted dark:hover:bg-surface-sunk'
@@ -688,7 +712,7 @@ export const HabitTracker: React.FC<HabitTrackerProps> = ({
 
       {/* Empty state if no habits scheduled for this day of the week */}
       {filteredHabits.length === 0 && (
-        <div className="p-8 rounded-[28px] bg-surface dark:bg-surface border border-line dark:border-line text-center space-y-3">
+        <div className="p-8 rounded-card bg-surface dark:bg-surface border border-line dark:border-line text-center space-y-3">
           <div className="w-12 h-12 rounded-2xl bg-accent-tint dark:bg-accent-tint text-accent-text dark:text-accent flex items-center justify-center mx-auto">
             <Sprout className="w-6 h-6" />
           </div>
@@ -727,8 +751,9 @@ export const HabitTracker: React.FC<HabitTrackerProps> = ({
               </h3>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              {bucketHabits.map((habit) => {
+            <div className="relative grid grid-cols-1 md:grid-cols-2 gap-3">
+              <AnimatePresence mode="popLayout" initial={false}>
+              {bucketHabits.map((habit, index) => {
                 const isCompletedOnDate = habit.completedDates.includes(selectedDate);
                 const habitEnergyMeta = ENERGY_LEVELS.find((l) => l.id === habit.energyCost) || ENERGY_LEVELS[0];
                 const repeatDaysBadge = formatHabitDaysLabel(habit.activeDays, language);
@@ -758,16 +783,14 @@ export const HabitTracker: React.FC<HabitTrackerProps> = ({
                 return (
                   <motion.div
                     key={habit.id}
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    transition={FAST_FADE}
+                    {...listItemProps(index)}
                     onClick={() => toggleExpandHabit(habit.id)}
                     className={`group relative p-4 rounded-2xl border transition-colors duration-150 ease-out cursor-pointer select-none flex flex-col ${
                       !isExpanded ? 'justify-center' : ''
                     } ${
                       isCompletedOnDate
                         ? 'bg-accent-card-done dark:bg-accent-card-done border-accent-border-soft dark:border-accent-border-soft shadow-xs'
-                        : 'bg-white dark:bg-surface border-line dark:border-line hover:border-accent/50'
+                        : 'bg-surface-raised dark:bg-surface border-line dark:border-line hover:border-accent/50'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-3">
@@ -780,7 +803,10 @@ export const HabitTracker: React.FC<HabitTrackerProps> = ({
                             e.stopPropagation();
                             handleToggleHabit(habit.id);
                           }}
-                          className={`w-9 h-9 shrink-0 ${hasSummaryMetaRow ? 'mt-0.5 sm:mt-0' : ''} rounded-xl flex items-center justify-center transition-colors duration-150 ease-out cursor-pointer ${
+                          type="button"
+                          aria-pressed={isCompletedOnDate}
+                          aria-label={t('habits.toggleDoneLabel', 'Done: {title}').replace('{title}', habit.title)}
+                          className={`relative w-9 h-9 shrink-0 ${hasSummaryMetaRow ? 'mt-0.5 sm:mt-0' : ''} rounded-xl flex after:absolute after:-inset-1 after:content-[''] items-center justify-center transition-colors duration-150 ease-out cursor-pointer ${
                             isCompletedOnDate
                               ? 'bg-accent text-accent-fg shadow-md font-bold'
                               : 'bg-surface-muted dark:bg-surface-muted text-accent-text dark:text-accent-soft-bright hover:bg-accent-tint-hover border border-line dark:border-line'
@@ -788,14 +814,14 @@ export const HabitTracker: React.FC<HabitTrackerProps> = ({
                           title={isCompletedOnDate ? t('habits.markNotCompleted') : t('habits.markCompleted')}
                         >
                           {isCompletedOnDate ? (
-                            <Check className="w-5 h-5 stroke-[2.5]" />
+                            <Check className="w-5 h-5 stroke-[2.5]" aria-hidden="true" />
                           ) : (
-                            <Check className="w-4 h-4 opacity-0 group-hover:opacity-40 transition-opacity" />
+                            <Check className="w-4 h-4 opacity-0 group-hover:opacity-40 transition-opacity" aria-hidden="true" />
                           )}
                         </button>
 
                         <div className="flex-1 min-w-0">
-                          <h4 className="text-sm font-medium break-words leading-snug text-ink dark:text-ink transition-all">
+                          <h4 className="text-sm font-medium break-words leading-snug text-ink dark:text-ink transition">
                             {habit.title}
                           </h4>
 
@@ -815,7 +841,7 @@ export const HabitTracker: React.FC<HabitTrackerProps> = ({
 
                               {/* Linked Space Badge */}
                               {showLinkedItemInSummary && linkedSpaceItem && LinkedSpaceIcon && (
-                                <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-ink dark:text-ink shrink-0">
+                                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink dark:text-ink shrink-0">
                                   <span
                                     className="w-2 h-2 rounded-full shrink-0"
                                     style={{
@@ -864,12 +890,12 @@ export const HabitTracker: React.FC<HabitTrackerProps> = ({
                                     : 'bg-surface-muted dark:bg-surface-sunk text-accent-ink-badge dark:text-accent-soft-bright border border-line dark:border-line'
                                 }`}>
                                   <span className="inline-flex items-center gap-0.5">
-                                    <Flame className="w-2.5 h-2.5 text-orange-500 fill-orange-500" />
+                                    <Flame className="w-2.5 h-2.5 text-warning fill-warning-border" aria-hidden="true" />
                                     {localizeDigits(habit.streakCount)}
                                   </span>
                                   <span aria-hidden="true" className="opacity-50">·</span>
                                   <span className="inline-flex items-center gap-0.5">
-                                    <Award className="w-2.5 h-2.5 text-amber-500" />
+                                    <Award className="w-2.5 h-2.5 text-warning" aria-hidden="true" />
                                     {localizeDigits(habit.totalCompletions)}
                                   </span>
                                 </span>
@@ -886,7 +912,9 @@ export const HabitTracker: React.FC<HabitTrackerProps> = ({
                             e.stopPropagation();
                             toggleExpandHabit(habit.id);
                           }}
-                          className={`p-1.5 rounded-full transition-all ${
+                          type="button"
+                          aria-expanded={expandedHabitIds.has(habit.id)}
+                          className={`min-w-11 min-h-11 inline-flex items-center justify-center p-1.5 rounded-full transition ${
                             expandedHabitIds.has(habit.id)
                               ? 'bg-surface-muted dark:bg-surface-muted text-ink dark:text-ink'
                               : 'text-ink-muted dark:text-ink-muted hover:bg-surface-muted dark:hover:bg-surface-muted hover:text-ink dark:hover:text-ink'
@@ -908,10 +936,7 @@ export const HabitTracker: React.FC<HabitTrackerProps> = ({
                     <AnimatePresence>
                       {expandedHabitIds.has(habit.id) && (
                         <motion.div
-                          initial={{ opacity: 0, height: 0 }}
-                          animate={{ opacity: 1, height: 'auto' }}
-                          exit={{ opacity: 0, height: 0 }}
-                          transition={COLLAPSE_TRANSITION}
+                          {...collapseProps()}
                           onClick={(e) => e.stopPropagation()}
                           className="overflow-hidden cursor-default"
                         >
@@ -970,18 +995,18 @@ export const HabitTracker: React.FC<HabitTrackerProps> = ({
 
                             {/* Streak & Lifetime wins (shown here when hidden from summary header) */}
                             {hiddenStats && (
-                              <div className={`flex items-center gap-3 text-[11px] font-medium transition-colors tabular-nums ${
+                              <div className={`flex items-center gap-3 text-xs font-medium transition-colors tabular-nums ${
                                 isCompletedOnDate
                                   ? 'text-accent-ink-badge dark:text-accent-ink-badge'
                                   : 'text-ink-muted dark:text-ink-muted'
                               }`}>
                                 <span className="flex items-center gap-1 font-bold text-accent-ink-badge dark:text-accent-soft-bright">
-                                  <Flame className="w-3.5 h-3.5 text-orange-500 fill-orange-500" />
+                                  <Flame className="w-3.5 h-3.5 text-warning fill-warning-border" aria-hidden="true" />
                                   {t('habits.dayStreak').replace('{count}', localizeDigits(habit.streakCount))}
                                 </span>
                                 <span>•</span>
                                 <span className="flex items-center gap-1 font-semibold">
-                                  <Award className="w-3.5 h-3.5 text-amber-500" />
+                                  <Award className="w-3.5 h-3.5 text-warning" aria-hidden="true" />
                                   {t('habits.totalWins').replace('{count}', localizeDigits(habit.totalCompletions))}
                                 </span>
                               </div>
@@ -995,12 +1020,13 @@ export const HabitTracker: React.FC<HabitTrackerProps> = ({
                                   type="button"
                                   onClick={() => handleTriggerTenSecFallback(habit)}
                                   disabled={generatingFallbackHabitId === habit.id}
-                                  className={`px-3 py-1.5 rounded-full text-xs font-bold flex items-center gap-1.5 transition-all shadow-2xs cursor-pointer ${
+                                  className={`px-3 py-1.5 rounded-full text-xs font-bold flex items-center gap-1.5 transition shadow-2xs cursor-pointer ${
                                     selectedHabitForUnstick?.id === habit.id
                                       ? 'bg-accent text-accent-fg'
                                       : 'bg-surface-muted dark:bg-surface-muted hover:bg-accent-tint-hover dark:hover:bg-line-strong text-accent-text dark:text-accent-soft-bright'
                                   }`}
                                   title={habit.unstickTip ? t('habits.secFallback') : t('habits.generateSecFallback', 'Generate 10s Fallback with AI')}
+                                  aria-label={habit.unstickTip ? t('habits.secFallback') : t('habits.generateSecFallback', 'Generate 10s Fallback with AI')}
                                 >
                                   {generatingFallbackHabitId === habit.id ? (
                                     <>
@@ -1020,25 +1046,29 @@ export const HabitTracker: React.FC<HabitTrackerProps> = ({
                               </div>
 
                               {/* Right: Edit & Delete */}
-                              <div className="flex items-center gap-1 ml-auto">
+                              <div className="flex items-center gap-1 ms-auto">
 
                                 <button
                                   onClick={() => {
                                     soundEngine.playPop();
                                     setEditingHabit(habit);
                                   }}
-                                  className="p-1.5 rounded-full hover:bg-surface-muted dark:hover:bg-surface-muted text-ink-muted dark:text-ink-muted hover:text-ink dark:hover:text-ink transition-all cursor-pointer"
+                                  type="button"
+                                  className="min-w-11 min-h-11 inline-flex items-center justify-center p-1.5 rounded-full hover:bg-surface-muted dark:hover:bg-surface-muted text-ink-muted dark:text-ink-muted hover:text-ink dark:hover:text-ink transition cursor-pointer"
                                   title={t('habits.editHabit')}
+                                  aria-label={t('habits.editHabit')}
                                 >
-                                  <Pencil className="w-4 h-4" />
+                                  <Pencil className="w-4 h-4" aria-hidden="true" />
                                 </button>
 
                                 <button
                                   onClick={() => handleDeleteHabit(habit.id)}
-                                  className="p-1.5 rounded-full hover:bg-[#FFE9E9] dark:hover:bg-[#422125] text-[#B3261E] transition-all cursor-pointer"
+                                  type="button"
+                                  className="min-w-11 min-h-11 inline-flex items-center justify-center p-1.5 rounded-full hover:bg-danger-soft text-danger transition cursor-pointer"
                                   title={t('habits.removeHabit')}
+                                  aria-label={t('habits.removeHabit')}
                                 >
-                                  <Trash2 className="w-4 h-4" />
+                                  <Trash2 className="w-4 h-4" aria-hidden="true" />
                                 </button>
                               </div>
                             </div>
@@ -1052,7 +1082,7 @@ export const HabitTracker: React.FC<HabitTrackerProps> = ({
                                 className="mt-3 p-3.5 rounded-2xl bg-surface-muted dark:bg-surface-sunk border border-line dark:border-line text-xs text-accent-text-strong dark:text-accent-tint-done-fg"
                               >
                                 <div className="flex items-center justify-between mb-1.5 gap-2">
-                                  <span className="font-bold flex items-center gap-1 text-[11px] text-accent-text-strong dark:text-accent-soft-bright">
+                                  <span className="font-bold flex items-center gap-1 text-xs text-accent-text-strong dark:text-accent-soft-bright">
                                     <ShieldCheck className="w-3.5 h-3.5 text-accent-text dark:text-accent" />
                                     {t('habits.fallbackTitle')}
                                   </span>
@@ -1061,8 +1091,8 @@ export const HabitTracker: React.FC<HabitTrackerProps> = ({
                                       type="button"
                                       onClick={() => handleRegenerateFallback(habit)}
                                       disabled={generatingFallbackHabitId === habit.id}
-                                      className="text-[10.5px] font-bold text-accent-text dark:text-accent-soft-bright hover:underline flex items-center gap-1 cursor-pointer disabled:opacity-50"
-                                      title="Regenerate fallback with AI"
+                                      className="text-xs font-bold text-accent-text dark:text-accent-soft-bright hover:underline flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                                      title={t('habits.regenerateFallbackTip', 'Regenerate fallback with AI')}
                                     >
                                       {generatingFallbackHabitId === habit.id ? (
                                         <Hourglass className="w-3 h-3 opacity-80" />
@@ -1075,7 +1105,7 @@ export const HabitTracker: React.FC<HabitTrackerProps> = ({
                                     <button
                                       type="button"
                                       onClick={() => setSelectedHabitForUnstick(null)}
-                                      className="text-[10.5px] font-bold text-ink-muted dark:text-ink-muted hover:text-ink dark:hover:text-ink cursor-pointer"
+                                      className="text-xs font-bold text-ink-muted dark:text-ink-muted hover:text-ink dark:hover:text-ink cursor-pointer"
                                     >
                                       {t('common.close')}
                                     </button>
@@ -1093,6 +1123,7 @@ export const HabitTracker: React.FC<HabitTrackerProps> = ({
                   </motion.div>
                 );
               })}
+              </AnimatePresence>
             </div>
           </section>
         );

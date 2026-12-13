@@ -69,7 +69,7 @@ import {
   DEFAULT_FOCUS_PRESETS,
   SensoryTier,
 } from '../types';
-import { storage } from '../utils/storage';
+import { storage, getTodayDateString } from '../utils/storage';
 import { soundEngine } from '../utils/audioSynth';
 import { LerniMascot } from './Mascot/LerniMascot';
 import {
@@ -83,8 +83,9 @@ import {
 } from '../utils/i18n';
 import { testAiConnection, testAiPrompt } from '../utils/aiScheduler';
 import { usePwaInstall } from '../utils/usePwaInstall';
-import { FAST_FADE, FADE_TRANSITION, usePrefersReducedMotion } from '../utils/motion';
+import { FAST_FADE, FADE_TRANSITION, usePrefersReducedMotion, presetProps } from '../utils/motion';
 import { FloatingInput, FloatingTextarea, FloatingSelect } from './common/FloatingField';
+import { Switch } from './common/Switch';
 import {
   ACCENT_COLOR_PRESETS,
   DEFAULT_ACCENT_COLOR,
@@ -447,8 +448,8 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
   const handleAccentColorChange = (rawColor: string, playSound: boolean = true) => {
     const safeColor = sanitizeHexColor(rawColor, DEFAULT_ACCENT_COLOR);
     if (playSound) soundEngine.playPop();
+    // Draft only: applied together with everything else on Save (Cancel discards it)
     setDraftPrefs((prev) => ({ ...prev, accentColor: safeColor }));
-    onUpdatePrefs({ accentColor: safeColor });
   };
 
   const handleAiSetupModeChange = (mode: AiSetupMode) => {
@@ -1043,9 +1044,10 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `lerni-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `lerni-backup-${getTodayDateString()}.json`;
     a.click();
-    URL.revokeObjectURL(url);
+    // Revoke on the next tick: revoking synchronously can cancel the download in some browsers
+    setTimeout(() => URL.revokeObjectURL(url), 0);
     soundEngine.playGentleChime();
   };
 
@@ -1061,6 +1063,9 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
       e.target.value = '';
       return;
     }
+
+    // Reset so selecting the same file again still fires onChange
+    e.target.value = '';
 
     const reader = new FileReader();
     reader.onload = (evt) => {
@@ -1285,7 +1290,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
               id="btn-settings-save"
               type="button"
               onClick={handleDone}
-              className="min-h-[40px] px-5 py-2 rounded-xl bg-accent hover:bg-accent-hover text-xs font-bold text-accent-fg shadow-xs transition-colors duration-150 ease-out flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+              className="min-h-[40px] px-5 py-2 rounded-xl press bg-accent hover:bg-accent-hover text-xs font-bold text-accent-fg shadow-xs transition-colors duration-150 ease-out flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
               title={t('common.save', 'Save')}
             >
               <Check className="w-4 h-4 stroke-[2.5]" />
@@ -1297,9 +1302,9 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
         {hasChanges && (
           <div
             id="settings-pending-changes-banner"
-            className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 text-xs font-semibold text-amber-900 dark:text-amber-200"
+            className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-warning-soft border border-warning-border text-xs font-semibold text-warning"
           >
-            <AlertCircle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+            <AlertCircle className="w-4 h-4 text-warning shrink-0" />
             <span>
               {t('settings.pendingChangesBanner', 'You have pending changes. Click "Save" to apply.')}
             </span>
@@ -1311,11 +1316,11 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
       <div className="flex flex-col md:flex-row gap-6 items-start">
         {/* Left Side Panel on Desktop / Settings Index List on Mobile */}
         <aside
-          aria-label="Settings Categories"
+          aria-label={t('settings.categoriesAria', 'Settings categories')}
           className={`${mobileShowDetail ? 'hidden md:block' : 'block'} w-full md:w-64 lg:w-72 shrink-0 md:sticky md:top-[84px]`}
         >
           {/* Desktop Sidebar Navigation */}
-          <nav className="hidden md:flex flex-col gap-5 rounded-[24px] bg-white dark:bg-surface border border-line dark:border-surface-hover p-3 shadow-xs">
+          <nav className="hidden md:flex flex-col gap-5 rounded-sheet bg-surface-raised dark:bg-surface border border-line dark:border-surface-hover p-3 shadow-xs">
             {categoryGroups.map((group) => (
               <div key={group.groupLabel} className="space-y-1">
                 <div className="px-3 py-1 text-xs font-semibold text-ink-muted dark:text-ink-soft">
@@ -1361,7 +1366,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                 <div className="px-1.5 text-xs font-semibold text-ink-muted dark:text-ink-soft">
                   {group.groupLabel}
                 </div>
-                <div className="rounded-2xl bg-white dark:bg-surface border border-line dark:border-surface-hover divide-y divide-line/75 dark:divide-line overflow-hidden shadow-xs">
+                <div className="rounded-2xl bg-surface-raised dark:bg-surface border border-line dark:border-surface-hover divide-y divide-line/75 dark:divide-line overflow-hidden shadow-xs">
                   {group.items.map((item) => (
                     <button
                       key={item.id}
@@ -1406,7 +1411,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                 soundEngine.playPop();
                 setMobileShowDetail(false);
               }}
-              className="min-h-[40px] px-3 py-1.5 rounded-xl bg-white dark:bg-surface border border-line-strong dark:border-line-strong hover:bg-surface-hover dark:hover:bg-surface-hover text-xs font-bold text-ink dark:text-ink flex items-center gap-1.5 cursor-pointer shadow-2xs"
+              className="min-h-[40px] px-3 py-1.5 rounded-xl bg-surface-raised dark:bg-surface border border-line-strong dark:border-line-strong hover:bg-surface-hover dark:hover:bg-surface-hover text-xs font-bold text-ink dark:text-ink flex items-center gap-1.5 cursor-pointer shadow-2xs"
             >
               <ArrowLeft className="w-4 h-4 rtl:rotate-180" />
               <span>{t('settings.navAllSettings', 'All Settings')}</span>
@@ -1416,7 +1421,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
             </span>
           </div>
 
-          <div className="rounded-[24px] sm:rounded-[28px] bg-white dark:bg-surface border border-line dark:border-surface-hover shadow-sm p-5 sm:p-7 space-y-7">
+          <div className="rounded-sheet sm:rounded-card bg-surface-raised dark:bg-surface border border-line dark:border-surface-hover shadow-sm p-5 sm:p-7 space-y-7">
             {/* Active Category Title Header */}
             <div className="flex items-start gap-3 pb-4 border-b border-line/80 dark:border-line">
               <div className="w-10 h-10 rounded-xl bg-accent-tint dark:bg-accent-tint border border-accent/50 flex items-center justify-center text-accent-text-strong dark:text-accent shrink-0">
@@ -1461,7 +1466,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                           id={`btn-lang-${loc.code}`}
                           type="button"
                           onClick={() => handleLanguageChange(loc.code)}
-                          className={`p-4 rounded-2xl flex items-center justify-between border transition-all text-start cursor-pointer min-h-[60px] ${
+                          className={`p-4 rounded-2xl flex items-center justify-between border transition text-start cursor-pointer min-h-[60px] ${
                             isSelected
                               ? 'bg-accent/15 dark:bg-accent/20 border-accent shadow-xs ring-1 ring-accent'
                               : 'bg-canvas-soft dark:bg-surface-sunk text-ink-muted dark:text-ink-muted border-line dark:border-line-strong hover:bg-accent-tint-hover dark:hover:bg-surface-hover'
@@ -1469,7 +1474,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                         >
                           <div>
                             <div className="text-xs font-bold text-ink dark:text-ink">{loc.nativeName}</div>
-                            <div className="text-[11px] text-ink-muted dark:text-ink-muted mt-0.5">
+                            <div className="text-xs text-ink-muted dark:text-ink-muted mt-0.5">
                               {loc.directionLabel}
                             </div>
                           </div>
@@ -1505,7 +1510,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                         onUpdatePrefs({ theme: 'dark' });
                         soundEngine.playPop();
                       }}
-                      className={`min-h-[48px] py-3 px-4 rounded-2xl text-xs font-bold flex items-center justify-center gap-2 border transition-all cursor-pointer ${
+                      className={`min-h-[48px] py-3 px-4 rounded-2xl text-xs font-bold flex items-center justify-center gap-2 border transition cursor-pointer ${
                         draftPrefs.theme === 'dark'
                           ? 'bg-accent text-accent-fg border-accent shadow-xs'
                           : 'bg-canvas-soft dark:bg-surface-sunk text-ink-muted dark:text-ink-muted border-line dark:border-line-strong hover:bg-accent-tint-hover dark:hover:bg-surface-hover'
@@ -1522,7 +1527,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                         onUpdatePrefs({ theme: 'light' });
                         soundEngine.playPop();
                       }}
-                      className={`min-h-[48px] py-3 px-4 rounded-2xl text-xs font-bold flex items-center justify-center gap-2 border transition-all cursor-pointer ${
+                      className={`min-h-[48px] py-3 px-4 rounded-2xl text-xs font-bold flex items-center justify-center gap-2 border transition cursor-pointer ${
                         draftPrefs.theme === 'light'
                           ? 'bg-accent text-accent-fg border-accent shadow-xs'
                           : 'bg-canvas-soft dark:bg-surface-sunk text-ink-muted dark:text-ink-muted border-line dark:border-line-strong hover:bg-accent-tint-hover dark:hover:bg-surface-hover'
@@ -1563,7 +1568,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                             id="btn-reset-accent-color"
                             type="button"
                             onClick={() => handleAccentColorChange(DEFAULT_ACCENT_COLOR)}
-                            className="min-h-[36px] px-3 py-1.5 rounded-xl text-[11px] font-bold bg-surface-muted dark:bg-surface-hover hover:bg-accent-tint-hover dark:hover:bg-line-strong text-accent-text dark:text-accent border border-line dark:border-line-strong flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
+                            className="min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-bold bg-surface-muted dark:bg-surface-hover hover:bg-accent-tint-hover dark:hover:bg-line-strong text-accent-text dark:text-accent border border-line dark:border-line-strong flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
                           >
                             <RotateCcw className="w-3 h-3" />
                             <span>{t('settings.accentReset', 'Reset to Green')}</span>
@@ -1582,7 +1587,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                               type="button"
                               aria-pressed={isSelected}
                               onClick={() => handleAccentColorChange(preset.hex)}
-                              className={`min-h-[46px] px-3 py-2 rounded-2xl border flex items-center gap-2.5 text-start transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+                              className={`min-h-[46px] px-3 py-2 rounded-2xl border flex items-center gap-2.5 text-start transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                                 isSelected
                                   ? 'bg-accent-tint border-accent ring-1 ring-accent shadow-xs'
                                   : 'bg-canvas-soft dark:bg-surface-sunk border-line dark:border-line-strong hover:bg-accent-tint-hover/60 dark:hover:bg-surface-hover'
@@ -1599,7 +1604,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                                   />
                                 )}
                               </span>
-                              <span className="text-[11px] font-bold text-ink dark:text-ink truncate">
+                              <span className="text-xs font-bold text-ink dark:text-ink truncate">
                                 {label}
                               </span>
                             </button>
@@ -1609,7 +1614,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                         {/* Custom Color Picker Tile */}
                         <label
                           id="label-accent-custom-picker"
-                          className={`min-h-[46px] px-3 py-2 rounded-2xl border flex items-center gap-2.5 text-start transition-all cursor-pointer focus-within:ring-2 focus-within:ring-accent ${
+                          className={`min-h-[46px] px-3 py-2 rounded-2xl border flex items-center gap-2.5 text-start transition cursor-pointer focus-within:ring-2 focus-within:ring-accent ${
                             isCustomSelected
                               ? 'bg-accent-tint border-accent ring-1 ring-accent shadow-xs'
                               : 'bg-canvas-soft dark:bg-surface-sunk border-line dark:border-line-strong hover:bg-accent-tint-hover/60 dark:hover:bg-surface-hover'
@@ -1635,10 +1640,10 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                             )}
                           </span>
                           <div className="min-w-0">
-                            <div className="text-[11px] font-bold text-ink dark:text-ink truncate">
+                            <div className="text-xs font-bold text-ink dark:text-ink truncate">
                               {t('settings.accentCustom', 'Custom')}
                             </div>
-                            <div className="text-[10px] font-mono tabular-nums text-ink-muted dark:text-ink-muted truncate">
+                            <div className="text-xs font-mono tabular-nums text-ink-muted dark:text-ink-muted truncate">
                               {currentAccent}
                             </div>
                           </div>
@@ -1657,7 +1662,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                         <span>{t('settings.hideExtraInfo', 'Hide extra tips & descriptions')}</span>
                       </div>
                       {!hideExtraInfo && (
-                        <div className="text-ink-muted dark:text-ink-muted text-[11px] mt-1 leading-relaxed">
+                        <div className="text-ink-muted dark:text-ink-muted text-xs mt-1 leading-relaxed">
                           {t(
                             'settings.hideExtraInfoSub',
                             'Conceal helper subtitles, how-to guides, and onboarding hints once you already know the app'
@@ -1665,21 +1670,16 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                         </div>
                       )}
                     </div>
-                    <label className="relative inline-flex items-center cursor-pointer shrink-0">
-                      <input
-                        id="toggle-hide-extra-info"
-                        type="checkbox"
-                        checked={draftPrefs.hideExtraInfo ?? false}
-                        onChange={(e) => {
-                          const nextVal = e.target.checked;
-                          setDraftPrefs((prev) => ({ ...prev, hideExtraInfo: nextVal }));
-                          onUpdatePrefs({ hideExtraInfo: nextVal });
-                          soundEngine.playPop();
-                        }}
-                        className="sr-only peer"
-                      />
-                      <div className="w-10 h-5.5 bg-gray-300 dark:bg-gray-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full rtl:peer-checked:after:-translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] rtl:after:left-auto rtl:after:right-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4.5 after:w-4.5 after:transition-all peer-checked:bg-accent"></div>
-                    </label>
+                    <Switch
+                      aria-label={t('settings.hideExtraInfo', 'Hide extra tips & descriptions')}
+                      id="toggle-hide-extra-info"
+                      checked={draftPrefs.hideExtraInfo ?? false}
+                      onChange={(e) => {
+                        const nextVal = e.target.checked;
+                        setDraftPrefs((prev) => ({ ...prev, hideExtraInfo: nextVal }));
+                        soundEngine.playPop();
+                      }}
+                    />
                   </div>
                 </div>
 
@@ -1703,14 +1703,14 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                   </div>
 
                   {isInstalled ? (
-                    <div className="p-3.5 rounded-2xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-300 dark:border-emerald-800 text-xs font-medium text-emerald-900 dark:text-emerald-200 flex items-center gap-3">
-                      <CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                    <div className="p-3.5 rounded-2xl bg-success-soft border border-success-border text-xs font-medium text-success flex items-center gap-3">
+                      <CheckCircle2 className="w-5 h-5 text-success shrink-0" />
                       <div>
-                        <div className="font-bold text-sm text-emerald-950 dark:text-emerald-100">
+                        <div className="font-bold text-sm text-success">
                           {t('settings.installedStatusTitle', 'Application Installed & Running')}
                         </div>
                         {!hideExtraInfo && (
-                          <div className="text-[11px] opacity-80 mt-0.5">
+                          <div className="text-xs opacity-80 mt-0.5">
                             {t(
                               'settings.appInstalledDesc',
                               'Lerni is running as an installed standalone application on this device.'
@@ -1727,7 +1727,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                             {t('settings.addToHomeTitle', 'Add to Home Screen & Apps')}
                           </div>
                           {!hideExtraInfo && (
-                            <div className="text-[11px] text-ink-muted dark:text-ink-muted mt-0.5">
+                            <div className="text-xs text-ink-muted dark:text-ink-muted mt-0.5">
                               {t(
                                 'settings.installReadyDesc',
                                 'Tap the button below to add Lerni to your home screen or desktop application launcher.'
@@ -1741,7 +1741,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                           id="btn-settings-install-app-main"
                           onClick={promptInstall}
                           disabled={isInstalling || (!canInstall && !isIos)}
-                          className="min-h-[40px] px-5 py-2.5 rounded-xl bg-accent hover:bg-accent-hover disabled:opacity-50 text-accent-fg text-xs font-bold shadow-xs flex items-center gap-2 transition-colors duration-150 ease-out cursor-pointer shrink-0"
+                          className="min-h-[40px] px-5 py-2.5 rounded-xl press bg-accent hover:bg-accent-hover disabled:opacity-50 text-accent-fg text-xs font-bold shadow-xs flex items-center gap-2 transition-colors duration-150 ease-out cursor-pointer shrink-0"
                         >
                           <Download className="w-4 h-4 stroke-[2.5]" />
                           <span>
@@ -1751,7 +1751,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                       </div>
 
                       {!hideExtraInfo && (isIos ? (
-                        <p className="text-[11px] text-ink-muted dark:text-ink-muted leading-relaxed">
+                        <p className="text-xs text-ink-muted dark:text-ink-muted leading-relaxed">
                           <span className="font-bold text-ink dark:text-ink">
                             {t('settings.iosInstallPrefix', 'Installation on iOS (iPhone / iPad): ')}
                           </span>
@@ -1761,7 +1761,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                           )}
                         </p>
                       ) : !canInstall ? (
-                        <p className="text-[11px] text-ink-muted dark:text-ink-muted leading-relaxed">
+                        <p className="text-xs text-ink-muted dark:text-ink-muted leading-relaxed">
                           <span className="font-bold text-ink dark:text-ink">
                             {t('settings.manualInstallPrefix', 'Manual Browser Installation: ')}
                           </span>
@@ -1839,7 +1839,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                         onClick={() => handleAiSetupModeChange('basic')}
                         className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors duration-150 ease-out cursor-pointer min-h-[34px] ${
                           aiSetupMode === 'basic'
-                            ? 'bg-white dark:bg-line-strong text-ink dark:text-ink shadow-2xs ring-1 ring-accent/60'
+                            ? 'bg-surface-raised dark:bg-line-strong text-ink dark:text-ink shadow-2xs ring-1 ring-accent/60'
                             : 'text-ink-muted dark:text-ink-muted hover:text-ink dark:hover:text-ink'
                         }`}
                       >
@@ -1853,7 +1853,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                         onClick={() => handleAiSetupModeChange('advanced')}
                         className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors duration-150 ease-out cursor-pointer min-h-[34px] ${
                           aiSetupMode === 'advanced'
-                            ? 'bg-white dark:bg-line-strong text-ink dark:text-ink shadow-2xs ring-1 ring-accent/60'
+                            ? 'bg-surface-raised dark:bg-line-strong text-ink dark:text-ink shadow-2xs ring-1 ring-accent/60'
                             : 'text-ink-muted dark:text-ink-muted hover:text-ink dark:hover:text-ink'
                         }`}
                       >
@@ -1899,7 +1899,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                               ))}
                             </FloatingSelect>
                             {activeBasicPreset && !hideExtraInfo && (
-                              <p className="text-[11px] text-ink-muted dark:text-ink-muted">
+                              <p className="text-xs text-ink-muted dark:text-ink-muted">
                                 {t(activeBasicPreset.hintKey, activeBasicPreset.defaultHint)}
                               </p>
                             )}
@@ -1948,7 +1948,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                                   type="button"
                                   onClick={handleTestConnection}
                                   disabled={testingKey || !basicKeyValue.trim()}
-                                  className="min-h-[42px] px-4 py-2.5 rounded-xl bg-accent hover:bg-accent-hover disabled:opacity-40 text-accent-fg text-xs font-bold shadow-xs transition-colors duration-150 ease-out flex items-center gap-2 cursor-pointer"
+                                  className="min-h-[42px] px-4 py-2.5 rounded-xl press bg-accent hover:bg-accent-hover disabled:opacity-40 text-accent-fg text-xs font-bold shadow-xs transition-colors duration-150 ease-out flex items-center gap-2 cursor-pointer"
                                 >
                                   {testingKey ? (
                                     <Hourglass className="w-4 h-4 opacity-80" />
@@ -1962,14 +1962,14 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                                   <button
                                     type="button"
                                     onClick={handleClearKey}
-                                    className="min-h-[36px] px-2.5 py-1.5 rounded-xl text-xs text-[#B3261E] dark:text-[#F2B8B5] hover:bg-[#FFEAEA] dark:hover:bg-[#3B1C1A] font-medium transition-colors cursor-pointer"
+                                    className="min-h-[36px] px-2.5 py-1.5 rounded-xl text-xs text-danger hover:bg-danger-soft font-medium transition-colors cursor-pointer"
                                   >
                                     {t('settings.clearKey', 'Clear key')}
                                   </button>
                                 )}
                               </div>
 
-                              <div className="flex items-center justify-between text-[11px] pt-1 flex-wrap gap-2">
+                              <div className="flex items-center justify-between text-xs pt-1 flex-wrap gap-2">
                                 {!hideExtraInfo && (
                                   <span className="text-ink-muted dark:text-ink-muted">
                                     {t('settings.storedLocally', 'Stored locally in your browser')}
@@ -2005,7 +2005,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                               <button
                                 type="button"
                                 onClick={() => handleAiSetupModeChange('advanced')}
-                                className="min-h-[38px] px-3.5 py-2 rounded-xl bg-white dark:bg-line hover:bg-surface-hover dark:hover:bg-line-strong text-ink dark:text-ink text-xs font-bold border border-line dark:border-line-strong transition-colors cursor-pointer shrink-0 self-start sm:self-auto"
+                                className="min-h-[38px] px-3.5 py-2 rounded-xl bg-surface-raised dark:bg-line hover:bg-surface-hover dark:hover:bg-line-strong text-ink dark:text-ink text-xs font-bold border border-line dark:border-line-strong transition-colors cursor-pointer shrink-0 self-start sm:self-auto"
                               >
                                 {t('settings.switchToAdvanced', 'Open Advanced Mode')}
                               </button>
@@ -2038,7 +2038,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                               <button
                                 type="button"
                                 onClick={handleClearKey}
-                                className="text-xs text-[#B3261E] dark:text-[#F2B8B5] hover:underline font-medium cursor-pointer"
+                                className="text-xs text-danger hover:underline font-medium cursor-pointer"
                               >
                                 {t('settings.clearConfig', 'Clear configuration')}
                               </button>
@@ -2067,7 +2067,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                               {(customBaseUrlInput || !hideExtraInfo) && (
                                 <div className="flex items-center justify-between flex-wrap gap-1.5">
                                   {!hideExtraInfo && (
-                                    <p className="text-[11px] text-ink-muted dark:text-ink-muted">
+                                    <p className="text-xs text-ink-muted dark:text-ink-muted">
                                       {t(
                                         'settings.customEndpointHint',
                                         'Works with any OpenAI-compatible /chat/completions endpoint (local or cloud).'
@@ -2075,7 +2075,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                                     </p>
                                   )}
                                   {customBaseUrlInput && (
-                                    <span className="text-[11px] font-medium text-accent-text dark:text-accent">
+                                    <span className="text-xs font-medium text-accent-text dark:text-accent">
                                       {isLocalEndpoint(customBaseUrlInput)
                                         ? t('settings.localServerHint', 'Local server (no key needed)')
                                         : t('settings.cloudEndpointHint', 'Cloud endpoint (Bearer key required)')}
@@ -2118,7 +2118,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                                 }
                               />
                               {!hideExtraInfo && customBaseUrlInput && isLocalEndpoint(customBaseUrlInput) && (
-                                <p className="text-[11px] text-ink-muted dark:text-ink-soft">
+                                <p className="text-xs text-ink-muted dark:text-ink-soft">
                                   {t('settings.optionalLocalHint', 'Optional for local servers')}
                                 </p>
                               )}
@@ -2139,7 +2139,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                                     prev.aiProvider === 'custom' ? prev : { ...prev, aiProvider: 'custom' }
                                   );
                                 }}
-                                placeholder="e.g. gpt-4o, llama3.3, deepseek-chat"
+                                placeholder={t('settings.customModelPlaceholder', 'e.g. gpt-4o, llama3.3, deepseek-chat')}
                                 inputClassName="text-xs font-mono text-left placeholder:font-sans"
                               />
 
@@ -2157,7 +2157,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                                     prev.aiProvider === 'custom' ? prev : { ...prev, aiProvider: 'custom' }
                                   );
                                 }}
-                                placeholder="e.g. 2024-02-15-preview (Azure)"
+                                placeholder={t('settings.apiVersionPlaceholder', 'e.g. 2024-02-15-preview (Azure)')}
                                 inputClassName="text-xs font-mono text-left placeholder:font-sans"
                               />
                             </div>
@@ -2165,7 +2165,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                             <div className="flex items-center gap-2 pt-1 flex-wrap">
                               <button
                                 type="submit"
-                                className="min-h-[40px] px-4 py-2 rounded-xl bg-accent hover:bg-accent-hover text-accent-fg text-xs font-bold shadow-xs transition-colors duration-150 ease-out cursor-pointer"
+                                className="min-h-[40px] px-4 py-2 rounded-xl press bg-accent hover:bg-accent-hover text-accent-fg text-xs font-bold shadow-xs transition-colors duration-150 ease-out cursor-pointer"
                               >
                                 {t('settings.saveKey', 'Save Configuration')}
                               </button>
@@ -2174,7 +2174,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                                 type="button"
                                 onClick={handleTestConnection}
                                 disabled={testingKey}
-                                className="min-h-[40px] px-3.5 py-2 rounded-xl bg-white dark:bg-surface-muted hover:bg-surface-hover dark:hover:bg-surface-hover disabled:opacity-40 text-ink dark:text-ink text-xs font-bold border border-line-strong dark:border-line-strong transition-colors duration-150 ease-out flex items-center gap-1.5 cursor-pointer"
+                                className="min-h-[40px] px-3.5 py-2 rounded-xl bg-surface-raised dark:bg-surface-muted hover:bg-surface-hover dark:hover:bg-surface-hover disabled:opacity-40 text-ink dark:text-ink text-xs font-bold border border-line-strong dark:border-line-strong transition-colors duration-150 ease-out flex items-center gap-1.5 cursor-pointer"
                               >
                                 {testingKey ? (
                                   <Hourglass className="w-3.5 h-3.5 opacity-80" />
@@ -2214,13 +2214,13 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                         className={`p-3 rounded-xl border text-xs font-medium flex items-start gap-2 ${
                           testResult.success
                             ? 'bg-accent-tint dark:bg-accent-tint border-accent/50 text-accent-text-strong dark:text-accent'
-                            : 'bg-red-50 dark:bg-red-950/60 border-red-200 dark:border-red-900/60 text-red-800 dark:text-red-300'
+                            : 'bg-danger-soft border-danger-border text-danger'
                         }`}
                       >
                         {testResult.success ? (
                           <ShieldCheck className="w-4 h-4 shrink-0 text-accent mt-0.5" />
                         ) : (
-                          <AlertCircle className="w-4 h-4 shrink-0 text-red-600 dark:text-red-400 mt-0.5" />
+                          <AlertCircle className="w-4 h-4 shrink-0 text-danger mt-0.5" />
                         )}
                         <div className="flex-1">
                           <span className="font-bold">
@@ -2231,9 +2231,10 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                           <span>{testResult.message}</span>
                         </div>
                         <button
+                          aria-label={t('common.close', 'Close')}
                           type="button"
                           onClick={() => setTestResult(null)}
-                          className="p-0.5 rounded-full hover:bg-black/10 transition-colors cursor-pointer"
+                          className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center -m-2 p-0.5 rounded-full hover:bg-black/10 transition-colors cursor-pointer"
                         >
                           <X className="w-3.5 h-3.5" />
                         </button>
@@ -2256,7 +2257,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                             {t('settings.testPlaygroundTitle', 'API Key Tester & Query Playground')}
                           </h4>
                           {!hideExtraInfo && (
-                            <p className="text-[11px] text-ink-muted dark:text-ink-muted mt-0.5">
+                            <p className="text-xs text-ink-muted dark:text-ink-muted mt-0.5">
                               {t(
                                 'settings.testPlaygroundDesc',
                                 'Send a single-turn prompt to verify your API key and chosen model respond accurately in real time.'
@@ -2268,7 +2269,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
 
                       {/* Quick Sample Prompts */}
                       <div className="space-y-1.5">
-                        <span className="text-[11px] font-semibold text-ink-muted dark:text-ink-muted">
+                        <span className="text-xs font-semibold text-ink-muted dark:text-ink-muted">
                           {t('settings.samplePrompts', 'Quick Examples')}
                         </span>
                         <div className="flex flex-wrap gap-1.5">
@@ -2285,7 +2286,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                                 handleSendTestPrompt(sampleQ);
                               }}
                               disabled={testingPrompt}
-                              className="px-2.5 py-1.5 rounded-xl text-[11px] font-medium bg-white dark:bg-surface-hover hover:bg-accent-tint dark:hover:bg-line-strong text-ink-muted dark:text-accent-ink-badge border border-line dark:border-line-strong transition-colors cursor-pointer disabled:opacity-50 text-start"
+                              className="px-2.5 py-1.5 rounded-xl text-xs font-medium bg-surface-raised dark:bg-surface-hover hover:bg-accent-tint dark:hover:bg-line-strong text-ink-muted dark:text-accent-ink-badge border border-line dark:border-line-strong transition-colors cursor-pointer disabled:opacity-50 text-start"
                             >
                               {sampleQ}
                             </button>
@@ -2319,7 +2320,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                         <button
                           type="submit"
                           disabled={testingPrompt || !testPromptInput.trim()}
-                          className="w-full sm:w-auto min-h-[46px] px-4 py-2.5 rounded-xl bg-accent hover:bg-accent-hover disabled:opacity-40 text-accent-fg text-xs font-bold shadow-xs transition-colors duration-150 ease-out flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
+                          className="w-full sm:w-auto min-h-[46px] px-4 py-2.5 rounded-xl press bg-accent hover:bg-accent-hover disabled:opacity-40 text-accent-fg text-xs font-bold shadow-xs transition-colors duration-150 ease-out flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
                         >
                           {testingPrompt ? (
                             <>
@@ -2344,7 +2345,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                           </span>
 
                           {promptTestResult && (
-                            <div className="flex items-center gap-3 text-[11px] font-medium text-ink-muted dark:text-ink-muted">
+                            <div className="flex items-center gap-3 text-xs font-medium text-ink-muted dark:text-ink-muted">
                               {promptTestResult.latencyMs > 0 && (
                                 <span className="font-mono tabular-nums">{promptTestResult.latencyMs}ms</span>
                               )}
@@ -2357,8 +2358,8 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                                 >
                                   {copiedResponse ? (
                                     <>
-                                      <Check className="w-3.5 h-3.5 text-emerald-600" />
-                                      <span className="text-emerald-600 dark:text-emerald-400 font-bold">
+                                      <Check className="w-3.5 h-3.5 text-success" />
+                                      <span className="text-success font-bold">
                                         {t('settings.copiedResponse', 'Copied!')}
                                       </span>
                                     </>
@@ -2377,7 +2378,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                                   setPromptTestResult(null);
                                   setTestPromptInput('');
                                 }}
-                                className="text-ink-muted dark:text-ink-muted hover:text-[#B3261E] dark:hover:text-[#F2B8B5] transition-colors cursor-pointer"
+                                className="text-ink-muted dark:text-ink-muted hover:text-danger transition-colors cursor-pointer"
                               >
                                 {t('settings.clearResponse', 'Clear')}
                               </button>
@@ -2389,12 +2390,12 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                           id="api-test-output-box"
                           className={`p-3.5 rounded-xl border text-xs leading-relaxed transition-colors min-h-[72px] flex flex-col justify-center ${
                             testingPrompt
-                              ? 'bg-white dark:bg-surface-muted border-accent/50 text-ink-muted dark:text-ink-muted'
+                              ? 'bg-surface-raised dark:bg-surface-muted border-accent/50 text-ink-muted dark:text-ink-muted'
                               : promptTestResult?.success
-                              ? 'bg-white dark:bg-surface-sunk border-accent/50 text-ink dark:text-ink shadow-2xs'
+                              ? 'bg-surface-raised dark:bg-surface-sunk border-accent/50 text-ink dark:text-ink shadow-2xs'
                               : promptTestResult?.error
-                              ? 'bg-red-50/70 dark:bg-red-950/40 border-red-200 dark:border-red-900/50 text-red-900 dark:text-red-300'
-                              : 'bg-white/60 dark:bg-surface-muted/50 border-dashed border-line dark:border-line-strong text-ink-muted dark:text-ink-soft'
+                              ? 'bg-danger-soft border-danger-border text-danger'
+                              : 'bg-surface-raised/60 dark:bg-surface-muted/50 border-dashed border-line dark:border-line-strong text-ink-muted dark:text-ink-soft'
                           }`}
                         >
                           {testingPrompt ? (
@@ -2409,7 +2410,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                             </div>
                           ) : promptTestResult?.success ? (
                             <div className="space-y-1.5">
-                              <div className="flex items-center gap-1.5 text-[11px] font-bold text-emerald-700 dark:text-emerald-400">
+                              <div className="flex items-center gap-1.5 text-xs font-bold text-success">
                                 <CheckCircle2 className="w-3.5 h-3.5" />
                                 <span>{promptTestResult.model}</span>
                                 <span className="text-ink-muted dark:text-ink-soft font-normal font-mono tabular-nums">
@@ -2422,14 +2423,14 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                             </div>
                           ) : promptTestResult?.error ? (
                             <div className="space-y-1">
-                              <div className="flex items-center gap-1.5 text-[11px] font-bold text-red-700 dark:text-red-400">
+                              <div className="flex items-center gap-1.5 text-xs font-bold text-danger">
                                 <AlertCircle className="w-3.5 h-3.5 shrink-0" />
                                 <span>{t('settings.queryFailed', 'Query Failed')}</span>
                               </div>
-                              <p className="text-xs text-red-800 dark:text-red-300">{promptTestResult.error}</p>
+                              <p className="text-xs text-danger">{promptTestResult.error}</p>
                             </div>
                           ) : (
-                            <div className="text-[11px] text-ink-muted dark:text-ink-soft italic">
+                            <div className="text-xs text-ink-muted dark:text-ink-soft italic">
                               {t(
                                 'settings.noResponseYet',
                                 'Type a prompt above or pick a quick example to test your API key response.'
@@ -2439,7 +2440,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                         </div>
 
                         {!hideExtraInfo && (
-                          <p className="text-[11px] text-ink-muted dark:text-ink-soft pt-0.5">
+                          <p className="text-xs text-ink-muted dark:text-ink-soft pt-0.5">
                             {t(
                               'settings.isolatedContextHint',
                               'All queries are completely independent single-turn calls (zero conversation context or history retained).'
@@ -2481,7 +2482,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                     />
 
                     <div className="flex flex-wrap gap-1.5 items-center">
-                      <span className="text-[11px] font-semibold text-ink-muted dark:text-ink-muted">
+                      <span className="text-xs font-semibold text-ink-muted dark:text-ink-muted">
                         {t('settings.quickIdeasLabel', 'Quick ideas:')}
                       </span>
                       {[
@@ -2499,7 +2500,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                               return trimmed ? `${trimmed}\n${idea}` : idea;
                             });
                           }}
-                          className="text-[11px] px-2.5 py-1 rounded-lg bg-surface-muted dark:bg-surface-sunk hover:bg-surface-hover text-accent-text dark:text-accent-soft-bright border border-line dark:border-line-strong font-medium transition-colors cursor-pointer"
+                          className="text-xs px-2.5 py-1 rounded-lg bg-surface-muted dark:bg-surface-sunk hover:bg-surface-hover text-accent-text dark:text-accent-soft-bright border border-line dark:border-line-strong font-medium transition-colors cursor-pointer"
                         >
                           {idea}
                         </button>
@@ -2511,7 +2512,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                         <button
                           type="submit"
                           disabled={plannerInstructionsInput.trim() === (draftPrefs.plannerCustomInstructions || '')}
-                          className="min-h-[40px] px-4 py-2 rounded-xl bg-accent hover:bg-accent-hover disabled:opacity-40 text-accent-fg text-xs font-bold shadow-xs transition-all flex items-center gap-1.5 cursor-pointer"
+                          className="min-h-[40px] px-4 py-2 rounded-xl press bg-accent hover:bg-accent-hover disabled:opacity-40 text-accent-fg text-xs font-bold shadow-xs transition flex items-center gap-1.5 cursor-pointer"
                         >
                           <Save className="w-3.5 h-3.5" />
                           <span>{t('settings.saveInstructions', 'Save Instructions')}</span>
@@ -2521,7 +2522,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                           <button
                             type="button"
                             onClick={handleClearPlannerInstructions}
-                            className="min-h-[40px] px-3 py-2 rounded-xl bg-white dark:bg-surface-hover text-[#B3261E] dark:text-[#F2B8B5] hover:bg-[#FFEAEA] dark:hover:bg-[#3B1C1A] text-xs font-bold border border-line dark:border-line-strong transition-all cursor-pointer"
+                            className="min-h-[40px] px-3 py-2 rounded-xl bg-surface-raised dark:bg-surface-hover text-danger hover:bg-danger-soft text-xs font-bold border border-line dark:border-line-strong transition cursor-pointer"
                           >
                             {t('settings.clearBtn', 'Clear')}
                           </button>
@@ -2529,7 +2530,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                       </div>
 
                       {!hideExtraInfo && (
-                        <span className="text-[11px] text-ink-muted dark:text-ink-muted">
+                        <span className="text-xs text-ink-muted dark:text-ink-muted">
                           {t('settings.appliedAcrossSchedules', 'Applied across all AI schedules')}
                         </span>
                       )}
@@ -2596,7 +2597,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                           className="flex items-center justify-between p-3 sm:p-3.5 rounded-2xl bg-canvas-soft dark:bg-surface-sunk border border-line dark:border-line-strong hover:border-accent/60 transition-colors duration-150 ease-out"
                         >
                           <div className="flex items-center gap-3 min-w-0">
-                            <span className="w-6 h-6 rounded-full bg-white dark:bg-surface-muted border border-line dark:border-line-strong flex items-center justify-center text-xs font-bold tabular-nums text-ink-muted dark:text-ink-muted shrink-0">
+                            <span className="w-6 h-6 rounded-full bg-surface-raised dark:bg-surface-muted border border-line dark:border-line-strong flex items-center justify-center text-xs font-bold tabular-nums text-ink-muted dark:text-ink-muted shrink-0">
                               {localizeDigits(index + 1, selectedLanguage)}
                             </span>
 
@@ -2607,7 +2608,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                             <div className="min-w-0">
                               <h5 className="font-bold text-sm text-ink dark:text-ink truncate">{label}</h5>
                               {index >= 4 && (
-                                <p className="text-[11px] text-ink-muted dark:text-ink-muted truncate">
+                                <p className="text-xs text-ink-muted dark:text-ink-muted truncate">
                                   {t('settings.navMoreSlotHint', 'Shown in More menu')}
                                 </p>
                               )}
@@ -2619,9 +2620,9 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                               type="button"
                               onClick={() => handleMoveNavSection(index, 'up')}
                               disabled={isFirst}
-                              aria-label={`Move ${label} Up`}
-                              className="min-w-[38px] min-h-[38px] flex items-center justify-center rounded-xl bg-white dark:bg-surface-muted border border-line-strong dark:border-line-strong text-ink dark:text-ink hover:bg-surface-hover dark:hover:bg-surface-hover disabled:opacity-30 disabled:pointer-events-none transition-colors duration-150 ease-out cursor-pointer"
-                              title="Move Up"
+                              aria-label={t('settings.moveItemUp', 'Move {label} up').replace('{label}', label)}
+                              className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl bg-surface-raised dark:bg-surface-muted border border-line-strong dark:border-line-strong text-ink dark:text-ink hover:bg-surface-hover dark:hover:bg-surface-hover disabled:opacity-30 disabled:pointer-events-none transition-colors duration-150 ease-out cursor-pointer"
+                              title={t('settings.moveUp', 'Move up')}
                             >
                               <ArrowUp className="w-4 h-4 stroke-[2.5]" />
                             </button>
@@ -2630,9 +2631,9 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                               type="button"
                               onClick={() => handleMoveNavSection(index, 'down')}
                               disabled={isLast}
-                              aria-label={`Move ${label} Down`}
-                              className="min-w-[38px] min-h-[38px] flex items-center justify-center rounded-xl bg-white dark:bg-surface-muted border border-line-strong dark:border-line-strong text-ink dark:text-ink hover:bg-surface-hover dark:hover:bg-surface-hover disabled:opacity-30 disabled:pointer-events-none transition-colors duration-150 ease-out cursor-pointer"
-                              title="Move Down"
+                              aria-label={t('settings.moveItemDown', 'Move {label} down').replace('{label}', label)}
+                              className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl bg-surface-raised dark:bg-surface-muted border border-line-strong dark:border-line-strong text-ink dark:text-ink hover:bg-surface-hover dark:hover:bg-surface-hover disabled:opacity-30 disabled:pointer-events-none transition-colors duration-150 ease-out cursor-pointer"
+                              title={t('settings.moveDown', 'Move down')}
                             >
                               <ArrowDown className="w-4 h-4 stroke-[2.5]" />
                             </button>
@@ -2682,7 +2683,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                           className="flex items-center justify-between p-3 sm:p-3.5 rounded-2xl bg-canvas-soft dark:bg-surface-sunk border border-line dark:border-line-strong hover:border-accent/60 transition-colors duration-150 ease-out"
                         >
                           <div className="flex items-center gap-3 min-w-0">
-                            <span className="w-6 h-6 rounded-full bg-white dark:bg-surface-muted border border-line dark:border-line-strong flex items-center justify-center text-xs font-bold tabular-nums text-ink-muted dark:text-ink-muted shrink-0">
+                            <span className="w-6 h-6 rounded-full bg-surface-raised dark:bg-surface-muted border border-line dark:border-line-strong flex items-center justify-center text-xs font-bold tabular-nums text-ink-muted dark:text-ink-muted shrink-0">
                               {localizeDigits(index + 1, selectedLanguage)}
                             </span>
 
@@ -2693,7 +2694,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                             <div className="min-w-0">
                               <h5 className="font-bold text-sm text-ink dark:text-ink truncate">{label}</h5>
                               {!hideExtraInfo && (
-                                <p className="text-[11px] text-ink-muted dark:text-ink-muted truncate hidden sm:block">{desc}</p>
+                                <p className="text-xs text-ink-muted dark:text-ink-muted truncate hidden sm:block">{desc}</p>
                               )}
                             </div>
                           </div>
@@ -2703,9 +2704,9 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                               type="button"
                               onClick={() => handleMoveTimerTab(index, 'up')}
                               disabled={isFirst}
-                              aria-label={`Move ${label} Up`}
-                              className="min-w-[38px] min-h-[38px] flex items-center justify-center rounded-xl bg-white dark:bg-surface-muted border border-line-strong dark:border-line-strong text-ink dark:text-ink hover:bg-surface-hover dark:hover:bg-surface-hover disabled:opacity-30 disabled:pointer-events-none transition-colors duration-150 ease-out cursor-pointer"
-                              title="Move Up"
+                              aria-label={t('settings.moveItemUp', 'Move {label} up').replace('{label}', label)}
+                              className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl bg-surface-raised dark:bg-surface-muted border border-line-strong dark:border-line-strong text-ink dark:text-ink hover:bg-surface-hover dark:hover:bg-surface-hover disabled:opacity-30 disabled:pointer-events-none transition-colors duration-150 ease-out cursor-pointer"
+                              title={t('settings.moveUp', 'Move up')}
                             >
                               <ArrowUp className="w-4 h-4 stroke-[2.5]" />
                             </button>
@@ -2714,9 +2715,9 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                               type="button"
                               onClick={() => handleMoveTimerTab(index, 'down')}
                               disabled={isLast}
-                              aria-label={`Move ${label} Down`}
-                              className="min-w-[38px] min-h-[38px] flex items-center justify-center rounded-xl bg-white dark:bg-surface-muted border border-line-strong dark:border-line-strong text-ink dark:text-ink hover:bg-surface-hover dark:hover:bg-surface-hover disabled:opacity-30 disabled:pointer-events-none transition-colors duration-150 ease-out cursor-pointer"
-                              title="Move Down"
+                              aria-label={t('settings.moveItemDown', 'Move {label} down').replace('{label}', label)}
+                              className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl bg-surface-raised dark:bg-surface-muted border border-line-strong dark:border-line-strong text-ink dark:text-ink hover:bg-surface-hover dark:hover:bg-surface-hover disabled:opacity-30 disabled:pointer-events-none transition-colors duration-150 ease-out cursor-pointer"
+                              title={t('settings.moveDown', 'Move down')}
                             >
                               <ArrowDown className="w-4 h-4 stroke-[2.5]" />
                             </button>
@@ -2749,7 +2750,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                         type="button"
                         id="btn-settings-add-preset"
                         onClick={handleOpenSettingsAddPreset}
-                        className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-accent hover:bg-accent-hover text-accent-fg text-xs font-bold shadow-xs flex items-center gap-1.5 transition-all cursor-pointer"
+                        className="min-h-[38px] px-3.5 py-1.5 rounded-xl press bg-accent hover:bg-accent-hover text-accent-fg text-xs font-bold shadow-xs flex items-center gap-1.5 transition cursor-pointer"
                       >
                         <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
                         <span>{t('focus.addPreset', 'Add Preset')}</span>
@@ -2768,15 +2769,15 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                   </div>
 
                   {settingsPresetSuccess && (
-                    <div className="p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-300 dark:border-emerald-800 text-xs font-bold text-emerald-800 dark:text-emerald-200 flex items-center gap-2">
-                      <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                    <div className="p-2.5 rounded-xl bg-success-soft border border-success-border text-xs font-bold text-success flex items-center gap-2">
+                      <Check className="w-4 h-4 text-success shrink-0" />
                       <span>{settingsPresetSuccess}</span>
                     </div>
                   )}
 
                   {settingsPresetError && (
-                    <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-300 dark:border-rose-800 text-xs font-bold text-rose-800 dark:text-rose-200 flex items-center gap-2">
-                      <AlertCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
+                    <div className="p-2.5 rounded-xl bg-danger-soft border border-danger-border text-xs font-bold text-danger flex items-center gap-2">
+                      <AlertCircle className="w-4 h-4 text-danger shrink-0" />
                       <span>{settingsPresetError}</span>
                     </div>
                   )}
@@ -2790,7 +2791,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                           className="p-3 rounded-2xl bg-canvas-soft dark:bg-surface-sunk border border-line dark:border-line-strong flex items-center justify-between gap-2.5"
                         >
                           <div className="flex items-center gap-2.5 min-w-0">
-                            <span className="w-9 h-9 rounded-xl bg-white dark:bg-surface-muted border border-line dark:border-line-strong flex items-center justify-center text-lg shrink-0 shadow-2xs">
+                            <span className="w-9 h-9 rounded-xl bg-surface-raised dark:bg-surface-muted border border-line dark:border-line-strong flex items-center justify-center text-lg shrink-0 shadow-2xs">
                               {preset.icon || '⏱️'}
                             </span>
                             <div className="min-w-0">
@@ -2806,7 +2807,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                                 </span>
                               </div>
                               {!hideExtraInfo && localized.desc && (
-                                <p className="text-[11px] text-ink-muted dark:text-ink-muted truncate mt-0.5">
+                                <p className="text-xs text-ink-muted dark:text-ink-muted truncate mt-0.5">
                                   {localized.desc}
                                 </p>
                               )}
@@ -2815,19 +2816,21 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
 
                           <div className="flex items-center gap-1 shrink-0">
                             <button
+                              aria-label={t('focus.editPreset', 'Edit Preset')}
                               type="button"
                               onClick={() => handleOpenSettingsEditPreset(preset)}
-                              className="min-w-[34px] min-h-[34px] flex items-center justify-center rounded-lg bg-white dark:bg-surface-muted hover:bg-accent-tint dark:hover:bg-surface-hover text-ink dark:text-ink border border-line-strong dark:border-line-strong transition-all cursor-pointer shadow-2xs"
+                              className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg bg-surface-raised dark:bg-surface-muted hover:bg-accent-tint dark:hover:bg-surface-hover text-ink dark:text-ink border border-line-strong dark:border-line-strong transition cursor-pointer shadow-2xs"
                               title={t('focus.editPreset', 'Edit Preset')}
                             >
                               <Pencil className="w-3.5 h-3.5" />
                             </button>
 
                             <button
+                              aria-label={t('focus.deletePreset', 'Delete Preset')}
                               type="button"
                               onClick={() => handleDeleteSettingsPreset(preset.id)}
                               disabled={currentFocusPresets.length <= 1}
-                              className="min-w-[34px] min-h-[34px] flex items-center justify-center rounded-lg bg-white dark:bg-surface-muted hover:bg-rose-50 dark:hover:bg-rose-950/40 text-ink-muted dark:text-ink/80 hover:text-rose-600 dark:hover:text-rose-400 border border-line-strong dark:border-line-strong disabled:opacity-30 disabled:cursor-not-allowed transition-all cursor-pointer shadow-2xs"
+                              className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg bg-surface-raised dark:bg-surface-muted hover:bg-danger-soft text-ink-muted dark:text-ink/80 hover:text-danger border border-line-strong dark:border-line-strong disabled:opacity-30 disabled:cursor-not-allowed transition cursor-pointer shadow-2xs"
                               title={t('focus.deletePreset', 'Delete Preset')}
                             >
                               <Trash2 className="w-3.5 h-3.5" />
@@ -2861,7 +2864,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                     </div>
 
                     {osPrefersReducedMotion && (
-                      <span className="px-2.5 py-1 rounded-xl bg-accent-tint dark:bg-accent-tint border border-accent/50 text-[11px] font-bold text-accent-text-strong dark:text-accent">
+                      <span className="px-2.5 py-1 rounded-xl bg-accent-tint dark:bg-accent-tint border border-accent/50 text-xs font-bold text-accent-text-strong dark:text-accent">
                         {t('settings.osReducedMotionActive', 'OS Reduce Motion is active')}
                       </span>
                     )}
@@ -2874,7 +2877,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                         {t('settings.reduceMotion', 'Reduce Motion')}
                       </div>
                       {!hideExtraInfo && (
-                        <div className="text-ink-muted dark:text-ink-muted text-[11px] mt-0.5 leading-relaxed">
+                        <div className="text-ink-muted dark:text-ink-muted text-xs mt-0.5 leading-relaxed">
                           {t(
                             'settings.reduceMotionSub',
                             'Replace transitions with gentle fades or instant updates, and prevent automatic motion.'
@@ -2882,21 +2885,17 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                         </div>
                       )}
                     </div>
-                    <label className="relative inline-flex items-center cursor-pointer shrink-0">
-                      <input
-                        id="toggle-reduce-motion"
-                        type="checkbox"
-                        checked={draftPrefs.reduceMotion ?? false}
-                        onChange={(e) => {
-                          const nextVal = e.target.checked;
-                          setDraftPrefs((prev) => ({ ...prev, reduceMotion: nextVal }));
-                          onUpdatePrefs({ reduceMotion: nextVal });
-                          soundEngine.playPop();
-                        }}
-                        className="sr-only peer"
-                      />
-                      <div className="w-10 h-5.5 bg-gray-300 dark:bg-gray-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full rtl:peer-checked:after:-translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] rtl:after:left-auto rtl:after:right-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4.5 after:w-4.5 after:transition-all peer-checked:bg-accent"></div>
-                    </label>
+                    <Switch
+                      aria-label={t('settings.reduceMotion', 'Reduce Motion')}
+                      id="toggle-reduce-motion"
+                      checked={draftPrefs.reduceMotion ?? false}
+                      onChange={(e) => {
+                        const nextVal = e.target.checked;
+                        setDraftPrefs((prev) => ({ ...prev, reduceMotion: nextVal }));
+                        onUpdatePrefs({ reduceMotion: nextVal });
+                        soundEngine.playPop();
+                      }}
+                    />
                   </div>
 
                   {/* Sensory Tiers */}
@@ -2906,7 +2905,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                         {t('settings.sensoryTiersTitle', 'Sensory Tiers')}
                       </h5>
                       {!hideExtraInfo && (
-                        <p className="text-[11px] text-ink-muted dark:text-ink-muted mt-0.5">
+                        <p className="text-xs text-ink-muted dark:text-ink-muted mt-0.5">
                           {t('settings.sensoryTiersDesc', 'Choose the level of celebratory rewards and visual feedback')}
                         </p>
                       )}
@@ -2961,7 +2960,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                                   className={`w-7 h-7 rounded-xl flex items-center justify-center shrink-0 ${
                                     isSelected
                                       ? 'bg-accent text-accent-fg'
-                                      : 'bg-white dark:bg-surface-muted text-ink dark:text-ink border border-line dark:border-line-strong'
+                                      : 'bg-surface-raised dark:bg-surface-muted text-ink dark:text-ink border border-line dark:border-line-strong'
                                   }`}
                                 >
                                   {tier.icon}
@@ -2972,14 +2971,14 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                               </div>
 
                               {tier.isDefault && (
-                                <span className="px-1.5 py-0.5 rounded-md bg-accent-tint dark:bg-accent-tint text-[10px] font-bold text-accent-text-strong dark:text-accent shrink-0">
+                                <span className="px-1.5 py-0.5 rounded-md bg-accent-tint dark:bg-accent-tint text-xs font-bold text-accent-text-strong dark:text-accent shrink-0">
                                   {t('settings.tierDefaultBadge', 'Default')}
                                 </span>
                               )}
                             </div>
 
                             {!hideExtraInfo && (
-                              <p className="text-[11px] text-ink-muted dark:text-ink-muted leading-relaxed">
+                              <p className="text-xs text-ink-muted dark:text-ink-muted leading-relaxed">
                                 {tier.desc}
                               </p>
                             )}
@@ -3007,8 +3006,8 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                     <button
                       type="button"
                       onClick={() => soundEngine.playGentleChime()}
-                      className="min-h-[36px] px-3 py-1.5 rounded-xl bg-white dark:bg-surface-muted hover:bg-surface-hover dark:hover:bg-surface-hover text-xs font-bold text-ink dark:text-ink border border-line-strong dark:border-line-strong flex items-center gap-1.5 shadow-2xs cursor-pointer"
-                      title="Play test chime"
+                      className="min-h-[36px] px-3 py-1.5 rounded-xl bg-surface-raised dark:bg-surface-muted hover:bg-surface-hover dark:hover:bg-surface-hover text-xs font-bold text-ink dark:text-ink border border-line-strong dark:border-line-strong flex items-center gap-1.5 shadow-2xs cursor-pointer"
+                      title={t('settings.playTestChime', 'Play test chime')}
                     >
                       <Volume1 className="w-3.5 h-3.5" />
                       <span>{t('common.test', 'Test')}</span>
@@ -3023,26 +3022,22 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                           {t('settings.uiSounds', 'UI Sound Effects')}
                         </div>
                         {!hideExtraInfo && (
-                          <div className="text-ink-muted dark:text-ink-muted text-[11px] mt-0.5">
+                          <div className="text-ink-muted dark:text-ink-muted text-xs mt-0.5">
                             {t('settings.uiSoundsSub', 'Subtle pops, navigation taps, and feedback')}
                           </div>
                         )}
                       </div>
-                      <label className="relative inline-flex items-center cursor-pointer shrink-0">
-                        <input
-                          type="checkbox"
-                          checked={draftPrefs.soundEffectsEnabled ?? true}
-                          onChange={(e) => {
-                            const isEnabled = e.target.checked;
-                            setDraftPrefs((prev) => ({ ...prev, soundEffectsEnabled: isEnabled }));
-                            if (isEnabled) {
-                              soundEngine.playPop();
-                            }
-                          }}
-                          className="sr-only peer"
-                        />
-                        <div className="w-10 h-5.5 bg-gray-300 dark:bg-gray-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full rtl:peer-checked:after:-translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] rtl:after:left-auto rtl:after:right-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4.5 after:w-4.5 after:transition-all peer-checked:bg-accent"></div>
-                      </label>
+                      <Switch
+                        aria-label={t('settings.uiSounds', 'UI Sound Effects')}
+                        checked={draftPrefs.soundEffectsEnabled ?? true}
+                        onChange={(e) => {
+                          const isEnabled = e.target.checked;
+                          setDraftPrefs((prev) => ({ ...prev, soundEffectsEnabled: isEnabled }));
+                          if (isEnabled) {
+                            soundEngine.playPop();
+                          }
+                        }}
+                      />
                     </div>
 
                     {/* Harmonic Completion Chime */}
@@ -3056,27 +3051,23 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                           {t('settings.taskChimes', 'Task Completion Chimes')}
                         </div>
                         {!hideExtraInfo && (
-                          <div className="text-ink-muted dark:text-ink-muted text-[11px] mt-0.5">
+                          <div className="text-ink-muted dark:text-ink-muted text-xs mt-0.5">
                             {t('settings.taskChimesSub', 'Gentle arpeggio on task done & timer finish')}
                           </div>
                         )}
                       </div>
-                      <label className="relative inline-flex items-center cursor-pointer shrink-0">
-                        <input
-                          type="checkbox"
-                          disabled={!(draftPrefs.soundEffectsEnabled ?? true)}
-                          checked={(draftPrefs.soundAlerts ?? true) && (draftPrefs.soundEffectsEnabled ?? true)}
-                          onChange={(e) => {
-                            const isAlerts = e.target.checked;
-                            setDraftPrefs((prev) => ({ ...prev, soundAlerts: isAlerts }));
-                            if (isAlerts && (draftPrefs.soundEffectsEnabled ?? true)) {
-                              soundEngine.playGentleChime();
-                            }
-                          }}
-                          className="sr-only peer"
-                        />
-                        <div className="w-10 h-5.5 bg-gray-300 dark:bg-gray-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full rtl:peer-checked:after:-translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] rtl:after:left-auto rtl:after:right-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4.5 after:w-4.5 after:transition-all peer-checked:bg-accent"></div>
-                      </label>
+                      <Switch
+                        aria-label={t('settings.taskChimes', 'Task Completion Chimes')}
+                        disabled={!(draftPrefs.soundEffectsEnabled ?? true)}
+                        checked={(draftPrefs.soundAlerts ?? true) && (draftPrefs.soundEffectsEnabled ?? true)}
+                        onChange={(e) => {
+                          const isAlerts = e.target.checked;
+                          setDraftPrefs((prev) => ({ ...prev, soundAlerts: isAlerts }));
+                          if (isAlerts && (draftPrefs.soundEffectsEnabled ?? true)) {
+                            soundEngine.playGentleChime();
+                          }
+                        }}
+                      />
                     </div>
                   </div>
                 </div>
@@ -3122,14 +3113,14 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                     <div
                       className={`p-2.5 rounded-xl border text-xs font-bold flex items-center gap-2 ${
                         importStatus.type === 'success'
-                          ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-300 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300'
-                          : 'bg-rose-50 dark:bg-rose-950/50 border-rose-300 dark:border-rose-800 text-rose-800 dark:text-rose-200'
+                          ? 'bg-success-soft border-success-border text-success'
+                          : 'bg-danger-soft border-danger-border text-danger'
                       }`}
                     >
                       {importStatus.type === 'success' ? (
-                        <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                        <CheckCircle2 className="w-4 h-4 shrink-0 text-success" />
                       ) : (
-                        <AlertCircle className="w-4 h-4 shrink-0 text-rose-600 dark:text-rose-400" />
+                        <AlertCircle className="w-4 h-4 shrink-0 text-danger" />
                       )}
                       <span>{importStatus.message}</span>
                     </div>
@@ -3174,7 +3165,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                       type="button"
                       id="btn-load-json-text"
                       onClick={handleLoadBackupJson}
-                      className="min-h-[40px] px-3.5 py-2 rounded-xl bg-white dark:bg-surface-muted hover:bg-surface-hover dark:hover:bg-surface-hover text-ink dark:text-ink text-xs font-bold border border-line-strong dark:border-line-strong flex items-center gap-1.5 transition-colors shadow-2xs cursor-pointer"
+                      className="min-h-[40px] px-3.5 py-2 rounded-xl bg-surface-raised dark:bg-surface-muted hover:bg-surface-hover dark:hover:bg-surface-hover text-ink dark:text-ink text-xs font-bold border border-line-strong dark:border-line-strong flex items-center gap-1.5 transition-colors shadow-2xs cursor-pointer"
                     >
                       <Eye className="w-3.5 h-3.5" />
                       <span>{t('settings.loadJsonBtn', 'Show JSON Text')}</span>
@@ -3192,7 +3183,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                       if (jsonTextStatus) setJsonTextStatus(null);
                     }}
                     placeholder={t('settings.jsonTextPlaceholder', 'Paste your exported JSON backup text here...')}
-                    textareaClassName="text-[11px] font-mono text-left placeholder:font-sans resize-y"
+                    textareaClassName="text-xs font-mono text-left placeholder:font-sans resize-y"
                   />
 
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -3201,7 +3192,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                       id="btn-restore-json-text"
                       onClick={handleRestoreFromJsonText}
                       disabled={!jsonTextValue.trim()}
-                      className="min-h-[40px] px-4 py-2 rounded-xl bg-accent hover:bg-accent-hover disabled:opacity-40 text-accent-fg text-xs font-bold shadow-xs flex items-center gap-2 transition-all cursor-pointer"
+                      className="min-h-[40px] px-4 py-2 rounded-xl press bg-accent hover:bg-accent-hover disabled:opacity-40 text-accent-fg text-xs font-bold shadow-xs flex items-center gap-2 transition cursor-pointer"
                     >
                       <Upload className="w-4 h-4" />
                       <span>{t('settings.restoreJsonTextBtn', 'Restore from JSON Text')}</span>
@@ -3227,14 +3218,14 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                     <div
                       className={`p-2.5 rounded-xl border text-xs font-bold flex items-center gap-2 ${
                         jsonTextStatus.type === 'success'
-                          ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-300 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300'
-                          : 'bg-rose-50 dark:bg-rose-950/50 border-rose-300 dark:border-rose-800 text-rose-800 dark:text-rose-200'
+                          ? 'bg-success-soft border-success-border text-success'
+                          : 'bg-danger-soft border-danger-border text-danger'
                       }`}
                     >
                       {jsonTextStatus.type === 'success' ? (
-                        <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                        <CheckCircle2 className="w-4 h-4 shrink-0 text-success" />
                       ) : (
-                        <AlertCircle className="w-4 h-4 shrink-0 text-rose-600 dark:text-rose-400" />
+                        <AlertCircle className="w-4 h-4 shrink-0 text-danger" />
                       )}
                       <span>{jsonTextStatus.message}</span>
                     </div>
@@ -3245,7 +3236,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                 <div className="pt-6 border-t border-line/75 dark:border-line space-y-4">
                   <div className="p-4 rounded-2xl bg-canvas-soft dark:bg-surface-sunk border border-line dark:border-line-strong space-y-3">
                     <div className="flex items-start gap-3">
-                      <div className="w-8 h-8 rounded-xl bg-amber-100 dark:bg-amber-950/70 border border-amber-300 dark:border-amber-800 text-amber-800 dark:text-amber-300 flex items-center justify-center shrink-0">
+                      <div className="w-8 h-8 rounded-xl bg-warning-soft border border-warning-border text-warning flex items-center justify-center shrink-0">
                         <Eraser className="w-4 h-4" />
                       </div>
                       <div className="flex-1 min-w-0">
@@ -3253,7 +3244,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                           {t('settings.cleanWorkspaceBtn', 'Clean All Predefined Tasks & Habits')}
                         </h4>
                         {!hideExtraInfo && (
-                          <p className="text-[11px] text-ink-muted dark:text-ink-muted leading-relaxed mt-0.5">
+                          <p className="text-xs text-ink-muted dark:text-ink-muted leading-relaxed mt-0.5">
                             {t(
                               'settings.cleanWorkspaceDesc',
                               'Wipe out sample tasks, habits, and notes so you have a pristine, clean workspace ready for your own use. Your settings, API keys, and theme are preserved.'
@@ -3271,14 +3262,14 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                           soundEngine.playPop();
                           setShowCleanConfirm(true);
                         }}
-                        className="w-full min-h-[40px] py-2.5 px-3 rounded-xl bg-white dark:bg-surface-muted hover:bg-amber-50 dark:hover:bg-amber-950/50 text-amber-800 dark:text-amber-300 text-xs font-bold border border-amber-300 dark:border-amber-800/80 shadow-2xs flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                        className="w-full min-h-[40px] py-2.5 px-3 rounded-xl bg-surface-raised dark:bg-surface-muted hover:bg-warning-soft text-warning text-xs font-bold border border-warning-border shadow-2xs flex items-center justify-center gap-2 transition-colors cursor-pointer"
                       >
                         <Eraser className="w-3.5 h-3.5" />
                         <span>{t('settings.cleanWorkspaceBtn', 'Clean All Predefined Tasks & Habits')}</span>
                       </button>
                     ) : (
-                      <div className="p-3 rounded-xl bg-amber-50/90 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-800 space-y-2.5">
-                        <p className="text-xs font-semibold text-amber-950 dark:text-amber-200 leading-relaxed">
+                      <div className="p-3 rounded-xl bg-warning-soft border border-warning-border space-y-2.5">
+                        <p className="text-xs font-semibold text-warning leading-relaxed">
                           {t(
                             'settings.cleanConfirmDesc',
                             'This will remove all sample habits, journal entries, brain dump thoughts, and schedules. Your settings and API keys will remain untouched.'
@@ -3288,7 +3279,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                           <button
                             type="button"
                             onClick={() => setShowCleanConfirm(false)}
-                            className="flex-1 min-h-[36px] py-1.5 px-3 rounded-lg bg-white dark:bg-surface-sunk text-xs font-bold text-ink-muted dark:text-ink-muted border border-line dark:border-line-strong hover:bg-surface-muted cursor-pointer"
+                            className="flex-1 min-h-[36px] py-1.5 px-3 rounded-lg bg-surface-raised dark:bg-surface-sunk text-xs font-bold text-ink-muted dark:text-ink-muted border border-line dark:border-line-strong hover:bg-surface-muted cursor-pointer"
                           >
                             {t('common.cancel', 'Cancel')}
                           </button>
@@ -3306,8 +3297,8 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                     )}
 
                     {cleanSuccessMessage && (
-                      <div className="p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-300 dark:border-emerald-800 text-xs font-bold text-emerald-800 dark:text-emerald-300 flex items-center gap-2">
-                        <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                      <div className="p-2.5 rounded-xl bg-success-soft border border-success-border text-xs font-bold text-success flex items-center gap-2">
+                        <CheckCircle2 className="w-4 h-4 shrink-0 text-success" />
                         <span>{cleanSuccessMessage}</span>
                       </div>
                     )}
@@ -3324,7 +3315,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                           {t('settings.resetDemoBtn', 'Reset Demo Data')}
                         </h4>
                         {!hideExtraInfo && (
-                          <p className="text-[11px] text-ink-muted dark:text-ink-muted leading-relaxed mt-0.5">
+                          <p className="text-xs text-ink-muted dark:text-ink-muted leading-relaxed mt-0.5">
                             {t(
                               'settings.resetConfirmDesc',
                               'Restore sample habits, tasks, spaces, and journal entries so you can explore all Lerni companion features? Your settings and API keys will remain untouched.'
@@ -3343,7 +3334,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                           setShowResetConfirm(true);
                           setShowCleanConfirm(false);
                         }}
-                        className="w-full min-h-[40px] py-2.5 px-3 rounded-xl bg-white dark:bg-surface-muted hover:bg-blue-50 dark:hover:bg-blue-950/50 text-blue-800 dark:text-blue-300 text-xs font-bold border border-blue-300 dark:border-blue-800/80 shadow-2xs flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                        className="w-full min-h-[40px] py-2.5 px-3 rounded-xl bg-surface-raised dark:bg-surface-muted hover:bg-blue-50 dark:hover:bg-blue-950/50 text-blue-800 dark:text-blue-300 text-xs font-bold border border-blue-300 dark:border-blue-800/80 shadow-2xs flex items-center justify-center gap-2 transition-colors cursor-pointer"
                       >
                         <RotateCcw className="w-3.5 h-3.5" />
                         <span>{t('settings.resetDemoBtn', 'Reset Demo Data')}</span>
@@ -3360,7 +3351,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                           <button
                             type="button"
                             onClick={() => setShowResetConfirm(false)}
-                            className="flex-1 min-h-[36px] py-1.5 px-3 rounded-lg bg-white dark:bg-surface-sunk text-xs font-bold text-ink-muted dark:text-ink-muted border border-line dark:border-line-strong hover:bg-surface-muted cursor-pointer"
+                            className="flex-1 min-h-[36px] py-1.5 px-3 rounded-lg bg-surface-raised dark:bg-surface-sunk text-xs font-bold text-ink-muted dark:text-ink-muted border border-line dark:border-line-strong hover:bg-surface-muted cursor-pointer"
                           >
                             {t('common.cancel', 'Cancel')}
                           </button>
@@ -3378,8 +3369,8 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                     )}
 
                     {resetSuccessMessage && (
-                      <div className="p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-300 dark:border-emerald-800 text-xs font-bold text-emerald-800 dark:text-emerald-300 flex items-center gap-2">
-                        <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                      <div className="p-2.5 rounded-xl bg-success-soft border border-success-border text-xs font-bold text-success flex items-center gap-2">
+                        <CheckCircle2 className="w-4 h-4 shrink-0 text-success" />
                         <span>{resetSuccessMessage}</span>
                       </div>
                     )}
@@ -3396,14 +3387,12 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
         {showSettingsPresetModal && (
           <div
             dir={isRtl ? 'rtl' : 'ltr'}
-            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
+            className="fixed inset-0 z-50 flex items-center justify-center p-4"
           >
+            <motion.div aria-hidden="true" {...presetProps('backdrop')} className="absolute inset-0 -z-10 bg-black/60 backdrop-blur-sm" />
             <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={FADE_TRANSITION}
-              className="w-full max-w-md bg-white dark:bg-surface rounded-3xl p-5 sm:p-6 shadow-2xl border border-line dark:border-line max-h-[90vh] flex flex-col overflow-hidden text-start"
+              {...presetProps('dialog')}
+              className="w-full max-w-md bg-surface-raised dark:bg-surface rounded-3xl p-5 sm:p-6 shadow-2xl border border-line dark:border-line max-h-[90vh] flex flex-col overflow-hidden text-start"
             >
               <div className="flex items-center justify-between pb-3 border-b border-line dark:border-line shrink-0 gap-2">
                 <div className="flex items-center gap-2 min-w-0">
@@ -3420,7 +3409,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                     <button
                       type="button"
                       onClick={handleSaveSettingsPreset}
-                      className="min-h-[32px] px-2.5 py-1 rounded-xl bg-accent-tint dark:bg-accent-tint hover:bg-accent hover:text-accent-fg text-accent-text-strong dark:text-accent text-[11px] font-bold flex items-center gap-1 transition-colors cursor-pointer"
+                      className="min-h-[32px] px-2.5 py-1 rounded-xl bg-accent-tint dark:bg-accent-tint hover:bg-accent hover:text-accent-fg text-accent-text-strong dark:text-accent text-xs font-bold flex items-center gap-1 transition-colors cursor-pointer"
                     >
                       <Check className="w-3 h-3 stroke-[2.5]" />
                       <span>{t('common.saveNow', 'Save now')}</span>
@@ -3428,9 +3417,10 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                   )}
 
                   <button
+                    aria-label={t('common.close', 'Close')}
                     type="button"
                     onClick={() => setShowSettingsPresetModal(false)}
-                    className="w-8 h-8 rounded-full flex items-center justify-center text-ink-muted dark:text-ink-muted hover:bg-surface-muted dark:hover:bg-surface-muted transition-colors cursor-pointer"
+                    className="w-11 h-11 rounded-full flex items-center justify-center text-ink-muted dark:text-ink-muted hover:bg-surface-muted dark:hover:bg-surface-muted transition-colors cursor-pointer"
                   >
                     <X className="w-4 h-4" />
                   </button>
@@ -3438,8 +3428,8 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
               </div>
 
               {settingsPresetError && (
-                <div className="mt-3 p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-300 dark:border-rose-800 text-xs font-bold text-rose-800 dark:text-rose-200 flex items-center gap-2 shrink-0">
-                  <AlertCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
+                <div className="mt-3 p-2.5 rounded-xl bg-danger-soft border border-danger-border text-xs font-bold text-danger flex items-center gap-2 shrink-0">
+                  <AlertCircle className="w-4 h-4 text-danger shrink-0" />
                   <span>{settingsPresetError}</span>
                 </div>
               )}
@@ -3526,7 +3516,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                               soundEngine.playPop();
                               setSettingsPresetMinutes(mins);
                             }}
-                            className={`px-2.5 py-1 rounded-xl text-[11px] font-bold transition-colors cursor-pointer tabular-nums ${
+                            className={`px-2.5 py-1 rounded-xl text-xs font-bold transition-colors cursor-pointer tabular-nums ${
                               settingsPresetMinutes === mins
                                 ? 'bg-accent text-accent-fg shadow-2xs'
                                 : 'bg-canvas-soft dark:bg-surface-muted text-ink-muted dark:text-ink-muted hover:bg-accent-tint border border-line dark:border-line-strong'
@@ -3640,7 +3630,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                         }}
                         className={`min-h-[40px] px-4 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1 transition-colors cursor-pointer ${
                           settingsIsCreatingPreset
-                            ? 'bg-accent hover:bg-accent-hover text-accent-fg shadow-xs'
+                            ? 'press bg-accent hover:bg-accent-hover text-accent-fg shadow-xs'
                             : 'border border-line dark:border-line bg-surface-muted dark:bg-surface-sunk hover:bg-surface-hover text-ink dark:text-ink'
                         }`}
                       >
@@ -3654,7 +3644,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                         type="button"
                         onClick={handleSaveSettingsPreset}
                         disabled={!settingsPresetLabel.trim()}
-                        className="min-h-[40px] px-5 py-2 rounded-xl bg-accent hover:bg-accent-hover disabled:opacity-40 text-accent-fg text-xs font-bold shadow-xs transition-all flex items-center gap-1.5 cursor-pointer"
+                        className="min-h-[40px] px-5 py-2 rounded-xl press bg-accent hover:bg-accent-hover disabled:opacity-40 text-accent-fg text-xs font-bold shadow-xs transition flex items-center gap-1.5 cursor-pointer"
                       >
                         <Check className="w-3.5 h-3.5 stroke-[2.5]" />
                         <span>{t('focus.savePreset', 'Save Preset')}</span>

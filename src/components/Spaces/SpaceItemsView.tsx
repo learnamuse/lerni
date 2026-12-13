@@ -18,7 +18,7 @@ import {
 import { SpaceItem, SpaceIconId, BujoEntry, Habit, EnergyLevel, UserPreferences, TimeTask, TimeLog } from '../../types';
 import { soundEngine } from '../../utils/audioSynth';
 import { useI18n } from '../../utils/i18n';
-import { FADE_TRANSITION, FAST_FADE, COLLAPSE_TRANSITION } from '../../utils/motion';
+import { FADE_TRANSITION, FAST_FADE, COLLAPSE_TRANSITION, presetProps, listItemProps, collapseProps } from '../../utils/motion';
 import { useUiPrefs } from '../../utils/uiPrefs';
 import {
   SPACE_COLOR_SWATCHES,
@@ -339,7 +339,7 @@ export const SpaceItemsView: React.FC<SpaceItemsViewProps> = ({
       ) : (
         <div id="spaces-view" className="w-full max-w-5xl mx-auto px-4 pb-24 space-y-5">
       {/* Expandable Spaces Summary, Search & Icon Filter Top Panel */}
-      <div className="bg-white dark:bg-surface p-4 sm:p-5 rounded-[28px] border border-line dark:border-line shadow-xs space-y-3">
+      <div className="bg-surface-raised dark:bg-surface p-4 sm:p-5 rounded-card border border-line dark:border-line shadow-xs space-y-3">
         {/* Header Summary Row & Expand Toggle */}
         <div className="flex items-center justify-between gap-3">
           {sortedSpaces.length > 0 ? (
@@ -363,7 +363,7 @@ export const SpaceItemsView: React.FC<SpaceItemsViewProps> = ({
                     {t('spaces.title', 'Spaces')}
                   </h1>
                 </div>
-                <p className="text-[11px] text-ink-muted dark:text-ink-muted truncate">
+                <p className="text-xs text-ink-muted dark:text-ink-muted truncate">
                   {summarySubline}
                 </p>
               </div>
@@ -377,7 +377,7 @@ export const SpaceItemsView: React.FC<SpaceItemsViewProps> = ({
                 <h1 className="font-display text-xs sm:text-sm font-bold text-ink dark:text-ink leading-tight">
                   {t('spaces.title', 'Spaces')}
                 </h1>
-                <p className="text-[11px] text-ink-muted dark:text-ink-muted truncate">
+                <p className="text-xs text-ink-muted dark:text-ink-muted truncate">
                   {summarySubline}
                 </p>
               </div>
@@ -396,7 +396,7 @@ export const SpaceItemsView: React.FC<SpaceItemsViewProps> = ({
               aria-label={isHeaderExpanded ? t('spaces.hideFilters', 'Hide') : t('spaces.filters', 'Filters')}
               aria-expanded={isHeaderExpanded}
             >
-              <span className="hidden sm:inline text-[11px] font-bold">
+              <span className="hidden sm:inline text-xs font-bold">
                 {isHeaderExpanded ? t('spaces.hideFilters', 'Hide') : t('spaces.filters', 'Filters')}
               </span>
               <ChevronDown
@@ -412,10 +412,7 @@ export const SpaceItemsView: React.FC<SpaceItemsViewProps> = ({
         <AnimatePresence>
           {sortedSpaces.length > 0 && isHeaderExpanded && (
             <motion.div
-              initial={{ opacity: 0, height: 0 }}
-              animate={{ opacity: 1, height: 'auto' }}
-              exit={{ opacity: 0, height: 0 }}
-              transition={COLLAPSE_TRANSITION}
+              {...collapseProps()}
               className="overflow-hidden"
             >
               <div className="pt-3 border-t border-line dark:border-line space-y-2.5">
@@ -424,7 +421,7 @@ export const SpaceItemsView: React.FC<SpaceItemsViewProps> = ({
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   startIcon={<Search className="w-4 h-4" />}
-                  labelBgClassName="bg-white dark:bg-surface"
+                  labelBgClassName="bg-surface-raised dark:bg-surface"
                   endAdornment={
                     searchQuery ? (
                       <button
@@ -494,7 +491,7 @@ export const SpaceItemsView: React.FC<SpaceItemsViewProps> = ({
       {filteredSpaces.length === 0 ? (
         <div
           id="spaces-empty"
-          className="text-center py-12 px-5 rounded-[28px] bg-white/80 dark:bg-surface/60 border border-dashed border-line dark:border-line space-y-3"
+          className="text-center py-12 px-5 rounded-card bg-surface-raised/80 dark:bg-surface/60 border border-dashed border-line dark:border-line space-y-3"
         >
           <div className="w-12 h-12 rounded-2xl bg-surface-muted dark:bg-surface-muted text-accent-text dark:text-accent flex items-center justify-center mx-auto">
             <Layers className="w-6 h-6" />
@@ -525,7 +522,7 @@ export const SpaceItemsView: React.FC<SpaceItemsViewProps> = ({
                 soundEngine.playPop();
                 openCreateModal();
               }}
-              className="min-h-[40px] px-5 py-2 rounded-full bg-accent hover:bg-accent-hover text-accent-fg text-xs font-extrabold shadow-xs inline-flex items-center gap-1.5 transition-colors duration-150 ease-out cursor-pointer"
+              className="min-h-[40px] px-5 py-2 rounded-full press bg-accent hover:bg-accent-hover text-accent-fg text-xs font-extrabold shadow-xs inline-flex items-center gap-1.5 transition-colors duration-150 ease-out cursor-pointer"
             >
               <Plus className="w-4 h-4 stroke-[2.5]" />
               <span>{t('spaces.addSpace', 'New Space')}</span>
@@ -533,9 +530,9 @@ export const SpaceItemsView: React.FC<SpaceItemsViewProps> = ({
           )}
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-          <AnimatePresence>
-            {filteredSpaces.map((item) => {
+        <div className="relative grid grid-cols-1 md:grid-cols-2 gap-3.5">
+          <AnimatePresence mode="popLayout" initial={false}>
+            {filteredSpaces.map((item, index) => {
               const linkedJournalCount = linkedCountsByItemId[item.id] || 0;
               const linkedHabitCount = linkedHabitCountsByItemId[item.id] || 0;
               const linkedTimeCount = timeStatsByItemId.taskCounts[item.id] || 0;
@@ -548,10 +545,7 @@ export const SpaceItemsView: React.FC<SpaceItemsViewProps> = ({
               return (
                 <motion.div
                   key={item.id}
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  exit={{ opacity: 0 }}
-                  transition={FAST_FADE}
+                  {...listItemProps(index)}
                   role="button"
                   tabIndex={0}
                   onClick={() => {
@@ -565,7 +559,7 @@ export const SpaceItemsView: React.FC<SpaceItemsViewProps> = ({
                       setSelectedSpaceId(item.id);
                     }
                   }}
-                  className="group bg-white dark:bg-surface p-4 sm:p-5 rounded-[24px] border border-line dark:border-line hover:border-accent/60 dark:hover:border-accent/40 shadow-xs flex flex-col justify-between gap-3 cursor-pointer transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                  className="group bg-surface-raised dark:bg-surface p-4 sm:p-5 rounded-sheet border border-line dark:border-line hover:border-accent/60 dark:hover:border-accent/40 shadow-xs flex flex-col justify-between gap-3 cursor-pointer transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                 >
                   <div className="flex items-center justify-between gap-3">
                     <div className="flex items-center gap-3 min-w-0 flex-1">
@@ -664,10 +658,7 @@ export const SpaceItemsView: React.FC<SpaceItemsViewProps> = ({
               <motion.div
                 id="space-item-modal"
                 dir={isRtl ? 'rtl' : 'ltr'}
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                transition={FADE_TRANSITION}
+                {...presetProps('fullscreen')}
                 className="fixed inset-0 z-50 w-full h-full bg-canvas-soft dark:bg-canvas text-ink dark:text-ink flex flex-col overflow-hidden text-start"
                 role="dialog"
                 aria-modal="true"
@@ -678,7 +669,7 @@ export const SpaceItemsView: React.FC<SpaceItemsViewProps> = ({
                 }
               >
                 {/* Sticky Header */}
-                <div className="shrink-0 sticky top-0 z-20 bg-canvas-soft/95 dark:bg-canvas/95 backdrop-blur-md px-4 sm:px-8 py-3.5 border-b border-line dark:border-surface-hover flex items-center justify-between gap-3">
+                <div className="shrink-0 sticky top-0 z-20 bg-canvas-soft/95 dark:bg-canvas/95 backdrop-blur-xs px-4 sm:px-8 py-3.5 border-b border-line dark:border-surface-hover flex items-center justify-between gap-3">
                   <div className="flex items-center gap-3 min-w-0">
                     <button
                       type="button"
@@ -734,7 +725,7 @@ export const SpaceItemsView: React.FC<SpaceItemsViewProps> = ({
                           animate={{ opacity: 1 }}
                           exit={{ opacity: 0 }}
                           transition={FAST_FADE}
-                          className="bg-white dark:bg-surface border border-line dark:border-line rounded-[24px] p-4 sm:p-5 shadow-2xs"
+                          className="bg-surface-raised dark:bg-surface border border-line dark:border-line rounded-sheet p-4 sm:p-5 shadow-2xs"
                         >
                           <FloatingInput
                             ref={titleInputRef}
@@ -759,7 +750,7 @@ export const SpaceItemsView: React.FC<SpaceItemsViewProps> = ({
                           animate={{ opacity: 1 }}
                           exit={{ opacity: 0 }}
                           transition={FAST_FADE}
-                          className="bg-white dark:bg-surface border border-line dark:border-line rounded-[24px] p-4 sm:p-5 shadow-2xs space-y-3"
+                          className="bg-surface-raised dark:bg-surface border border-line dark:border-line rounded-sheet p-4 sm:p-5 shadow-2xs space-y-3"
                         >
                           <span className="text-xs font-bold text-ink dark:text-ink block">
                             {t('spaces.spaceIconLabel', 'Icon')}
@@ -805,7 +796,7 @@ export const SpaceItemsView: React.FC<SpaceItemsViewProps> = ({
                           animate={{ opacity: 1 }}
                           exit={{ opacity: 0 }}
                           transition={FAST_FADE}
-                          className="bg-white dark:bg-surface border border-line dark:border-line rounded-[24px] p-4 sm:p-5 shadow-2xs space-y-3"
+                          className="bg-surface-raised dark:bg-surface border border-line dark:border-line rounded-sheet p-4 sm:p-5 shadow-2xs space-y-3"
                         >
                           <span className="text-xs font-bold text-ink dark:text-ink block">
                             {t('spaces.spaceColorLabel', 'Color')}
@@ -843,7 +834,7 @@ export const SpaceItemsView: React.FC<SpaceItemsViewProps> = ({
                 </form>
 
                 {/* Sticky Footer */}
-                <div className="shrink-0 sticky bottom-0 z-20 bg-canvas-soft/95 dark:bg-canvas/95 backdrop-blur-md px-4 sm:px-8 py-3.5 border-t border-line dark:border-surface-hover">
+                <div className="shrink-0 sticky bottom-0 z-20 bg-canvas-soft/95 dark:bg-canvas/95 backdrop-blur-xs px-4 sm:px-8 py-3.5 border-t border-line dark:border-surface-hover">
                   <div className="max-w-xl mx-auto flex items-center justify-between gap-2.5">
                     <button
                       type="button"
@@ -855,7 +846,7 @@ export const SpaceItemsView: React.FC<SpaceItemsViewProps> = ({
                           setModalStep((s) => s - 1);
                         }
                       }}
-                      className="min-h-[44px] px-4 py-2 rounded-2xl border border-line dark:border-line bg-white dark:bg-surface text-xs sm:text-sm font-bold text-ink-muted dark:text-ink-muted hover:bg-surface-muted dark:hover:bg-surface-sunk inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                      className="min-h-[44px] px-4 py-2 rounded-2xl border border-line dark:border-line bg-surface-raised dark:bg-surface text-xs sm:text-sm font-bold text-ink-muted dark:text-ink-muted hover:bg-surface-muted dark:hover:bg-surface-sunk inline-flex items-center gap-1.5 transition-colors cursor-pointer"
                     >
                       {modalStep > 0 && <ArrowLeft className="w-4 h-4 rtl:rotate-180" />}
                       <span>
@@ -875,8 +866,8 @@ export const SpaceItemsView: React.FC<SpaceItemsViewProps> = ({
                           disabled={modalStep === 0 && !titleInput.trim()}
                           className={`min-h-[44px] px-5 py-2.5 rounded-2xl font-bold text-xs sm:text-sm inline-flex items-center gap-1.5 transition-colors duration-150 ease-out cursor-pointer disabled:opacity-40 ${
                             editingItem
-                              ? 'border border-line dark:border-line bg-white dark:bg-surface hover:bg-surface-muted text-ink dark:text-ink'
-                              : 'bg-accent hover:bg-accent-hover text-accent-fg shadow-md'
+                              ? 'border border-line dark:border-line bg-surface-raised dark:bg-surface hover:bg-surface-muted text-ink dark:text-ink'
+                              : 'press bg-accent hover:bg-accent-hover text-accent-fg shadow-md'
                           }`}
                         >
                           <span>{t('common.next', 'Next')}</span>
@@ -890,7 +881,7 @@ export const SpaceItemsView: React.FC<SpaceItemsViewProps> = ({
                           type="button"
                           onClick={() => handleSave()}
                           disabled={!titleInput.trim()}
-                          className="min-h-[44px] px-6 py-2.5 rounded-2xl bg-accent hover:bg-accent-hover disabled:opacity-40 text-accent-fg font-bold text-xs sm:text-sm shadow-md flex items-center gap-1.5 transition-colors duration-150 ease-out cursor-pointer"
+                          className="min-h-[44px] px-6 py-2.5 rounded-2xl press bg-accent hover:bg-accent-hover disabled:opacity-40 text-accent-fg font-bold text-xs sm:text-sm shadow-md flex items-center gap-1.5 transition-colors duration-150 ease-out cursor-pointer"
                         >
                           <Check className="w-4 h-4 stroke-[2.5]" />
                           <span>

@@ -134,7 +134,7 @@ export const JournalCalendar: React.FC<JournalCalendarProps> = ({
     : getMonthName(viewYear, viewMonth, language);
 
   return (
-    <div className="p-4 sm:p-5 rounded-[24px] bg-white dark:bg-surface border border-line dark:border-line shadow-xs space-y-4">
+    <div className="p-4 sm:p-5 rounded-sheet bg-surface-raised dark:bg-surface border border-line dark:border-line shadow-xs space-y-4">
       
       {/* Calendar Header */}
       <div className="flex items-center justify-between gap-2">
@@ -146,7 +146,7 @@ export const JournalCalendar: React.FC<JournalCalendarProps> = ({
             <h3 className="font-display text-sm sm:text-base font-bold text-ink dark:text-ink">
               {headerMonthTitle}
             </h3>
-            <p className="text-[11px] text-ink-muted dark:text-ink-muted font-medium">
+            <p className="text-xs text-ink-muted dark:text-ink-muted font-medium">
               {t('calendar.selectedPrefix', 'Selected:')}{' '}
               <span className="font-bold text-ink dark:text-ink">
                 {formatDateDisplay(selectedDate, { showDayOfWeek: true, includeYear: false, lang: language })}
@@ -158,32 +158,37 @@ export const JournalCalendar: React.FC<JournalCalendarProps> = ({
         {/* Navigation & Jump to Today */}
         <div className="flex items-center gap-1.5">
           <button
+            type="button"
             onClick={handleJumpToToday}
-            className="px-2.5 py-1 rounded-full text-xs font-bold bg-surface-muted dark:bg-surface-muted text-accent-text-strong dark:text-accent hover:bg-accent-tint-hover dark:hover:bg-surface-hover transition-colors border border-line-strong dark:border-line-strong cursor-pointer"
+            className="min-h-11 px-3 py-1 rounded-full text-xs font-bold bg-surface-muted dark:bg-surface-muted text-accent-text-strong dark:text-accent hover:bg-accent-tint-hover dark:hover:bg-surface-hover transition-colors border border-line-strong dark:border-line-strong cursor-pointer"
           >
             {t('date.today', 'Today')}
           </button>
 
           <button
+            type="button"
             onClick={handlePrevMonth}
-            className="p-1.5 rounded-xl bg-surface-muted dark:bg-surface-muted text-ink dark:text-ink hover:bg-surface-hover dark:hover:bg-surface-hover border border-line-strong dark:border-line-strong transition-colors cursor-pointer"
+            aria-label={t('calendar.prevMonth', 'Previous Month')}
+            className="min-w-11 min-h-11 inline-flex items-center justify-center p-1.5 rounded-xl bg-surface-muted dark:bg-surface-muted text-ink dark:text-ink hover:bg-surface-hover dark:hover:bg-surface-hover border border-line-strong dark:border-line-strong transition-colors cursor-pointer"
             title={t('calendar.prevMonth', 'Previous Month')}
           >
-            <ChevronLeft className="w-4 h-4 rtl:rotate-180" />
+            <ChevronLeft className="w-4 h-4 rtl:rotate-180" aria-hidden="true" />
           </button>
 
           <button
+            type="button"
             onClick={handleNextMonth}
-            className="p-1.5 rounded-xl bg-surface-muted dark:bg-surface-muted text-ink dark:text-ink hover:bg-surface-hover dark:hover:bg-surface-hover border border-line-strong dark:border-line-strong transition-colors cursor-pointer"
+            aria-label={t('calendar.nextMonth', 'Next Month')}
+            className="min-w-11 min-h-11 inline-flex items-center justify-center p-1.5 rounded-xl bg-surface-muted dark:bg-surface-muted text-ink dark:text-ink hover:bg-surface-hover dark:hover:bg-surface-hover border border-line-strong dark:border-line-strong transition-colors cursor-pointer"
             title={t('calendar.nextMonth', 'Next Month')}
           >
-            <ChevronRight className="w-4 h-4 rtl:rotate-180" />
+            <ChevronRight className="w-4 h-4 rtl:rotate-180" aria-hidden="true" />
           </button>
         </div>
       </div>
 
       {/* Weekday Labels */}
-      <div className="grid grid-cols-7 gap-1 text-center text-[11px] font-bold text-ink-muted dark:text-ink-muted pb-1 border-b border-line/70 dark:border-line/70">
+      <div className="grid grid-cols-7 gap-1 text-center text-xs font-bold text-ink-muted dark:text-ink-muted pb-1 border-b border-line/70 dark:border-line/70">
         {weekdays.map((day, idx) => (
           <div key={day} className="py-1" title={weekdaysTitles[idx]}>
             {day}
@@ -202,6 +207,10 @@ export const JournalCalendar: React.FC<JournalCalendarProps> = ({
           return (
             <button
               key={calDay.dateStr}
+              type="button"
+              aria-pressed={isSelected}
+              aria-current={calDay.isToday ? 'date' : undefined}
+              aria-label={formatDateDisplay(calDay.dateStr, { showDayOfWeek: true, includeYear: true, lang: language })}
               onClick={() => {
                 soundEngine.playPop();
                 onSelectDate(calDay.dateStr);
@@ -212,7 +221,7 @@ export const JournalCalendar: React.FC<JournalCalendarProps> = ({
                   : calDay.isToday
                   ? 'bg-accent-tint dark:bg-accent-tint text-accent-text-strong dark:text-accent border-accent/60 font-bold'
                   : calDay.isCurrentMonth
-                  ? 'bg-white dark:bg-surface text-ink dark:text-ink border-line dark:border-line hover:border-accent/50 hover:bg-canvas'
+                  ? 'bg-surface-raised dark:bg-surface text-ink dark:text-ink border-line dark:border-line hover:border-accent/50 hover:bg-canvas'
                   : 'bg-transparent text-ink-muted/40 dark:text-ink-muted/30 border-transparent hover:border-line dark:hover:border-line'
               }`}
             >
@@ -220,7 +229,7 @@ export const JournalCalendar: React.FC<JournalCalendarProps> = ({
               <div className="flex items-center justify-center gap-0.5 text-xs font-semibold">
                 <span>{localizeDigits(isJalali && calDay.persianDayNumber ? calDay.persianDayNumber : calDay.dayNumber)}</span>
                 {meta?.hasPriority && (
-                  <Star className={`w-2.5 h-2.5 fill-current ${isSelected ? 'text-accent-fg' : 'text-amber-500'}`} />
+                  <Star className={`w-2.5 h-2.5 fill-current ${isSelected ? 'text-accent-fg' : 'text-warning'}`} aria-hidden="true" />
                 )}
               </div>
 
@@ -236,7 +245,7 @@ export const JournalCalendar: React.FC<JournalCalendarProps> = ({
                             ? 'bg-accent-fg'
                             : allTasksHandled
                             ? 'bg-accent-text dark:bg-accent'
-                            : 'bg-amber-500'
+                            : 'bg-warning'
                         }`}
                         title={t('calendar.tasksDoneTooltip', '{done}/{total} tasks done')
                           .replace('{done}', localizeDigits(meta.completedTasks))
@@ -278,19 +287,19 @@ export const JournalCalendar: React.FC<JournalCalendarProps> = ({
       </div>
 
       {/* Legend & Summary */}
-      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-line/70 dark:border-line/70 text-[11px] text-ink-muted dark:text-ink-muted">
+      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-line/70 dark:border-line/70 text-xs text-ink-muted dark:text-ink-muted">
         <div className="flex items-center gap-3 flex-wrap">
           <span className="flex items-center gap-1">
-            <span className="w-2 h-2 rounded-full bg-amber-500" /> {t('calendar.legendPending', 'Pending Task')}
+            <span className="w-2 h-2 rounded-full bg-warning" aria-hidden="true" /> {t('calendar.legendPending', 'Pending Task')}
           </span>
           <span className="flex items-center gap-1">
-            <span className="w-2 h-2 rounded-full bg-accent-text dark:bg-accent" /> {t('calendar.legendComplete', 'Complete')}
+            <span className="w-2 h-2 rounded-full bg-accent-text dark:bg-accent" aria-hidden="true" /> {t('calendar.legendComplete', 'Complete')}
           </span>
           <span className="flex items-center gap-1">
-            <span className="w-2 h-2 rounded-full bg-blue-500" /> {t('calendar.legendEvent', 'Event')}
+            <span className="w-2 h-2 rounded-full bg-blue-500" aria-hidden="true" /> {t('calendar.legendEvent', 'Event')}
           </span>
           <span className="flex items-center gap-1">
-            <span className="w-2 h-2 rounded-full bg-purple-500" /> {t('calendar.legendNote', 'Note')}
+            <span className="w-2 h-2 rounded-full bg-purple-500" aria-hidden="true" /> {t('calendar.legendNote', 'Note')}
           </span>
         </div>
 

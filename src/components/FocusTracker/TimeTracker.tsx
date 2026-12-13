@@ -28,7 +28,7 @@ import {
 import { storage, getTodayDateString, getPastDateString } from '../../utils/storage';
 import { soundEngine } from '../../utils/audioSynth';
 import { useI18n, formatMinutes } from '../../utils/i18n';
-import { FADE_TRANSITION, FAST_FADE } from '../../utils/motion';
+import { FADE_TRANSITION, FAST_FADE, presetProps } from '../../utils/motion';
 import { useUiPrefs } from '../../utils/uiPrefs';
 import { SpaceItemPicker } from '../common/SpaceItemPicker';
 import { MaterialExpressiveDatePicker } from '../common/MaterialExpressiveDatePicker';
@@ -233,6 +233,7 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
         ? matchedTask.spaceId
         : '';
 
+    if (launchRequest.autoStart !== false) saveRunningSessionIfAny();
     setSelectedSpaceId(targetSpaceId);
     setSelectedTaskId(matchedTask ? matchedTask.id : '');
     setCustomTaskTitle(matchedTask ? matchedTask.title : '');
@@ -361,10 +362,8 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
   // Stop and Save Tracker Entry
   const handleStopAndSave = () => {
     soundEngine.playGentleChime();
-    const finalElapsed =
-      elapsedSeconds > 0
-        ? elapsedSeconds
-        : Math.max(1, Math.floor((Date.now() - startTime) / 1000));
+    // Always derive from wall-clock time: the ticking elapsedSeconds can lag when the tab is throttled
+    const finalElapsed = Math.max(1, Math.floor((Date.now() - startTime) / 1000));
     setIsRunning(false);
 
     if (finalElapsed >= 5) {
@@ -394,6 +393,11 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
     storage.saveActiveTimeTracker(null);
   };
 
+  // Save the currently running session (if any) before switching to a new one, so its time isn't lost
+  const saveRunningSessionIfAny = () => {
+    if (isRunning) handleStopAndSave();
+  };
+
   // Discard running timer
   const handleDiscard = () => {
     soundEngine.playPop();
@@ -404,6 +408,7 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
 
   // Quick Start Timer for a Space directly (no specific task required)
   const handleStartForSpace = (spaceId?: string) => {
+    saveRunningSessionIfAny();
     soundEngine.playPop();
     setSelectedSpaceId(spaceId || '');
     setSelectedTaskId('');
@@ -417,6 +422,7 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
 
   // Quick Start Timer for a specific task
   const handleStartForTask = (task: TimeTask) => {
+    saveRunningSessionIfAny();
     soundEngine.playPop();
     setSelectedSpaceId(task.spaceId || '');
     setSelectedTaskId(task.id);
@@ -430,6 +436,7 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
 
   // Resume a past log
   const handleResumeLog = (log: TimeLog) => {
+    saveRunningSessionIfAny();
     soundEngine.playPop();
     const resolvedSpace = resolveLogSpaceId(log) || '';
     setSelectedSpaceId(resolvedSpace);
@@ -732,7 +739,7 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
   const renderSpaceBadge = (spaceId?: string) => {
     if (!spaceId) {
       return (
-        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-surface-muted dark:bg-surface-sunk border border-line dark:border-line text-ink-muted dark:text-ink-muted shrink-0">
+        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold bg-surface-muted dark:bg-surface-sunk border border-line dark:border-line text-ink-muted dark:text-ink-muted shrink-0">
           <Clock className="w-3 h-3 opacity-75" />
           <span>{t('tracker.noSpace', 'General')}</span>
         </span>
@@ -745,7 +752,7 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
     const spaceIconColor = getSpaceContrastColor(spaceColor);
     return (
       <span
-        className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-surface-muted dark:bg-surface-sunk border border-line dark:border-line text-ink dark:text-ink max-w-[180px] shrink-0"
+        className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold bg-surface-muted dark:bg-surface-sunk border border-line dark:border-line text-ink dark:text-ink max-w-[180px] shrink-0"
         title={space.title}
       >
         <span
@@ -769,10 +776,10 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
   return (
     <div className="w-full space-y-6">
       {/* 1. Hero Stopwatch Card */}
-      <div className="p-6 sm:p-8 rounded-[28px] bg-white dark:bg-surface border border-line dark:border-line shadow-xs relative overflow-hidden">
+      <div className="p-6 sm:p-8 rounded-card bg-surface-raised dark:bg-surface border border-line dark:border-line shadow-xs relative overflow-hidden">
         {isRunning && (
           <div
-            className="absolute -top-24 -right-24 w-96 h-96 rounded-full blur-3xl opacity-15 pointer-events-none -z-0"
+            className="absolute -top-24 -end-24 w-96 h-96 rounded-full blur-3xl opacity-15 pointer-events-none -z-0"
             style={{ backgroundColor: selectedSpace?.color || 'var(--app-accent, #80D141)' }}
           />
         )}
@@ -842,7 +849,7 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
                     const matched = availableTasks.find((tk) => tk.id === e.target.value);
                     setCustomTaskTitle(matched ? matched.title : '');
                   }}
-                  className={`text-xs font-medium px-4 py-2 rounded-full border transition-all cursor-pointer appearance-none pe-8 ps-3.5 bg-white dark:bg-surface-sunk border-line-strong dark:border-line-strong text-ink dark:text-ink focus:outline-none focus:ring-2 focus:ring-accent truncate max-w-full ${
+                  className={`text-xs font-medium px-4 py-2 rounded-full border transition cursor-pointer appearance-none pe-8 ps-3.5 bg-surface-raised dark:bg-surface-sunk border-line-strong dark:border-line-strong text-ink dark:text-ink focus:outline-none focus:ring-2 focus:ring-accent truncate max-w-full ${
                     isRunning ? 'opacity-85 cursor-not-allowed' : 'hover:bg-surface-muted'
                   }`}
                 >
@@ -891,16 +898,17 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
                 <button
                   type="button"
                   onClick={handleStopAndSave}
-                  className="px-8 py-3.5 rounded-full bg-accent hover:bg-accent-hover text-accent-fg font-display font-bold text-base sm:text-lg shadow-md flex items-center gap-2.5 transition-colors duration-150 ease-out cursor-pointer"
+                  className="px-8 py-3.5 rounded-full press bg-accent hover:bg-accent-hover text-accent-fg font-display font-bold text-base sm:text-lg shadow-md flex items-center gap-2.5 transition-colors duration-150 ease-out cursor-pointer"
                 >
                   <Square className="w-5 h-5 fill-current" />
                   <span>{t('tracker.stopTracking')}</span>
                 </button>
 
                 <button
+                  aria-label={t('tracker.discardTimer', 'Discard timer')}
                   type="button"
                   onClick={handleDiscard}
-                  className="w-12 h-12 rounded-full bg-surface-muted dark:bg-surface-sunk text-ink-muted dark:text-ink-muted hover:bg-[#FEE2E2] hover:text-[#EF4444] border border-line-strong dark:border-line-strong flex items-center justify-center transition-colors duration-150 ease-out cursor-pointer"
+                  className="w-12 h-12 rounded-full bg-surface-muted dark:bg-surface-sunk text-ink-muted dark:text-ink-muted hover:bg-danger-soft hover:text-danger border border-line-strong dark:border-line-strong flex items-center justify-center transition-colors duration-150 ease-out cursor-pointer"
                   title={t('tracker.discardTimer', 'Discard timer')}
                 >
                   <RotateCcw className="w-5 h-5" />
@@ -911,7 +919,7 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
                 <button
                   type="button"
                   onClick={handleStartTimer}
-                  className="px-9 py-3.5 rounded-full bg-accent hover:bg-accent-hover text-accent-fg font-display font-bold text-base sm:text-lg shadow-md flex items-center gap-2.5 transition-colors duration-150 ease-out cursor-pointer"
+                  className="px-9 py-3.5 rounded-full press bg-accent hover:bg-accent-hover text-accent-fg font-display font-bold text-base sm:text-lg shadow-md flex items-center gap-2.5 transition-colors duration-150 ease-out cursor-pointer"
                 >
                   <Play className="w-5 h-5 fill-current" />
                   <span>{t('tracker.startTracking')}</span>
@@ -927,7 +935,7 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
                     setManualDate(getTodayDateString());
                     setIsManualModalOpen(true);
                   }}
-                  className="px-5 py-3 rounded-full bg-white dark:bg-surface-sunk border border-line-strong dark:border-line-strong text-xs font-bold text-ink dark:text-ink hover:bg-surface-muted dark:hover:bg-surface-hover flex items-center gap-2 transition-colors duration-150 ease-out shadow-xs cursor-pointer"
+                  className="px-5 py-3 rounded-full bg-surface-raised dark:bg-surface-sunk border border-line-strong dark:border-line-strong text-xs font-bold text-ink dark:text-ink hover:bg-surface-muted dark:hover:bg-surface-hover flex items-center gap-2 transition-colors duration-150 ease-out shadow-xs cursor-pointer"
                 >
                   <Plus className="w-4 h-4" />
                   <span>{t('tracker.manualEntry')}</span>
@@ -941,7 +949,7 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
       {/* 2. Overview Stats (Today, This Week, Spaces) */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         {/* Tracked Today */}
-        <div className="p-4 rounded-2xl bg-white dark:bg-surface border border-line dark:border-line flex items-center gap-3">
+        <div className="p-4 rounded-2xl bg-surface-raised dark:bg-surface border border-line dark:border-line flex items-center gap-3">
           <div className="w-10 h-10 rounded-xl bg-accent-tint dark:bg-accent-tint text-accent-text-strong dark:text-accent flex items-center justify-center font-bold">
             <Clock className="w-5 h-5" />
           </div>
@@ -956,7 +964,7 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
         </div>
 
         {/* Tracked This Week */}
-        <div className="p-4 rounded-2xl bg-white dark:bg-surface border border-line dark:border-line flex items-center gap-3">
+        <div className="p-4 rounded-2xl bg-surface-raised dark:bg-surface border border-line dark:border-line flex items-center gap-3">
           <div className="w-10 h-10 rounded-xl bg-[#E0E7FF] dark:bg-[#1E1B4B] text-[#3B82F6] dark:text-[#93C5FD] flex items-center justify-center font-bold">
             <Calendar className="w-5 h-5" />
           </div>
@@ -971,7 +979,7 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
         </div>
 
         {/* Active Spaces Count */}
-        <div className="p-4 rounded-2xl bg-white dark:bg-surface border border-line dark:border-line flex items-center gap-3">
+        <div className="p-4 rounded-2xl bg-surface-raised dark:bg-surface border border-line dark:border-line flex items-center gap-3">
           <div className="w-10 h-10 rounded-xl bg-[#FCE7F3] dark:bg-[#500724] text-[#EC4899] dark:text-[#F472B6] flex items-center justify-center font-bold">
             <Layers className="w-5 h-5" />
           </div>
@@ -987,7 +995,7 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
       </div>
 
       {/* 3. Time Breakdown & History Section */}
-      <div className="p-5 sm:p-6 rounded-[28px] bg-white dark:bg-surface border border-line dark:border-line space-y-5">
+      <div className="p-5 sm:p-6 rounded-card bg-surface-raised dark:bg-surface border border-line dark:border-line space-y-5">
         {/* Header & Filter Controls */}
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
           <div className="flex items-center gap-2">
@@ -1008,7 +1016,7 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
                     soundEngine.playPop();
                     setHistoryFilter(filterKey);
                   }}
-                  className={`px-3 py-1 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                  className={`px-3 py-1 rounded-xl text-xs font-bold transition cursor-pointer ${
                     historyFilter === filterKey
                       ? 'bg-accent text-accent-fg shadow-xs'
                       : 'text-ink-muted dark:text-ink-muted hover:text-ink dark:hover:text-ink'
@@ -1051,8 +1059,8 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
 
         {/* Visual Space Distribution Bar */}
         {spaceDistribution.length > 0 && (
-          <div className="space-y-2 p-3 rounded-2xl bg-white dark:bg-surface-sunk border border-line dark:border-line">
-            <div className="flex items-center justify-between text-[11px] font-bold text-ink-muted dark:text-ink-muted">
+          <div className="space-y-2 p-3 rounded-2xl bg-surface-raised dark:bg-surface-sunk border border-line dark:border-line">
+            <div className="flex items-center justify-between text-xs font-bold text-ink-muted dark:text-ink-muted">
               <span>{t('tracker.timeDistribution')}</span>
               <span>{formatDurationReadable(activeFilteredTotalSeconds)}</span>
             </div>
@@ -1068,7 +1076,7 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
                   title={`${item.title}: ${formatDurationReadable(item.seconds)} (${Math.round(
                     item.percentage
                   )}%)`}
-                  className="h-full transition-all"
+                  className="h-full transition-[width] duration-300 ease-out"
                 />
               ))}
             </div>
@@ -1084,7 +1092,7 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
                     style={{ backgroundColor: item.color }}
                   />
                   <span>{item.title}</span>
-                  <span className="text-[10px] text-ink-muted dark:text-ink-muted font-bold">
+                  <span className="text-xs text-ink-muted dark:text-ink-muted font-bold">
                     ({localizeDigits(Math.round(item.percentage))}%)
                   </span>
                 </div>
@@ -1114,7 +1122,7 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
               return (
                 <div
                   key={log.id}
-                  className="p-3 sm:p-3.5 rounded-2xl bg-white dark:bg-surface-sunk border border-line dark:border-line flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-all hover:border-accent/50"
+                  className="p-3 sm:p-3.5 rounded-2xl bg-surface-raised dark:bg-surface-sunk border border-line dark:border-line flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition hover:border-accent/50"
                 >
                   <div className="flex items-start sm:items-center gap-2.5 flex-wrap min-w-0 flex-1">
                     {renderSpaceBadge(resolvedSpaceId)}
@@ -1124,7 +1132,7 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
                         {log.taskTitle || log.description || t('tracker.activeTimer')}
                       </div>
                       {log.taskTitle && log.description && (
-                        <div className="text-[11px] text-ink-muted dark:text-ink-muted break-words mt-0.5">
+                        <div className="text-xs text-ink-muted dark:text-ink-muted break-words mt-0.5">
                           {log.description}
                         </div>
                       )}
@@ -1137,22 +1145,24 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
                       <div className="text-xs font-bold text-ink dark:text-ink">
                         {formatDurationReadable(log.durationSeconds)}
                       </div>
-                      <div className="text-[10px] text-ink-muted dark:text-ink-muted">
+                      <div className="text-xs text-ink-muted dark:text-ink-muted">
                         {localizeDigits(log.date)}
                       </div>
                     </div>
 
                     <div className="flex items-center gap-1">
                       <button
+                        aria-label={t('tracker.continueTask')}
                         type="button"
                         onClick={() => handleResumeLog(log)}
-                        className="p-1.5 rounded-xl bg-surface-muted dark:bg-surface-muted text-accent-text dark:text-accent hover:bg-accent hover:text-accent-fg transition-colors cursor-pointer"
+                        className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center p-1.5 rounded-xl bg-surface-muted dark:bg-surface-muted text-accent-text dark:text-accent hover:bg-accent hover:text-accent-fg transition-colors cursor-pointer"
                         title={t('tracker.continueTask')}
                       >
                         <Play className="w-3.5 h-3.5 fill-current" />
                       </button>
 
                       <button
+                        aria-label={t('common.edit')}
                         type="button"
                         onClick={() => {
                           soundEngine.playPop();
@@ -1164,16 +1174,17 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
                           setEditLogDate(log.date);
                           setEditLogDesc(log.description || '');
                         }}
-                        className="p-1.5 rounded-xl hover:bg-surface-muted dark:hover:bg-surface-hover text-ink-muted dark:text-ink-muted hover:text-ink dark:hover:text-ink transition-colors cursor-pointer"
+                        className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center p-1.5 rounded-xl hover:bg-surface-muted dark:hover:bg-surface-hover text-ink-muted dark:text-ink-muted hover:text-ink dark:hover:text-ink transition-colors cursor-pointer"
                         title={t('common.edit')}
                       >
                         <Edit2 className="w-3.5 h-3.5" />
                       </button>
 
                       <button
+                        aria-label={t('common.delete')}
                         type="button"
                         onClick={() => setLogToDelete(log)}
-                        className="p-1.5 rounded-xl hover:bg-[#FEE2E2] dark:hover:bg-[#451A1A] text-ink-muted dark:text-ink-muted hover:text-[#EF4444] dark:hover:text-[#F2B8B5] transition-colors cursor-pointer"
+                        className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center p-1.5 rounded-xl hover:bg-danger-soft text-ink-muted dark:text-ink-muted hover:text-danger transition-colors cursor-pointer"
                         title={t('common.delete')}
                       >
                         <Trash2 className="w-3.5 h-3.5" />
@@ -1217,7 +1228,7 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
               <button
                 type="button"
                 onClick={handleOpenNewSpaceModal}
-                className="px-3.5 py-1.5 rounded-full bg-white dark:bg-surface-sunk border border-line-strong dark:border-line-strong text-xs font-bold text-ink dark:text-ink hover:bg-surface-muted dark:hover:bg-surface-hover flex items-center gap-1.5 transition-colors cursor-pointer shadow-2xs"
+                className="px-3.5 py-1.5 rounded-full bg-surface-raised dark:bg-surface-sunk border border-line-strong dark:border-line-strong text-xs font-bold text-ink dark:text-ink hover:bg-surface-muted dark:hover:bg-surface-hover flex items-center gap-1.5 transition-colors cursor-pointer shadow-2xs"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>{t('spaces.addSpace', 'New Space')}</span>
@@ -1227,7 +1238,7 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
             <button
               type="button"
               onClick={() => handleOpenNewTaskModal()}
-              className="px-3.5 py-1.5 rounded-full bg-accent hover:bg-accent-hover text-accent-fg text-xs font-bold shadow-xs flex items-center gap-1.5 transition-all cursor-pointer"
+              className="px-3.5 py-1.5 rounded-full press bg-accent hover:bg-accent-hover text-accent-fg text-xs font-bold shadow-xs flex items-center gap-1.5 transition cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>{t('tracker.addTask')}</span>
@@ -1237,7 +1248,7 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
 
         {/* Spaces & Tasks Cards Grid */}
         {visibleSpaceCards.length === 0 && !showUnassignedCard ? (
-          <div className="text-center py-8 px-4 rounded-[24px] bg-white dark:bg-surface border border-dashed border-line dark:border-line space-y-2.5">
+          <div className="text-center py-8 px-4 rounded-sheet bg-surface-raised dark:bg-surface border border-dashed border-line dark:border-line space-y-2.5">
             <div className="text-sm font-bold text-ink dark:text-ink">
               {t('spaces.emptyTitle', 'No spaces yet')}
             </div>
@@ -1263,7 +1274,7 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
               return (
                 <div
                   key={sp.id}
-                  className="p-5 rounded-[24px] bg-white dark:bg-surface border border-line dark:border-line space-y-4 flex flex-col justify-between"
+                  className="p-5 rounded-sheet bg-surface-raised dark:bg-surface border border-line dark:border-line space-y-4 flex flex-col justify-between"
                 >
                   {/* Space Header */}
                   <div className="flex items-start justify-between gap-3">
@@ -1278,7 +1289,7 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
                         <h4 className="text-sm font-bold text-ink dark:text-ink leading-tight break-words">
                           {sp.title}
                         </h4>
-                        <div className="text-[11px] text-ink-muted dark:text-ink-muted mt-1">
+                        <div className="text-xs text-ink-muted dark:text-ink-muted mt-1">
                           {t('tracker.totalTracked')}:{' '}
                           <span className="font-bold text-ink dark:text-ink">
                             {formatDurationReadable(sTotalSecs)}
@@ -1290,7 +1301,7 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
                     <button
                       type="button"
                       onClick={() => handleStartForSpace(sp.id)}
-                      className="px-2.5 py-1.5 rounded-xl bg-accent-tint hover:bg-accent text-accent-text-strong dark:text-accent-soft-bright hover:text-accent-fg border border-accent-border-soft text-[11px] font-bold inline-flex items-center gap-1 transition-colors shrink-0 cursor-pointer"
+                      className="px-2.5 py-1.5 rounded-xl bg-accent-tint hover:bg-accent text-accent-text-strong dark:text-accent-soft-bright hover:text-accent-fg border border-accent-border-soft text-xs font-bold inline-flex items-center gap-1 transition-colors shrink-0 cursor-pointer"
                       title={t('tracker.startTracking')}
                     >
                       <Play className="w-3 h-3 fill-current" />
@@ -1300,7 +1311,7 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
 
                   {/* Tasks inside Space */}
                   <div className="space-y-2.5 flex-1">
-                    <div className="text-[11px] font-bold uppercase tracking-wider text-ink-muted dark:text-ink-muted">
+                    <div className="text-xs font-bold uppercase tracking-wider text-ink-muted dark:text-ink-muted">
                       {t('tracker.tasks')} ({localizeDigits(sTasks.length)})
                     </div>
 
@@ -1317,7 +1328,7 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
                           return (
                             <div
                               key={task.id}
-                              className="p-2.5 rounded-xl border flex items-center justify-between gap-2.5 transition-all bg-white dark:bg-surface-sunk border-line dark:border-line hover:border-accent/50"
+                              className="p-2.5 rounded-xl border flex items-center justify-between gap-2.5 transition bg-surface-raised dark:bg-surface-sunk border-line dark:border-line hover:border-accent/50"
                             >
                               <div className="flex items-center gap-2 min-w-0 flex-1">
                                 <span
@@ -1331,7 +1342,7 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
 
                               <div className="flex items-center gap-1 shrink-0">
                                 {taskSecs > 0 && (
-                                  <span className="text-[10px] font-bold text-ink-muted dark:text-ink-muted px-1.5 py-0.5 rounded-md bg-surface-muted dark:bg-surface-muted whitespace-nowrap">
+                                  <span className="text-xs font-bold text-ink-muted dark:text-ink-muted px-1.5 py-0.5 rounded-md bg-surface-muted dark:bg-surface-muted whitespace-nowrap">
                                     {formatDurationReadable(taskSecs)}
                                   </span>
                                 )}
@@ -1339,7 +1350,7 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
                                 <button
                                   type="button"
                                   onClick={() => handleOpenEditTaskModal(task)}
-                                  className="p-1.5 rounded-lg hover:bg-surface-muted dark:hover:bg-surface-muted text-ink-muted dark:text-ink-muted hover:text-ink dark:hover:text-ink transition-colors cursor-pointer"
+                                  className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center p-1.5 rounded-lg hover:bg-surface-muted dark:hover:bg-surface-muted text-ink-muted dark:text-ink-muted hover:text-ink dark:hover:text-ink transition-colors cursor-pointer"
                                   title={t('tracker.editTask')}
                                   aria-label={t('tracker.editTask')}
                                 >
@@ -1349,7 +1360,7 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
                                 <button
                                   type="button"
                                   onClick={() => setTaskToDelete(task)}
-                                  className="p-1.5 rounded-lg hover:bg-[#FEE2E2] dark:hover:bg-[#451A1A] text-ink-muted dark:text-ink-muted hover:text-[#EF4444] dark:hover:text-[#F2B8B5] transition-colors cursor-pointer"
+                                  className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center p-1.5 rounded-lg hover:bg-danger-soft text-ink-muted dark:text-ink-muted hover:text-danger transition-colors cursor-pointer"
                                   title={t('tracker.deleteTask')}
                                   aria-label={t('tracker.deleteTask')}
                                 >
@@ -1359,7 +1370,7 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
                                 <button
                                   type="button"
                                   onClick={() => handleStartForTask(task)}
-                                  className="px-2.5 py-1 rounded-lg bg-accent-tint hover:bg-accent text-accent-text-strong dark:text-accent-soft-bright hover:text-accent-fg border border-accent-border-soft text-[11px] font-bold flex items-center gap-1 transition-all whitespace-nowrap cursor-pointer"
+                                  className="px-2.5 py-1 rounded-lg bg-accent-tint hover:bg-accent text-accent-text-strong dark:text-accent-soft-bright hover:text-accent-fg border border-accent-border-soft text-xs font-bold flex items-center gap-1 transition whitespace-nowrap cursor-pointer"
                                   title={t('tracker.startForTask')}
                                 >
                                   <Play className="w-2.5 h-2.5 fill-current" />
@@ -1400,7 +1411,7 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
                       type="button"
                       onClick={() => handleAddInlineTask(sp.id)}
                       disabled={!(inlineTaskInputs[sp.id] || '').trim()}
-                      className="min-h-[40px] px-3 py-2 rounded-xl bg-accent hover:bg-accent-hover disabled:opacity-40 text-accent-fg text-xs font-bold inline-flex items-center gap-1 transition-colors shrink-0 cursor-pointer"
+                      className="min-h-[40px] px-3 py-2 rounded-xl press bg-accent hover:bg-accent-hover disabled:opacity-40 text-accent-fg text-xs font-bold inline-flex items-center gap-1 transition-colors shrink-0 cursor-pointer"
                       aria-label={t('tracker.addTask')}
                       title={t('tracker.addTask')}
                     >
@@ -1414,7 +1425,7 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
 
             {/* Optional General (No Space) Tasks Card */}
             {showUnassignedCard && (
-              <div className="p-5 rounded-[24px] bg-white dark:bg-surface border border-line dark:border-line space-y-4 flex flex-col justify-between">
+              <div className="p-5 rounded-sheet bg-surface-raised dark:bg-surface border border-line dark:border-line space-y-4 flex flex-col justify-between">
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex items-start gap-3 min-w-0 flex-1">
                     <div className="w-10 h-10 rounded-2xl bg-surface-muted dark:bg-surface-sunk border border-line dark:border-line flex items-center justify-center text-ink-muted dark:text-ink-muted shrink-0">
@@ -1424,7 +1435,7 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
                       <h4 className="text-sm font-bold text-ink dark:text-ink leading-tight">
                         {t('tracker.noSpace', 'General (No Space)')}
                       </h4>
-                      <div className="text-[11px] text-ink-muted dark:text-ink-muted mt-1">
+                      <div className="text-xs text-ink-muted dark:text-ink-muted mt-1">
                         {t('tracker.totalTracked')}:{' '}
                         <span className="font-bold text-ink dark:text-ink">
                           {formatDurationReadable(
@@ -1440,7 +1451,7 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
                   <button
                     type="button"
                     onClick={() => handleStartForSpace(undefined)}
-                    className="px-2.5 py-1.5 rounded-xl bg-accent-tint hover:bg-accent text-accent-text-strong dark:text-accent-soft-bright hover:text-accent-fg border border-accent-border-soft text-[11px] font-bold inline-flex items-center gap-1 transition-colors shrink-0 cursor-pointer"
+                    className="px-2.5 py-1.5 rounded-xl bg-accent-tint hover:bg-accent text-accent-text-strong dark:text-accent-soft-bright hover:text-accent-fg border border-accent-border-soft text-xs font-bold inline-flex items-center gap-1 transition-colors shrink-0 cursor-pointer"
                     title={t('tracker.startTracking')}
                   >
                     <Play className="w-3 h-3 fill-current" />
@@ -1449,7 +1460,7 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
                 </div>
 
                 <div className="space-y-2.5 flex-1">
-                  <div className="text-[11px] font-bold uppercase tracking-wider text-ink-muted dark:text-ink-muted">
+                  <div className="text-xs font-bold uppercase tracking-wider text-ink-muted dark:text-ink-muted">
                     {t('tracker.tasks')} ({localizeDigits(unassignedTasks.length)})
                   </div>
 
@@ -1466,7 +1477,7 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
                         return (
                           <div
                             key={task.id}
-                            className="p-2.5 rounded-xl border flex items-center justify-between gap-2.5 transition-all bg-white dark:bg-surface-sunk border-line dark:border-line hover:border-accent/50"
+                            className="p-2.5 rounded-xl border flex items-center justify-between gap-2.5 transition bg-surface-raised dark:bg-surface-sunk border-line dark:border-line hover:border-accent/50"
                           >
                             <div className="flex items-center gap-2 min-w-0 flex-1">
                               <span
@@ -1480,22 +1491,24 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
 
                             <div className="flex items-center gap-1 shrink-0">
                               {taskSecs > 0 && (
-                                <span className="text-[10px] font-bold text-ink-muted dark:text-ink-muted px-1.5 py-0.5 rounded-md bg-surface-muted dark:bg-surface-muted whitespace-nowrap">
+                                <span className="text-xs font-bold text-ink-muted dark:text-ink-muted px-1.5 py-0.5 rounded-md bg-surface-muted dark:bg-surface-muted whitespace-nowrap">
                                   {formatDurationReadable(taskSecs)}
                                 </span>
                               )}
                               <button
+                                aria-label={t('tracker.editTask')}
                                 type="button"
                                 onClick={() => handleOpenEditTaskModal(task)}
-                                className="p-1.5 rounded-lg hover:bg-surface-muted dark:hover:bg-surface-muted text-ink-muted dark:text-ink-muted hover:text-ink dark:hover:text-ink transition-colors cursor-pointer"
+                                className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center p-1.5 rounded-lg hover:bg-surface-muted dark:hover:bg-surface-muted text-ink-muted dark:text-ink-muted hover:text-ink dark:hover:text-ink transition-colors cursor-pointer"
                                 title={t('tracker.editTask')}
                               >
                                 <Edit2 className="w-3 h-3" />
                               </button>
                               <button
+                                aria-label={t('tracker.deleteTask')}
                                 type="button"
                                 onClick={() => setTaskToDelete(task)}
-                                className="p-1.5 rounded-lg hover:bg-[#FEE2E2] dark:hover:bg-[#451A1A] text-ink-muted dark:text-ink-muted hover:text-[#EF4444] dark:hover:text-[#F2B8B5] transition-colors cursor-pointer"
+                                className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center p-1.5 rounded-lg hover:bg-danger-soft text-ink-muted dark:text-ink-muted hover:text-danger transition-colors cursor-pointer"
                                 title={t('tracker.deleteTask')}
                               >
                                 <Trash2 className="w-3 h-3" />
@@ -1503,7 +1516,7 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
                               <button
                                 type="button"
                                 onClick={() => handleStartForTask(task)}
-                                className="px-2.5 py-1 rounded-lg bg-accent-tint hover:bg-accent text-accent-text-strong dark:text-accent-soft-bright hover:text-accent-fg border border-accent-border-soft text-[11px] font-bold flex items-center gap-1 transition-all whitespace-nowrap cursor-pointer"
+                                className="px-2.5 py-1 rounded-lg bg-accent-tint hover:bg-accent text-accent-text-strong dark:text-accent-soft-bright hover:text-accent-fg border border-accent-border-soft text-xs font-bold flex items-center gap-1 transition whitespace-nowrap cursor-pointer"
                                 title={t('tracker.startForTask')}
                               >
                                 <Play className="w-2.5 h-2.5 fill-current" />
@@ -1546,7 +1559,7 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
                     type="button"
                     onClick={() => handleAddInlineTask(UNASSIGNED_KEY)}
                     disabled={!(inlineTaskInputs[UNASSIGNED_KEY] || '').trim()}
-                    className="min-h-[40px] px-3 py-2 rounded-xl bg-accent hover:bg-accent-hover disabled:opacity-40 text-accent-fg text-xs font-bold inline-flex items-center gap-1 transition-colors shrink-0 cursor-pointer"
+                    className="min-h-[40px] px-3 py-2 rounded-xl press bg-accent hover:bg-accent-hover disabled:opacity-40 text-accent-fg text-xs font-bold inline-flex items-center gap-1 transition-colors shrink-0 cursor-pointer"
                     aria-label={t('tracker.addTask')}
                     title={t('tracker.addTask')}
                   >
@@ -1565,8 +1578,9 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
         {isTaskModalOpen && (
           <div
             dir={isRtl ? 'rtl' : 'ltr'}
-            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs text-start"
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 text-start"
           >
+            <motion.div aria-hidden="true" {...presetProps('backdrop')} className="absolute inset-0 -z-10 bg-black/45 backdrop-blur-xs" />
             <motion.form
               onSubmit={(e) => {
                 e.preventDefault();
@@ -1578,11 +1592,8 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
                 }
                 handleSaveTaskModal(e);
               }}
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={FADE_TRANSITION}
-              className="w-full max-w-lg max-h-[90vh] overflow-y-auto p-5 sm:p-6 rounded-[28px] bg-white dark:bg-surface border border-line dark:border-line shadow-2xl space-y-5"
+              {...presetProps('dialog')}
+              className="w-full max-w-lg max-h-[90vh] overflow-y-auto p-5 sm:p-6 rounded-card bg-surface-raised dark:bg-surface border border-line dark:border-line shadow-2xl space-y-5"
               role="dialog"
               aria-modal="true"
               aria-label={editingTask ? t('tracker.editTask') : t('tracker.addTask')}
@@ -1596,7 +1607,7 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
                     <button
                       type="button"
                       onClick={() => handleSaveTaskModal()}
-                      className="min-h-[32px] px-2.5 py-1 rounded-xl bg-accent-tint dark:bg-accent-tint hover:bg-accent hover:text-accent-fg text-accent-text-strong dark:text-accent text-[11px] font-bold flex items-center gap-1 transition-colors cursor-pointer"
+                      className="min-h-[32px] px-2.5 py-1 rounded-xl bg-accent-tint dark:bg-accent-tint hover:bg-accent hover:text-accent-fg text-accent-text-strong dark:text-accent text-xs font-bold flex items-center gap-1 transition-colors cursor-pointer"
                     >
                       <Check className="w-3 h-3 stroke-[2.5]" />
                       <span>{t('common.saveNow', 'Save now')}</span>
@@ -1685,7 +1696,7 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
                       className={`min-h-[42px] px-5 py-2 rounded-full text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-40 ${
                         editingTask
                           ? 'bg-surface-muted dark:bg-surface-sunk border border-line-strong dark:border-line-strong hover:bg-surface-hover text-ink dark:text-ink'
-                          : 'bg-accent hover:bg-accent-hover text-accent-fg shadow-md'
+                          : 'press bg-accent hover:bg-accent-hover text-accent-fg shadow-md'
                       }`}
                     >
                       <span>{t('common.next', 'Next')}</span>
@@ -1698,7 +1709,7 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
                       type="button"
                       onClick={() => handleSaveTaskModal()}
                       disabled={!taskTitleInput.trim()}
-                      className="min-h-[42px] px-6 py-2 rounded-full bg-accent hover:bg-accent-hover disabled:opacity-40 text-accent-fg text-xs font-bold shadow-md inline-flex items-center gap-1.5 cursor-pointer"
+                      className="min-h-[42px] px-6 py-2 rounded-full press bg-accent hover:bg-accent-hover disabled:opacity-40 text-accent-fg text-xs font-bold shadow-md inline-flex items-center gap-1.5 cursor-pointer"
                     >
                       <Check className="w-3.5 h-3.5 stroke-[2.5]" />
                       <span>{editingTask ? t('common.save') : t('tracker.addTask')}</span>
@@ -1716,8 +1727,9 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
         {isNewSpaceModalOpen && onAddSpaceItem && (
           <div
             dir={isRtl ? 'rtl' : 'ltr'}
-            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs text-start"
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 text-start"
           >
+            <motion.div aria-hidden="true" {...presetProps('backdrop')} className="absolute inset-0 -z-10 bg-black/45 backdrop-blur-xs" />
             <motion.form
               onSubmit={(e) => {
                 e.preventDefault();
@@ -1729,11 +1741,8 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
                 }
                 handleCreateSpace();
               }}
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={FADE_TRANSITION}
-              className="w-full max-w-lg max-h-[90vh] overflow-y-auto p-5 sm:p-6 rounded-[28px] bg-white dark:bg-surface border border-line dark:border-line shadow-2xl space-y-5"
+              {...presetProps('dialog')}
+              className="w-full max-w-lg max-h-[90vh] overflow-y-auto p-5 sm:p-6 rounded-card bg-surface-raised dark:bg-surface border border-line dark:border-line shadow-2xl space-y-5"
               role="dialog"
               aria-modal="true"
               aria-label={t('spaces.addSpace', 'New Space')}
@@ -1760,7 +1769,7 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
                     <button
                       type="button"
                       onClick={() => handleCreateSpace()}
-                      className="min-h-[32px] px-2.5 py-1 rounded-xl bg-accent-tint dark:bg-accent-tint hover:bg-accent hover:text-accent-fg text-accent-text-strong dark:text-accent text-[11px] font-bold flex items-center gap-1 transition-colors cursor-pointer"
+                      className="min-h-[32px] px-2.5 py-1 rounded-xl bg-accent-tint dark:bg-accent-tint hover:bg-accent hover:text-accent-fg text-accent-text-strong dark:text-accent text-xs font-bold flex items-center gap-1 transition-colors cursor-pointer"
                     >
                       <Check className="w-3 h-3 stroke-[2.5]" />
                       <span>{t('common.saveNow', 'Save now')}</span>
@@ -1915,7 +1924,7 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
                       setNewSpaceStep((s) => s + 1);
                     }}
                     disabled={!newSpaceTitleInput.trim()}
-                    className="min-h-[42px] px-6 py-2 rounded-full bg-accent hover:bg-accent-hover disabled:opacity-40 text-accent-fg text-xs font-bold shadow-md inline-flex items-center gap-1.5 cursor-pointer"
+                    className="min-h-[42px] px-6 py-2 rounded-full press bg-accent hover:bg-accent-hover disabled:opacity-40 text-accent-fg text-xs font-bold shadow-md inline-flex items-center gap-1.5 cursor-pointer"
                   >
                     <span>{t('common.next', 'Next')}</span>
                     <ArrowRight className="w-3.5 h-3.5 rtl:rotate-180" />
@@ -1924,7 +1933,7 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
                   <button
                     type="submit"
                     disabled={!newSpaceTitleInput.trim()}
-                    className="min-h-[42px] px-6 py-2 rounded-full bg-accent hover:bg-accent-hover disabled:opacity-40 text-accent-fg text-xs font-bold shadow-md inline-flex items-center gap-1.5 cursor-pointer"
+                    className="min-h-[42px] px-6 py-2 rounded-full press bg-accent hover:bg-accent-hover disabled:opacity-40 text-accent-fg text-xs font-bold shadow-md inline-flex items-center gap-1.5 cursor-pointer"
                   >
                     <Check className="w-3.5 h-3.5 stroke-[2.5]" />
                     <span>{t('spaces.createSpace', 'Add Space')}</span>
@@ -1941,8 +1950,9 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
         {isManualModalOpen && (
           <div
             dir={isRtl ? 'rtl' : 'ltr'}
-            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-xs text-start"
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 text-start"
           >
+            <motion.div aria-hidden="true" {...presetProps('backdrop')} className="absolute inset-0 -z-10 bg-black/40 backdrop-blur-xs" />
             <motion.form
               onSubmit={(e) => {
                 e.preventDefault();
@@ -1954,11 +1964,8 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
                 }
                 handleSaveManualLog();
               }}
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={FADE_TRANSITION}
-              className="w-full max-w-md p-6 rounded-[28px] bg-white dark:bg-surface border border-line dark:border-line shadow-2xl space-y-5 max-h-[92vh] overflow-y-auto"
+              {...presetProps('dialog')}
+              className="w-full max-w-md p-6 rounded-card bg-surface-raised dark:bg-surface border border-line dark:border-line shadow-2xl space-y-5 max-h-[92vh] overflow-y-auto"
               role="dialog"
               aria-modal="true"
               aria-label={t('tracker.manualEntry')}
@@ -1972,7 +1979,7 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
                     <button
                       type="button"
                       onClick={handleSaveManualLog}
-                      className="min-h-[32px] px-2.5 py-1 rounded-xl bg-accent-tint dark:bg-accent-tint hover:bg-accent hover:text-accent-fg text-accent-text-strong dark:text-accent text-[11px] font-bold flex items-center gap-1 transition-colors cursor-pointer"
+                      className="min-h-[32px] px-2.5 py-1 rounded-xl bg-accent-tint dark:bg-accent-tint hover:bg-accent hover:text-accent-fg text-accent-text-strong dark:text-accent text-xs font-bold flex items-center gap-1 transition-colors cursor-pointer"
                     >
                       <Check className="w-3 h-3 stroke-[2.5]" />
                       <span>{t('common.saveNow', 'Save now')}</span>
@@ -2165,7 +2172,7 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
                       setManualStep(Math.min(manualStepIds.length - 1, safeManualStep + 1));
                     }}
                     disabled={activeManualStep === 'duration' && manualMinutes <= 0}
-                    className="min-h-[42px] px-6 py-2 rounded-full bg-accent hover:bg-accent-hover disabled:opacity-40 text-accent-fg text-xs font-bold shadow-md inline-flex items-center gap-1.5 cursor-pointer"
+                    className="min-h-[42px] px-6 py-2 rounded-full press bg-accent hover:bg-accent-hover disabled:opacity-40 text-accent-fg text-xs font-bold shadow-md inline-flex items-center gap-1.5 cursor-pointer"
                   >
                     <span>{t('common.next', 'Next')}</span>
                     <ArrowRight className="w-3.5 h-3.5 rtl:rotate-180" />
@@ -2174,7 +2181,7 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
                   <button
                     type="submit"
                     disabled={manualMinutes <= 0}
-                    className="min-h-[42px] px-6 py-2 rounded-full bg-accent hover:bg-accent-hover disabled:opacity-50 text-accent-fg text-xs font-bold shadow-md inline-flex items-center gap-1.5 cursor-pointer"
+                    className="min-h-[42px] px-6 py-2 rounded-full press bg-accent hover:bg-accent-hover disabled:opacity-50 text-accent-fg text-xs font-bold shadow-md inline-flex items-center gap-1.5 cursor-pointer"
                   >
                     <Check className="w-3.5 h-3.5 stroke-[2.5]" />
                     <span>{t('tracker.saveEntry')}</span>
@@ -2191,8 +2198,9 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
         {editingLog && (
           <div
             dir={isRtl ? 'rtl' : 'ltr'}
-            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-xs text-start"
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 text-start"
           >
+            <motion.div aria-hidden="true" {...presetProps('backdrop')} className="absolute inset-0 -z-10 bg-black/40 backdrop-blur-xs" />
             <motion.form
               onSubmit={(e) => {
                 e.preventDefault();
@@ -2204,11 +2212,8 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
                 }
                 handleSaveEditLog();
               }}
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={FADE_TRANSITION}
-              className="w-full max-w-md p-6 rounded-[28px] bg-white dark:bg-surface border border-line dark:border-line shadow-2xl space-y-5 max-h-[92vh] overflow-y-auto"
+              {...presetProps('dialog')}
+              className="w-full max-w-md p-6 rounded-card bg-surface-raised dark:bg-surface border border-line dark:border-line shadow-2xl space-y-5 max-h-[92vh] overflow-y-auto"
               role="dialog"
               aria-modal="true"
               aria-label={t('tracker.editLog')}
@@ -2414,7 +2419,7 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
                     type="button"
                     onClick={handleSaveEditLog}
                     disabled={editLogDurationMins <= 0}
-                    className="min-h-[42px] px-6 py-2 rounded-full bg-accent hover:bg-accent-hover disabled:opacity-40 text-accent-fg text-xs font-bold shadow-md inline-flex items-center gap-1.5 cursor-pointer"
+                    className="min-h-[42px] px-6 py-2 rounded-full press bg-accent hover:bg-accent-hover disabled:opacity-40 text-accent-fg text-xs font-bold shadow-md inline-flex items-center gap-1.5 cursor-pointer"
                   >
                     <Check className="w-3.5 h-3.5 stroke-[2.5]" />
                     <span>{t('common.save')}</span>
@@ -2429,16 +2434,14 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
       {/* Modal: Delete Task Confirmation */}
       <AnimatePresence>
         {taskToDelete && (
-          <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs">
+          <div className="fixed inset-0 z-[60] flex items-center justify-center p-4">
+            <motion.div aria-hidden="true" {...presetProps('backdrop')} className="absolute inset-0 -z-10 bg-black/50 backdrop-blur-xs" />
             <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={FADE_TRANSITION}
-              className="w-full max-w-sm p-6 rounded-[28px] bg-white dark:bg-surface border border-line dark:border-line shadow-2xl space-y-5"
+              {...presetProps('dialog')}
+              className="w-full max-w-sm p-6 rounded-card bg-surface-raised dark:bg-surface border border-line dark:border-line shadow-2xl space-y-5"
             >
               <div className="flex items-start gap-3">
-                <div className="w-10 h-10 rounded-full bg-[#FEE2E2] dark:bg-[#451A1A] text-[#EF4444] dark:text-[#F2B8B5] flex items-center justify-center shrink-0">
+                <div className="w-10 h-10 rounded-full bg-danger-soft text-danger flex items-center justify-center shrink-0">
                   <AlertTriangle className="w-5 h-5" />
                 </div>
                 <div className="space-y-1">
@@ -2482,16 +2485,14 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
       {/* Modal: Delete Log Confirmation */}
       <AnimatePresence>
         {logToDelete && (
-          <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs">
+          <div className="fixed inset-0 z-[60] flex items-center justify-center p-4">
+            <motion.div aria-hidden="true" {...presetProps('backdrop')} className="absolute inset-0 -z-10 bg-black/50 backdrop-blur-xs" />
             <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={FADE_TRANSITION}
-              className="w-full max-w-sm p-6 rounded-[28px] bg-white dark:bg-surface border border-line dark:border-line shadow-2xl space-y-5"
+              {...presetProps('dialog')}
+              className="w-full max-w-sm p-6 rounded-card bg-surface-raised dark:bg-surface border border-line dark:border-line shadow-2xl space-y-5"
             >
               <div className="flex items-start gap-3">
-                <div className="w-10 h-10 rounded-full bg-[#FEE2E2] dark:bg-[#451A1A] text-[#EF4444] dark:text-[#F2B8B5] flex items-center justify-center shrink-0">
+                <div className="w-10 h-10 rounded-full bg-danger-soft text-danger flex items-center justify-center shrink-0">
                   <AlertTriangle className="w-5 h-5" />
                 </div>
                 <div className="space-y-1">
@@ -2508,7 +2509,7 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
                 <div className="text-xs font-bold text-ink dark:text-ink truncate">
                   {logToDelete.taskTitle || logToDelete.description || t('tracker.activeTimer')}
                 </div>
-                <div className="text-[11px] text-ink-muted dark:text-ink-muted">
+                <div className="text-xs text-ink-muted dark:text-ink-muted">
                   {formatDurationReadable(logToDelete.durationSeconds)} •{' '}
                   {localizeDigits(logToDelete.date)}
                 </div>
