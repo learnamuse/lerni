@@ -23,8 +23,13 @@ export default defineConfig(() => {
             if (!id.includes('node_modules')) return undefined;
             if (/[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/.test(id)) return 'vendor-react';
             if (/[\\/]node_modules[\\/](motion|framer-motion|motion-dom|motion-utils)[\\/]/.test(id)) return 'vendor-motion';
+            // One icon chunk instead of a sub-1 KB chunk per icon shared between lazy sections.
+            if (/[\\/]node_modules[\\/]lucide-react[\\/]/.test(id)) return 'vendor-icons';
             return undefined;
           },
+          // Fold tiny shared chunks (helpers, small modals) into their importers: fewer requests
+          // through the CDN on a cold start, each of which can time out on its own.
+          experimentalMinChunkSize: 20_000,
         },
       },
     },

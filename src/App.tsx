@@ -102,14 +102,21 @@ export default function App() {
 
   // Warm the remaining section/modal chunks once the browser is idle so later navigation is instant.
   useEffect(() => {
-    const prefetch = () => PREFETCH_LOADERS.forEach((load) => { load().catch(() => {}); });
+    // One at a time: a burst of parallel chunk requests is what makes the CDN time out on a cold cache.
+    let cancelled = false;
+    const prefetch = async () => {
+      for (const load of PREFETCH_LOADERS) {
+        if (cancelled) return;
+        await load().catch(() => {});
+      }
+    };
     const w = window as Window & { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number; cancelIdleCallback?: (id: number) => void };
     if (typeof w.requestIdleCallback === 'function') {
-      const id = w.requestIdleCallback(prefetch, { timeout: 3000 });
-      return () => w.cancelIdleCallback?.(id);
+      const id = w.requestIdleCallback(() => { void prefetch(); }, { timeout: 3000 });
+      return () => { cancelled = true; w.cancelIdleCallback?.(id); };
     }
-    const timer = window.setTimeout(prefetch, 1500);
-    return () => window.clearTimeout(timer);
+    const timer = window.setTimeout(() => { void prefetch(); }, 1500);
+    return () => { cancelled = true; window.clearTimeout(timer); };
   }, []);
 
   const hasOpenedParalysis = useLatch(isParalysisOpen);

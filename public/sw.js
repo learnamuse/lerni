@@ -84,15 +84,18 @@ self.addEventListener('install', (event) => {
         const url = new URL(match[1], INDEX_URL);
         if (url.origin === self.location.origin) assetUrls.add(url.href);
       }
-      await Promise.all(
-        [...assetUrls].map(async (url) => {
+      // A few at a time, not all at once: a burst of parallel origin fetches makes the CDN time out.
+      const queue = [...assetUrls];
+      const worker = async () => {
+        for (let url = queue.shift(); url; url = queue.shift()) {
           try {
             const cached = await caches.match(url); // reuse unchanged hashed files from the previous build
             const res = cached || (await fetch(url, { credentials: 'same-origin' }));
             await putSafe(ASSET_CACHE, url, res);
           } catch {}
-        })
-      );
+        }
+      };
+      await Promise.all(Array.from({ length: 4 }, worker));
 
       try {
         const fontCss = await fetch(FONT_CSS_URL, { mode: 'cors' });
