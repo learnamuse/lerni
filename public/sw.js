@@ -4,7 +4,7 @@
 //   - Navigations / index.html: network-first (revalidated, bypasses HTTP cache), cache fallback offline.
 //   - Hashed build assets (assets/*): cache-first (immutable filenames).
 //   - Other same-origin static files (icons, manifest): stale-while-revalidate.
-//   - Google Fonts: CSS stale-while-revalidate, font files cache-first, in a long-lived cache.
+//   - Fonts are self-hosted under assets/ (precached, cache-first like other hashed assets).
 //   - sw.js itself, non-GET, opaque and error responses are never cached.
 //
 // BUILD_ID and PRECACHE_ASSETS are replaced at build time by scripts/stamp-sw.mjs (run from `npm run build`). Every deploy with
@@ -17,8 +17,8 @@ const PRECACHE_ASSETS = [/*__LERNI_PRECACHE__*/];
 const PREFIX = 'lerni-';
 const SHELL_CACHE = `${PREFIX}shell-${BUILD_ID}`;
 const ASSET_CACHE = `${PREFIX}assets-${BUILD_ID}`;
-const FONT_CACHE = `${PREFIX}fonts-v1`; // cross-deploy; font URLs are versioned by Google
-const KEEP_CACHES = [SHELL_CACHE, ASSET_CACHE, FONT_CACHE];
+// The old cross-deploy Google Fonts cache ('lerni-fonts-v1') is not kept, so activate deletes it.
+const KEEP_CACHES = [SHELL_CACHE, ASSET_CACHE];
 
 // Resolve everything against the SW scope so the app works under any deploy base path.
 const SCOPE = new URL(self.registration.scope);
@@ -28,9 +28,6 @@ const SW_URL = new URL(self.location.href);
 SW_URL.search = '';
 
 const SHELL_URLS = [scoped('manifest.json'), scoped('icon.svg')];
-const FONT_CSS_URL =
-  'https://fonts.googleapis.com/css2?family=Vazirmatn:wght@100..900&display=swap';
-const FONT_ORIGINS = ['https://fonts.googleapis.com', 'https://fonts.gstatic.com'];
 
 const isGoodResponse = (response) =>
   !!response && response.ok && response.status === 200 && response.type !== 'opaque' && response.type !== 'opaqueredirect';
@@ -97,10 +94,6 @@ self.addEventListener('install', (event) => {
       };
       await Promise.all(Array.from({ length: 4 }, worker));
 
-      try {
-        const fontCss = await fetch(FONT_CSS_URL, { mode: 'cors' });
-        await putSafe(FONT_CACHE, FONT_CSS_URL, fontCss);
-      } catch {}
       // No skipWaiting() here: the page decides when to activate (see SKIP_WAITING below),
       // so a running tab never has its old lazy chunks pulled from under it.
     })()
@@ -218,12 +211,5 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  if (FONT_ORIGINS.includes(url.origin)) {
-    if (url.origin === 'https://fonts.gstatic.com') {
-      event.respondWith(cacheFirst(request, FONT_CACHE));
-    } else {
-      event.respondWith(staleWhileRevalidate(event, FONT_CACHE));
-    }
-  }
   // All other cross-origin requests (AI endpoints etc.) pass through untouched.
 });
