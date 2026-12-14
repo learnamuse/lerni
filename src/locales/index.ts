@@ -1,5 +1,7 @@
+// English is bundled: it is the fallback for every missing key and the source of TranslationKey.
+// Other locales are separate chunks loaded on demand (see loadLocale), so a user only downloads
+// the dictionary they use.
 import en from './en.json';
-import fa from './fa.json';
 import type { Language } from '../types';
 
 export interface LocaleMeta {
@@ -41,8 +43,7 @@ export const DEFAULT_LOCALE: Language = 'en';
  * --------------------
  * To add a new language:
  *   1. Copy `src/locales/en.json` to `src/locales/<code>.json` and translate the values.
- *   2. Import the JSON file at the top of this file.
- *   3. Add an entry to `SUPPORTED_LOCALES` and `TRANSLATIONS` below.
+ *   2. Add an entry to `SUPPORTED_LOCALES` and a loader to `LOCALE_LOADERS` below.
  */
 export const SUPPORTED_LOCALES: LocaleMeta[] = [
   {
@@ -77,9 +78,38 @@ export const SUPPORTED_LOCALES: LocaleMeta[] = [
   },
 ];
 
+/** Loaded dictionaries. Starts with English only; loadLocale() adds the others. */
 export const TRANSLATIONS: Record<string, TranslationDictionary> = {
   en,
-  fa,
+};
+
+const LOCALE_LOADERS: Record<string, () => Promise<{ default: TranslationDictionary }>> = {
+  fa: () => import('./fa.json'),
+};
+
+const pendingLoads: Record<string, Promise<void>> = {};
+
+export const isLocaleLoaded = (lang?: string): boolean =>
+  !!lang && Object.prototype.hasOwnProperty.call(TRANSLATIONS, lang);
+
+/**
+ * Loads a locale's dictionary into TRANSLATIONS. Resolves (never rejects) once it is available,
+ * or immediately if it is already loaded or unknown; on a network failure the UI falls back to
+ * English and a later call retries.
+ */
+export const loadLocale = (lang?: string): Promise<void> => {
+  if (!lang || isLocaleLoaded(lang) || !LOCALE_LOADERS[lang]) return Promise.resolve();
+  if (!pendingLoads[lang]) {
+    pendingLoads[lang] = LOCALE_LOADERS[lang]()
+      .then((mod) => {
+        TRANSLATIONS[lang] = mod.default;
+      })
+      .catch(() => {})
+      .finally(() => {
+        delete pendingLoads[lang];
+      });
+  }
+  return pendingLoads[lang];
 };
 
 const LOCALE_META_MAP: Record<string, LocaleMeta> = Object.fromEntries(
@@ -87,7 +117,7 @@ const LOCALE_META_MAP: Record<string, LocaleMeta> = Object.fromEntries(
 );
 
 export const isSupportedLocale = (lang: unknown): lang is string => {
-  return typeof lang === 'string' && Object.prototype.hasOwnProperty.call(TRANSLATIONS, lang);
+  return typeof lang === 'string' && Object.prototype.hasOwnProperty.call(LOCALE_META_MAP, lang);
 };
 
 export const getLocaleMeta = (lang?: Language): LocaleMeta => {

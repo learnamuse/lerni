@@ -11,6 +11,7 @@ import { storage, getTodayDateString } from './utils/storage';
 import { soundEngine } from './utils/audioSynth';
 import { applyThemeToDocument, DEFAULT_ACCENT_COLOR } from './utils/themeColors';
 import { I18nProvider, DEFAULT_LOCALE, getLocaleMeta, isRTL, translate } from './utils/i18n';
+import { isLocaleLoaded, loadLocale } from './locales';
 import { UiPrefsProvider } from './utils/uiPrefs';
 import { usePrefersReducedMotion, setRuntimeMotionState, getMotionPresets, presence, TRANSITION } from './utils/motion';
 import { Navigation } from './components/Navigation';
@@ -221,11 +222,19 @@ export default function App() {
 
   // Persist State
   const handleUpdatePrefs = (updated: Partial<UserPreferences>) => {
-    setPrefs((prev) => {
-      const next = { ...prev, ...updated };
-      storage.savePreferences(next);
-      return next;
-    });
+    const apply = () =>
+      setPrefs((prev) => {
+        const next = { ...prev, ...updated };
+        storage.savePreferences(next);
+        return next;
+      });
+    // Switching to a language whose dictionary is not loaded yet: keep the current language on
+    // screen until it arrives, then switch everything at once (calls stay in order).
+    if (updated.language && !isLocaleLoaded(updated.language)) {
+      void loadLocale(updated.language).then(apply);
+    } else {
+      apply();
+    }
   };
 
   const handleSendSingleToJournal = (entry: Partial<BujoEntry>) => {
@@ -361,7 +370,10 @@ export default function App() {
   const [dataVersion, setDataVersion] = useState(0);
 
   const handleReloadAllData = () => {
-    setPrefs(storage.getPreferences());
+    const nextPrefs = storage.getPreferences();
+    // An imported backup may use a language that is not loaded yet.
+    void loadLocale(nextPrefs.language).then(() => setPrefs(storage.getPreferences()));
+    setPrefs(nextPrefs);
     setBrainDumpItems(storage.getBrainDumpItems());
     setHabits(storage.getHabits());
     setBujoEntries(storage.getBujoEntries());
