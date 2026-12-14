@@ -37,6 +37,24 @@ jobs:
         with:
           path: './dist'
 
+      # Same build, also published at lerni.learnamuse.ir via the learnamuse/lerni-ir repo
+      # (GitHub Pages allows one custom domain per repo). Never blocks the .com deploy.
+      - name: Mirror to lerni.learnamuse.ir
+        if: github.ref == 'refs/heads/main'
+        continue-on-error: true
+        env:
+          MIRROR_TOKEN: ${{ secrets.MIRROR_TOKEN }}
+        run: |
+          if [ -z "$MIRROR_TOKEN" ]; then echo "::warning::MIRROR_TOKEN secret is not set; skipping the .ir mirror"; exit 0; fi
+          rm -rf "$RUNNER_TEMP/mirror" && cp -R dist "$RUNNER_TEMP/mirror" && cd "$RUNNER_TEMP/mirror"
+          echo "lerni.learnamuse.ir" > CNAME
+          touch .nojekyll
+          git init -q -b gh-pages
+          git add -A
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -q -m "Mirror of ${GITHUB_REPOSITORY}@${GITHUB_SHA::7}"
+          git push -q -f "https://x-access-token:${MIRROR_TOKEN}@github.com/learnamuse/lerni-ir.git" gh-pages
+
   deploy:
     environment:
       name: github-pages
