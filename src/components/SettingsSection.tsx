@@ -51,6 +51,11 @@ import {
   Feather,
   Ban,
   Palette,
+  Cloud,
+  LogIn,
+  LogOut,
+  RefreshCw,
+  Loader2,
 } from 'lucide-react';
 import {
   UserPreferences,
@@ -70,6 +75,7 @@ import {
   SensoryTier,
 } from '../types';
 import { storage, getTodayDateString } from '../utils/storage';
+import type { AuthController, SyncController } from '../types/sync';
 import { soundEngine } from '../utils/audioSynth';
 import { LerniMascot } from './Mascot/LerniMascot';
 import {
@@ -98,9 +104,11 @@ interface SettingsSectionProps {
   onUpdatePrefs: (updated: Partial<UserPreferences>) => void;
   onReloadAllData: () => void;
   onBack: () => void;
+  auth: AuthController;
+  sync: SyncController & { remoteVersion: number };
 }
 
-type SettingsCategoryId = 'general' | 'ai' | 'workflow' | 'audio' | 'data';
+type SettingsCategoryId = 'general' | 'ai' | 'workflow' | 'audio' | 'account' | 'data';
 type AiSetupMode = 'basic' | 'advanced';
 type BasicAiProviderId =
   | 'openrouter'
@@ -265,6 +273,8 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
   onUpdatePrefs,
   onReloadAllData,
   onBack,
+  auth,
+  sync,
 }) => {
   const { language, setLanguage, isRtl } = useI18n();
   const osPrefersReducedMotion = usePrefersReducedMotion();
@@ -1240,6 +1250,17 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
       groupLabel: t('settings.groupWorkspace', 'Workspace'),
       items: [
         {
+          id: 'account',
+          label: t('settings.catAccount', 'Account & Sync'),
+          desc: t('settings.catAccountDesc', 'Google sign-in and cross-device sync'),
+          summary: auth.user
+            ? t('account.signedInShort', 'Synced')
+            : auth.configured
+            ? t('account.signedOutShort', 'Local only')
+            : t('account.notConfiguredShort', 'Not configured'),
+          icon: <Cloud className="w-4 h-4" />,
+        },
+        {
           id: 'data',
           label: t('settings.catData', 'Data & Backup'),
           desc: t('settings.catDataDesc', 'Export, restore, and workspace reset'),
@@ -1252,6 +1273,21 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
 
   const allCategoryItems = categoryGroups.flatMap((g) => g.items);
   const currentCategoryMeta = allCategoryItems.find((item) => item.id === activeCategory) || allCategoryItems[0];
+
+  const syncStatusText =
+    sync.phase === 'syncing'
+      ? t('account.statusSyncing', 'Syncing…')
+      : sync.phase === 'offline'
+      ? t('account.statusOffline', 'Offline — changes saved locally')
+      : sync.phase === 'error'
+      ? t('account.statusError', 'Sync issue')
+      : t('account.statusIdle', 'Up to date');
+  const lastSyncedText = sync.lastSyncedAt
+    ? t('account.lastSynced', 'Last synced: {time}').replace(
+        '{time}',
+        new Date(sync.lastSyncedAt).toLocaleString(selectedLanguage === 'fa' ? 'fa-IR' : 'en-US')
+      )
+    : t('account.neverSynced', 'Not synced yet');
 
   return (
     <div dir={isRtl ? 'rtl' : 'ltr'} className="w-full max-w-6xl mx-auto px-3 sm:px-6 py-2 space-y-5">
@@ -3070,6 +3106,122 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                       />
                     </div>
                   </div>
+                </div>
+              </div>
+            )}
+
+            {/* ==============================================================
+                ACCOUNT & SYNC
+               ============================================================== */}
+            {activeCategory === 'account' && (
+              <div id="section-settings-account" className="space-y-4">
+                <div>
+                  <h4 className="text-sm font-bold text-ink dark:text-ink">
+                    {t('account.title', 'Account & Sync')}
+                  </h4>
+                  {!hideExtraInfo && (
+                    <p className="text-xs text-ink-muted dark:text-ink-muted mt-0.5">
+                      {t(
+                        'account.desc',
+                        'Sign in to sync your data across devices. Local-only mode keeps working offline without an account.'
+                      )}
+                    </p>
+                  )}
+                </div>
+
+                <div className="p-4 rounded-2xl bg-canvas-soft dark:bg-surface-sunk border border-line dark:border-line-strong space-y-3">
+                  {!auth.configured ? (
+                    <p className="text-xs text-ink-muted dark:text-ink-muted leading-relaxed">
+                      {t(
+                        'account.notConfigured',
+                        'Cloud sync is not configured. Add VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY to your environment.'
+                      )}
+                    </p>
+                  ) : auth.user ? (
+                    <>
+                      <div className="flex items-center gap-2 text-xs font-bold text-ink dark:text-ink">
+                        <Cloud className="w-4 h-4 text-accent-text-strong dark:text-accent shrink-0" />
+                        <span className="truncate">
+                          {t('account.signedInAs', 'Signed in as {email}').replace(
+                            '{email}',
+                            auth.user.email || auth.user.id
+                          )}
+                        </span>
+                      </div>
+                      <div className="text-xs text-ink-muted dark:text-ink-muted space-y-1">
+                        <p>{syncStatusText}</p>
+                        <p>{lastSyncedText}</p>
+                      </div>
+                      {(sync.error || auth.error) && (
+                        <div className="p-2.5 rounded-xl bg-danger-soft border border-danger-border text-xs font-bold text-danger flex items-center gap-2">
+                          <AlertCircle className="w-4 h-4 shrink-0 text-danger" />
+                          <span>{sync.error || auth.error}</span>
+                        </div>
+                      )}
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void sync.syncNow();
+                          }}
+                          disabled={sync.phase === 'syncing'}
+                          className="min-h-[40px] px-4 py-2 rounded-xl bg-accent hover:bg-accent-hover disabled:opacity-50 text-accent-fg text-xs font-bold shadow-xs flex items-center gap-2 transition-colors cursor-pointer"
+                        >
+                          {sync.phase === 'syncing' ? (
+                            <Loader2 className="w-4 h-4 motion-safe:animate-spin" />
+                          ) : (
+                            <RefreshCw className="w-4 h-4" />
+                          )}
+                          <span>{t('account.syncNow', 'Sync now')}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void auth.signOut();
+                          }}
+                          className="min-h-[40px] px-4 py-2 rounded-xl bg-surface-raised dark:bg-surface-muted hover:bg-surface-hover text-ink dark:text-ink text-xs font-bold border border-line-strong dark:border-line-strong flex items-center gap-2 transition-colors cursor-pointer"
+                        >
+                          <LogOut className="w-4 h-4" />
+                          <span>{t('account.signOut', 'Sign out')}</span>
+                        </button>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <p className="text-xs text-ink-muted dark:text-ink-muted">
+                        {t('account.localOnly', 'Not signed in — data stays on this device')}
+                      </p>
+                      {auth.error && (
+                        <div className="p-2.5 rounded-xl bg-danger-soft border border-danger-border text-xs font-bold text-danger flex items-center gap-2">
+                          <AlertCircle className="w-4 h-4 shrink-0 text-danger" />
+                          <span>{auth.error}</span>
+                        </div>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void auth.signIn();
+                        }}
+                        disabled={auth.loading}
+                        className="min-h-[40px] px-4 py-2 rounded-xl bg-accent hover:bg-accent-hover disabled:opacity-50 text-accent-fg text-xs font-bold shadow-xs flex items-center gap-2 transition-colors cursor-pointer"
+                      >
+                        {auth.loading ? (
+                          <Loader2 className="w-4 h-4 motion-safe:animate-spin" />
+                        ) : (
+                          <LogIn className="w-4 h-4" />
+                        )}
+                        <span>{t('account.continueGoogle', 'Continue with Google')}</span>
+                      </button>
+                    </>
+                  )}
+                  {auth.configured && (
+                    <p className="text-[11px] text-ink-muted dark:text-ink-muted leading-relaxed">
+                      {t(
+                        'account.privacyNote',
+                        'AI provider keys stay on this device and are never synced.'
+                      )}
+                    </p>
+                  )}
                 </div>
               </div>
             )}

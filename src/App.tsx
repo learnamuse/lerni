@@ -8,6 +8,8 @@ import { motion, AnimatePresence, MotionConfig } from 'motion/react';
 import { Plus, Sparkles, Loader2 } from 'lucide-react';
 import { Habit, BujoEntry, FocusSession, UserPreferences, BrainDumpItem, ActiveSection, DEFAULT_NAV_ORDER, hasActiveAiKey, SpaceItem, SensoryTier, TimeTask, TimeLog, TimeTrackerLaunchRequest } from './types';
 import { storage, getTodayDateString } from './utils/storage';
+import { useAuth } from './hooks/useAuth';
+import { useSync } from './hooks/useSync';
 import { soundEngine } from './utils/audioSynth';
 import { applyThemeToDocument, DEFAULT_ACCENT_COLOR } from './utils/themeColors';
 import { I18nProvider, DEFAULT_LOCALE, getLocaleMeta, isRTL, translate } from './utils/i18n';
@@ -61,6 +63,8 @@ export default function App() {
   const [spaceItems, setSpaceItems] = useState<SpaceItem[]>(() => storage.getSpaceItems());
   const [timeTasks, setTimeTasks] = useState<TimeTask[]>(() => storage.getTimeTasks());
   const [timeLogs, setTimeLogs] = useState<TimeLog[]>(() => storage.getTimeLogs());
+  const auth = useAuth();
+  const sync = useSync(auth.user);
 
   const [activeSection, setActiveSection] = useState<ActiveSection>(() => {
     const saved = storage.getPreferences();
@@ -385,6 +389,11 @@ export default function App() {
     setDataVersion((prev) => prev + 1);
   };
 
+  // Pulled remote rows were written to localStorage; refresh React state from it.
+  useEffect(() => {
+    if (sync.remoteVersion > 0) handleReloadAllData();
+  }, [sync.remoteVersion]);
+
   const lang = prefs.language || DEFAULT_LOCALE;
 
   const fabConfig = useMemo(() => {
@@ -602,6 +611,8 @@ export default function App() {
                     prefs={prefs}
                     onUpdatePrefs={handleUpdatePrefs}
                     onReloadAllData={handleReloadAllData}
+                    auth={auth}
+                    sync={sync}
                     onBack={() => {
                       const fallback = (prefs.navOrder && prefs.navOrder[0]) ? prefs.navOrder[0] : 'planner';
                       navigateToSection(previousSection !== 'settings' ? previousSection : fallback);

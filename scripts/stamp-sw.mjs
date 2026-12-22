@@ -3,8 +3,9 @@
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync, readdirSync, statSync, existsSync } from 'node:fs';
 import { join, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const dist = new URL('../dist/', import.meta.url).pathname;
+const dist = fileURLToPath(new URL('../dist/', import.meta.url));
 const swPath = join(dist, 'sw.js');
 const PLACEHOLDER = '__LERNI_BUILD_ID__';
 const PRECACHE_PLACEHOLDER = '/*__LERNI_PRECACHE__*/';

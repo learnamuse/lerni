@@ -741,7 +741,49 @@ function sanitizePreferences(rawInput: unknown): UserPreferences {
   };
 }
 
-const STORAGE_KEYS = {
+export type SyncableStorageCollection =
+  | 'habits'
+  | 'journal_entries'
+  | 'focus_sessions'
+  | 'space_items'
+  | 'time_tasks'
+  | 'time_logs'
+  | 'day_plans'
+  | 'brain_dump_items'
+  | 'user_settings';
+
+const storageChangeListeners = new Set<(collection: SyncableStorageCollection) => void>();
+let storageNotificationDepth = 0;
+
+export function subscribeStorageChanges(
+  listener: (collection: SyncableStorageCollection) => void
+): () => void {
+  storageChangeListeners.add(listener);
+  return () => storageChangeListeners.delete(listener);
+}
+
+/** Used by the sync layer while applying remote rows so it does not echo them back. */
+export function runWithoutStorageNotifications<T>(fn: () => T): T {
+  storageNotificationDepth += 1;
+  try {
+    return fn();
+  } finally {
+    storageNotificationDepth -= 1;
+  }
+}
+
+function notifyStorageChange(collection: SyncableStorageCollection) {
+  if (storageNotificationDepth > 0) return;
+  storageChangeListeners.forEach((listener) => {
+    try {
+      listener(collection);
+    } catch (e) {
+      console.error('Storage change listener failed:', e);
+    }
+  });
+}
+
+export const STORAGE_KEYS = {
   HABITS: 'lerni_habits_v1',
   BUJO: 'lerni_bujo_v1',
   BRAIN_DUMP: 'lerni_braindump_v1',
@@ -834,6 +876,7 @@ export const storage = {
   saveHabits: (habits: Habit[]) => {
     try {
       localStorage.setItem(STORAGE_KEYS.HABITS, JSON.stringify(habits));
+      notifyStorageChange('habits');
     } catch (e) {
       console.error(e);
     }
@@ -860,6 +903,7 @@ export const storage = {
   saveBujoEntries: (entries: BujoEntry[]) => {
     try {
       localStorage.setItem(STORAGE_KEYS.BUJO, JSON.stringify(entries));
+      notifyStorageChange('journal_entries');
     } catch (e) {
       console.error(e);
     }
@@ -892,6 +936,7 @@ export const storage = {
   saveBrainDumpItems: (items: BrainDumpItem[]) => {
     try {
       localStorage.setItem(STORAGE_KEYS.BRAIN_DUMP, JSON.stringify(items));
+      notifyStorageChange('brain_dump_items');
     } catch (e) {
       console.error(e);
     }
@@ -910,6 +955,7 @@ export const storage = {
   saveFocusSessions: (sessions: FocusSession[]) => {
     try {
       localStorage.setItem(STORAGE_KEYS.FOCUS, JSON.stringify(sessions));
+      notifyStorageChange('focus_sessions');
     } catch (e) {
       console.error(e);
     }
@@ -932,6 +978,7 @@ export const storage = {
     try {
       const safe = sanitizePreferences(stripDangerousKeys(prefs));
       localStorage.setItem(STORAGE_KEYS.PREFS, JSON.stringify(safe));
+      notifyStorageChange('user_settings');
     } catch (e) {
       console.error(e);
     }
@@ -971,6 +1018,7 @@ export const storage = {
       const plans = storage.getDayPlans();
       plans[plan.date] = stripDangerousKeys(plan);
       localStorage.setItem(STORAGE_KEYS.PLANS, JSON.stringify(plans));
+      notifyStorageChange('day_plans');
     } catch (e) {
       console.error("Failed to save day plan:", e);
     }
@@ -982,6 +1030,7 @@ export const storage = {
       const plans = storage.getDayPlans();
       delete plans[dateStr];
       localStorage.setItem(STORAGE_KEYS.PLANS, JSON.stringify(plans));
+      notifyStorageChange('day_plans');
     } catch (e) {
       console.error("Failed to delete day plan:", e);
     }
@@ -1012,6 +1061,7 @@ export const storage = {
   saveTimeTasks: (tasks: TimeTask[]) => {
     try {
       localStorage.setItem(STORAGE_KEYS.TIME_TASKS, JSON.stringify(tasks));
+      notifyStorageChange('time_tasks');
     } catch (e) {
       console.error("Failed to save time tasks:", e);
     }
@@ -1046,6 +1096,7 @@ export const storage = {
   saveTimeLogs: (logs: TimeLog[]) => {
     try {
       localStorage.setItem(STORAGE_KEYS.TIME_LOGS, JSON.stringify(logs));
+      notifyStorageChange('time_logs');
     } catch (e) {
       console.error("Failed to save time logs:", e);
     }
@@ -1091,6 +1142,7 @@ export const storage = {
   saveSpaceItems: (items: SpaceItem[]) => {
     try {
       localStorage.setItem(STORAGE_KEYS.SPACE_ITEMS, JSON.stringify(items));
+      notifyStorageChange('space_items');
     } catch (e) {
       console.error("Failed to save space items:", e);
     }
@@ -1277,6 +1329,7 @@ export const storage = {
       localStorage.removeItem('kinetic_bujo_v1');
       localStorage.removeItem('kinetic_focus_v1');
       localStorage.removeItem('kinetic_prefs_v1');
+      notifyStorageChange('day_plans');
     } catch (e) {
       console.error("Failed to clean predefined data:", e);
     }
@@ -1324,6 +1377,7 @@ export const storage = {
       localStorage.removeItem('kinetic_bujo_v1');
       localStorage.removeItem('kinetic_focus_v1');
       localStorage.removeItem('kinetic_prefs_v1');
+      notifyStorageChange('day_plans');
     } catch (e) {
       console.error("Failed to reset demo data:", e);
     }

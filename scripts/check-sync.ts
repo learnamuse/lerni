@@ -1,0 +1,191 @@
+import { deepEqual, diffSnapshots } from '../src/sync/diff';
+import { mergeTableAfterPushAndPull } from '../src/sync/merge';
+import { prepareCacheForUser } from '../src/sync/cacheIsolation';
+import { applyLocalSnapshot, readLocalSnapshot } from '../src/sync/localCache';
+import { getCacheOwner } from '../src/sync/metaStore';
+import { STORAGE_KEYS, storage } from '../src/utils/storage';
+import type { SyncRow, SyncSnapshot } from '../src/types/sync';
+
+function check(condition: unknown, message: string): asserts condition {
+  if (!condition) throw new Error(message);
+}
+
+// --- diff ---
+check(deepEqual({ a: 1, b: { c: [1, 2] } }, { b: { c: [1, 2] }, a: 1 }), 'key order ignored');
+check(!deepEqual({ a: 1 }, { a: 1, b: 2 }), 'extra key differs');
+const firstDiff = diffSnapshots({ a: { x: 1 }, b: { y: 2 }, c: { z: 3 } }, { a: { x: 1 }, b: { y: 9 }, d: { n: 1 } });
+check(firstDiff.deleted.join() === 'c', 'delete diff');
+check(firstDiff.changed.map(([id]) => id).sort().join() === 'b,d', 'change diff');
+
+// --- merge ---
+const ts = '2026-01-01T00:00:00.000Z';
+function row(id: string, data: unknown, deleted_at: string | null = null): SyncRow {
+  return { user_id: 'u', id, data, updated_at: ts, deleted_at };
+}
+
+{
+  const result = mergeTableAfterPushAndPull({
+    table: 'habits',
+    previousServer: { a: { v: 0 } },
+    localAtPush: { a: { v: 0 } },
+    localNow: { a: { v: 0 } },
+    remoteRows: [row('a', { v: 2 })],
+  });
+  check(deepEqual(result.local, { a: { v: 2 } }), 'remote update applies');
+  check(deepEqual(result.server, { a: { v: 2 } }), 'server snapshot updates');
+  check(result.applied, 'reports applied');
+}
+
+{
+  const localAtPush: SyncSnapshot = { a: { v: 1 } };
+  const localNow: SyncSnapshot = { a: { v: 2 } };
+  const result = mergeTableAfterPushAndPull({
+    table: 'habits',
+    previousServer: { a: { v: 0 } },
+    localAtPush,
+    localNow,
+    remoteRows: [row('a', { v: 1 })],
+  });
+  check(deepEqual(result.local, localNow), 'local edit made during sync survives');
+  check(deepEqual(result.server, { a: { v: 1 } }), 'server keeps pushed value');
+  check(!result.applied, 'no local rewrite needed');
+  const next = diffSnapshots(result.server, result.local);
+  check(next.changed.length === 1 && next.changed[0][0] === 'a', 'next sync pushes local edit');
+}
+
+{
+  const result = mergeTableAfterPushAndPull({
+    table: 'habits',
+    previousServer: { a: { v: 1 } },
+    localAtPush: { a: { v: 1 } },
+    localNow: { a: { v: 1 } },
+    remoteRows: [row('a', null, ts)],
+  });
+  check(deepEqual(result.local, {}), 'remote tombstone removes local row');
+  check(deepEqual(result.server, {}), 'tombstone removed from server snapshot');
+  check(result.applied, 'tombstone reports applied');
+}
+
+{
+  const localNow: SyncSnapshot = { a: { v: 2 } };
+  const result = mergeTableAfterPushAndPull({
+    table: 'habits',
+    previousServer: { a: { v: 1 } },
+    localAtPush: { a: { v: 1 } },
+    localNow,
+    remoteRows: [row('a', null, ts)],
+  });
+  check(deepEqual(result.local, localNow), 'local edit beats remote tombstone until next push');
+  check(deepEqual(result.server, {}), 'server knows tombstone');
+  check(diffSnapshots(result.server, result.local).changed.length === 1, 'local edit resurrects next sync');
+}
+
+{
+  const result = mergeTableAfterPushAndPull({
+    table: 'habits',
+    previousServer: { a: { v: 1 } },
+    localAtPush: { a: { v: 1 } },
+    localNow: {},
+    remoteRows: [row('a', { v: 1 })],
+  });
+  check(deepEqual(result.local, {}), 'local delete during sync is not undone by pull');
+  const next = diffSnapshots(result.server, result.local);
+  check(next.deleted.join() === 'a', 'next sync pushes tombstone');
+}
+
+{
+  const result = mergeTableAfterPushAndPull({
+    table: 'brain_dump_items',
+    previousServer: {},
+    localAtPush: {},
+    localNow: { fresh: { text: 'new' } },
+    remoteRows: [row('other', { text: 'remote' })],
+  });
+  check(deepEqual(result.local, { fresh: { text: 'new' }, other: { text: 'remote' } }), 'new local row preserved alongside remote');
+  check(deepEqual(result.server, { other: { text: 'remote' } }), 'new local row not marked synced yet');
+}
+
+{
+  const localNow: SyncSnapshot = { default: { theme: 'light', shared: 1 } };
+  const result = mergeTableAfterPushAndPull({
+    table: 'user_settings',
+    previousServer: { default: { theme: 'dark', shared: 1 } },
+    localAtPush: { default: { theme: 'dark', shared: 1 } },
+    localNow,
+    remoteRows: [row('default', { theme: 'dark', shared: 1 })],
+  });
+  check(deepEqual(result.local, localNow), 'local settings edit during sync survives');
+  check(result.server.default && deepEqual(result.server.default, { theme: 'dark', shared: 1 }), 'settings server snapshot stays authoritative');
+}
+
+// --- cache ownership ---
+const memory = new Map<string, string>();
+const fakeStorage: Storage = {
+  get length() {
+    return memory.size;
+  },
+  clear: () => memory.clear(),
+  getItem: (key) => memory.get(key) ?? null,
+  key: (index) => Array.from(memory.keys())[index] ?? null,
+  removeItem: (key) => {
+    memory.delete(key);
+  },
+  setItem: (key, value) => {
+    memory.set(key, String(value));
+  },
+};
+Object.defineProperty(globalThis, 'localStorage', { value: fakeStorage, configurable: true });
+
+storage.savePreferences({
+  ...storage.getPreferences(),
+  userName: 'Alice',
+  openRouterApiKey: 'device-only-key',
+  theme: 'light',
+});
+storage.saveHabits([
+  {
+    id: 'habit-a',
+    title: 'A habit',
+    timeBucket: 'morning',
+    energyCost: 'low',
+    createdAt: '2026-01-01',
+    completedDates: [],
+    streakCount: 0,
+    totalCompletions: 0,
+  },
+]);
+
+const claimA = await prepareCacheForUser('user-a');
+check(!claimA.cacheReplaced && getCacheOwner() === 'user-a', 'anonymous cache claimed by first user');
+check(storage.getHabits().length === 1, 'first claim keeps local rows');
+
+const switchB = await prepareCacheForUser('user-b');
+check(switchB.cacheReplaced && getCacheOwner() === 'user-b', 'second user replaces cache');
+check(storage.getHabits().length === 0, 'previous user rows cleared');
+check(memory.get(STORAGE_KEYS.PLANS) === '{}', 'day plans cleared');
+const prefsB = storage.getPreferences();
+check(prefsB.userName !== 'Alice', 'synced prefs reset');
+check(prefsB.openRouterApiKey === 'device-only-key', 'device-local AI key preserved');
+check(
+  Object.keys(readLocalSnapshot('user_settings')).length === 0,
+  'reset leaves no syncable settings row to overwrite the next account'
+);
+check(
+  !localStorage.getItem(STORAGE_KEYS.PREFS)?.includes('userName'),
+  'reset does not persist default synced preferences'
+);
+
+applyLocalSnapshot('user_settings', {
+  default: { userName: 'Remote Name', theme: 'dark', openRouterApiKey: 'server-leak' },
+});
+const appliedPrefs = storage.getPreferences();
+check(appliedPrefs.userName === 'Remote Name', 'remote settings apply');
+check(appliedPrefs.openRouterApiKey === 'device-only-key', 'remote never overwrites local AI key');
+
+const sameB = await prepareCacheForUser('user-b');
+check(!sameB.cacheReplaced && getCacheOwner() === 'user-b', 'same user keeps cache');
+
+const backA = await prepareCacheForUser('user-a');
+check(backA.cacheReplaced && getCacheOwner() === 'user-a', 'switching back resets again');
+
+console.log('sync self-checks passed');
