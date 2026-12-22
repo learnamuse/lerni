@@ -56,6 +56,7 @@ import {
   LogOut,
   RefreshCw,
   Loader2,
+  Mail,
 } from 'lucide-react';
 import {
   UserPreferences,
@@ -282,6 +283,10 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
   // Active settings category & mobile drill-down view state
   const [activeCategory, setActiveCategory] = useState<SettingsCategoryId>('general');
   const [mobileShowDetail, setMobileShowDetail] = useState<boolean>(false);
+
+  const [authMode, setAuthMode] = useState<'signIn' | 'signUp'>('signIn');
+  const [authEmail, setAuthEmail] = useState('');
+  const [authPassword, setAuthPassword] = useState('');
 
   // Local draft state of user preferences (changes are only applied when user clicks Save)
   const [draftPrefs, setDraftPrefs] = useState<UserPreferences>(() => ({ ...prefs }));
@@ -1252,7 +1257,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
         {
           id: 'account',
           label: t('settings.catAccount', 'Account & Sync'),
-          desc: t('settings.catAccountDesc', 'Google sign-in and cross-device sync'),
+          desc: t('settings.catAccountDesc', 'Email sign-in and cross-device sync'),
           summary: auth.user
             ? t('account.signedInShort', 'Synced')
             : auth.configured
@@ -3179,7 +3184,8 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                           onClick={() => {
                             void auth.signOut();
                           }}
-                          className="min-h-[40px] px-4 py-2 rounded-xl bg-surface-raised dark:bg-surface-muted hover:bg-surface-hover text-ink dark:text-ink text-xs font-bold border border-line-strong dark:border-line-strong flex items-center gap-2 transition-colors cursor-pointer"
+                          className="min-h-[40px] px-4 py-2 rounded-xl bg-surface-raised dark:bg-surface-muted hover:bg-surface-hover disabled:opacity-50 text-ink dark:text-ink text-xs font-bold border border-line-strong dark:border-line-strong flex items-center gap-2 transition-colors cursor-pointer"
+                          disabled={auth.busy}
                         >
                           <LogOut className="w-4 h-4" />
                           <span>{t('account.signOut', 'Sign out')}</span>
@@ -3191,27 +3197,118 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                       <p className="text-xs text-ink-muted dark:text-ink-muted">
                         {t('account.localOnly', 'Not signed in — data stays on this device')}
                       </p>
+                      {auth.notice === 'confirm_email' && (
+                        <div className="p-2.5 rounded-xl bg-success-soft border border-success-border text-xs font-bold text-success flex items-start gap-2">
+                          <CheckCircle2 className="w-4 h-4 shrink-0 text-success" />
+                          <span>
+                            {t(
+                              'account.confirmEmail',
+                              'Check your email to confirm your account, then sign in.'
+                            )}
+                          </span>
+                        </div>
+                      )}
                       {auth.error && (
                         <div className="p-2.5 rounded-xl bg-danger-soft border border-danger-border text-xs font-bold text-danger flex items-center gap-2">
                           <AlertCircle className="w-4 h-4 shrink-0 text-danger" />
                           <span>{auth.error}</span>
                         </div>
                       )}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          void auth.signIn();
+                      <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-surface-raised dark:bg-surface-muted border border-line dark:border-line">
+                        <button
+                          type="button"
+                          aria-pressed={authMode === 'signIn'}
+                          onClick={() => setAuthMode('signIn')}
+                          disabled={auth.busy}
+                          className={`min-h-[36px] px-3 rounded-lg text-xs font-bold transition-colors cursor-pointer disabled:opacity-50 ${
+                            authMode === 'signIn'
+                              ? 'bg-accent text-accent-fg shadow-xs'
+                              : 'text-ink-muted dark:text-ink-muted hover:text-ink dark:hover:text-ink'
+                          }`}
+                        >
+                          {t('account.signIn', 'Sign in')}
+                        </button>
+                        <button
+                          type="button"
+                          aria-pressed={authMode === 'signUp'}
+                          onClick={() => setAuthMode('signUp')}
+                          disabled={auth.busy}
+                          className={`min-h-[36px] px-3 rounded-lg text-xs font-bold transition-colors cursor-pointer disabled:opacity-50 ${
+                            authMode === 'signUp'
+                              ? 'bg-accent text-accent-fg shadow-xs'
+                              : 'text-ink-muted dark:text-ink-muted hover:text-ink dark:hover:text-ink'
+                          }`}
+                        >
+                          {t('account.signUp', 'Create account')}
+                        </button>
+                      </div>
+                      <form
+                        className="space-y-3"
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          if (authMode === 'signIn') {
+                            void auth.signIn(authEmail, authPassword);
+                          } else {
+                            void auth.signUp(authEmail, authPassword);
+                          }
                         }}
-                        disabled={auth.loading}
-                        className="min-h-[40px] px-4 py-2 rounded-xl bg-accent hover:bg-accent-hover disabled:opacity-50 text-accent-fg text-xs font-bold shadow-xs flex items-center gap-2 transition-colors cursor-pointer"
                       >
-                        {auth.loading ? (
-                          <Loader2 className="w-4 h-4 motion-safe:animate-spin" />
-                        ) : (
-                          <LogIn className="w-4 h-4" />
-                        )}
-                        <span>{t('account.continueGoogle', 'Continue with Google')}</span>
-                      </button>
+                        <FloatingInput
+                          id="input-account-email"
+                          type="email"
+                          dir="ltr"
+                          label={t('account.email', 'Email')}
+                          labelBgClassName="bg-canvas-soft dark:bg-surface-sunk"
+                          roundedClassName="rounded-xl"
+                          startIcon={<Mail className="w-3.5 h-3.5 text-accent" />}
+                          value={authEmail}
+                          onChange={(e) => setAuthEmail(e.target.value)}
+                          autoComplete="email"
+                          inputMode="email"
+                          required
+                          disabled={auth.loading || auth.busy}
+                          inputClassName="text-xs font-bold text-left"
+                        />
+                        <FloatingInput
+                          id="input-account-password"
+                          type="password"
+                          dir="ltr"
+                          label={t('account.password', 'Password')}
+                          labelBgClassName="bg-canvas-soft dark:bg-surface-sunk"
+                          roundedClassName="rounded-xl"
+                          startIcon={<Key className="w-3.5 h-3.5 text-accent" />}
+                          value={authPassword}
+                          onChange={(e) => setAuthPassword(e.target.value)}
+                          autoComplete={authMode === 'signIn' ? 'current-password' : 'new-password'}
+                          minLength={6}
+                          required
+                          disabled={auth.loading || auth.busy}
+                          inputClassName="text-xs font-bold text-left"
+                          helperText={
+                            authMode === 'signUp'
+                              ? t('account.passwordHint', 'At least 6 characters')
+                              : undefined
+                          }
+                        />
+                        <button
+                          type="submit"
+                          disabled={auth.loading || auth.busy}
+                          className="min-h-[40px] w-full sm:w-auto px-4 py-2 rounded-xl bg-accent hover:bg-accent-hover disabled:opacity-50 text-accent-fg text-xs font-bold shadow-xs flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                        >
+                          {auth.loading || auth.busy ? (
+                            <Loader2 className="w-4 h-4 motion-safe:animate-spin" />
+                          ) : authMode === 'signIn' ? (
+                            <LogIn className="w-4 h-4" />
+                          ) : (
+                            <Plus className="w-4 h-4" />
+                          )}
+                          <span>
+                            {authMode === 'signIn'
+                              ? t('account.signIn', 'Sign in')
+                              : t('account.signUp', 'Create account')}
+                          </span>
+                        </button>
+                      </form>
                     </>
                   )}
                   {auth.configured && (

@@ -3,8 +3,9 @@ import { isSupabaseConfigured } from '../lib/supabase';
 import {
   getCurrentUser,
   onAuthUserChange,
-  signInWithGoogle,
+  signInWithEmail,
   signOut as signOutService,
+  signUpWithEmail,
 } from '../services/auth';
 import type { AuthController, AuthUser } from '../types/sync';
 
@@ -15,6 +16,8 @@ function errorMessage(err: unknown, fallback: string): string {
 export function useAuth(): AuthController {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [loading, setLoading] = useState(isSupabaseConfigured);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<'confirm_email' | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -34,6 +37,7 @@ export function useAuth(): AuthController {
           setUser(nextUser);
           setLoading(false);
           setError(null);
+          if (nextUser) setNotice(null);
         });
         if (cancelled) {
           unsubscribe();
@@ -58,31 +62,56 @@ export function useAuth(): AuthController {
     };
   }, []);
 
-  const signIn = useCallback(async () => {
+  const signIn = useCallback(async (email: string, password: string) => {
     setError(null);
+    setNotice(null);
+    setBusy(true);
     try {
-      await signInWithGoogle();
+      await signInWithEmail(email, password);
     } catch (err) {
-      setError(errorMessage(err, 'Google sign-in failed'));
+      setError(errorMessage(err, 'Sign-in failed'));
+    } finally {
+      setBusy(false);
+    }
+  }, []);
+
+  const signUp = useCallback(async (email: string, password: string) => {
+    setError(null);
+    setNotice(null);
+    setBusy(true);
+    try {
+      const needsConfirmation = await signUpWithEmail(email, password);
+      if (needsConfirmation) setNotice('confirm_email');
+    } catch (err) {
+      setError(errorMessage(err, 'Sign-up failed'));
+    } finally {
+      setBusy(false);
     }
   }, []);
 
   const signOut = useCallback(async () => {
     setError(null);
+    setNotice(null);
+    setBusy(true);
     try {
       await signOutService();
       setUser(null);
     } catch (err) {
       setError(errorMessage(err, 'Sign-out failed'));
+    } finally {
+      setBusy(false);
     }
   }, []);
 
   return {
     configured: isSupabaseConfigured,
     loading,
+    busy,
+    notice,
     user,
     error,
     signIn,
+    signUp,
     signOut,
   };
 }

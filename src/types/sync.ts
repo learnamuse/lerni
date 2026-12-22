@@ -44,12 +44,15 @@ export interface AuthUser {
 export interface AuthState {
   configured: boolean;
   loading: boolean;
+  busy: boolean;
+  notice: 'confirm_email' | null;
   user: AuthUser | null;
   error: string | null;
 }
 
 export interface AuthController extends AuthState {
-  signIn: () => Promise<void>;
+  signIn: (email: string, password: string) => Promise<void>;
+  signUp: (email: string, password: string) => Promise<void>;
   signOut: () => Promise<void>;
 }
 

@@ -21,13 +21,25 @@ export async function getCurrentUser(): Promise<AuthUser | null> {
   return mapUser(data.session?.user ?? null);
 }
 
-export async function signInWithGoogle(): Promise<void> {
+export async function signInWithEmail(email: string, password: string): Promise<void> {
   const supabase = await getSupabase();
-  const { error } = await supabase.auth.signInWithOAuth({
-    provider: 'google',
-    options: { redirectTo: getAuthRedirectUrl() },
+  const { error } = await supabase.auth.signInWithPassword({
+    email: email.trim(),
+    password,
   });
   if (error) throw error;
+}
+
+/** Returns true when Supabase requires email confirmation before a session exists. */
+export async function signUpWithEmail(email: string, password: string): Promise<boolean> {
+  const supabase = await getSupabase();
+  const { data, error } = await supabase.auth.signUp({
+    email: email.trim(),
+    password,
+    options: { emailRedirectTo: getAuthRedirectUrl() },
+  });
+  if (error) throw error;
+  return !data.session;
 }
 
 export async function signOut(): Promise<void> {
