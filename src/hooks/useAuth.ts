@@ -62,6 +62,11 @@ export function useAuth(): AuthController {
     };
   }, []);
 
+  const clearFeedback = useCallback(() => {
+    setError(null);
+    setNotice(null);
+  }, []);
+
   const signIn = useCallback(async (email: string, password: string) => {
     setError(null);
     setNotice(null);
@@ -113,5 +118,6 @@ export function useAuth(): AuthController {
     signIn,
     signUp,
     signOut,
+    clearFeedback,
   };
 }

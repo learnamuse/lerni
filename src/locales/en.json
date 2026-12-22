@@ -1110,5 +1110,16 @@
   "account.statusError": "Sync issue",
   "account.lastSynced": "Last synced: {time}",
   "account.neverSynced": "Not synced yet",
-  "account.privacyNote": "AI provider keys stay on this device and are never synced."
+  "account.privacyNote": "AI provider keys stay on this device and are never synced.",
+  "welcome.title": "Welcome to Lerni",
+  "welcome.subtitle": "A calmer way to plan, focus, and keep going — with or without an account.",
+  "welcome.featureSync": "Sign in to sync your planner, journal, habits, and timers across devices.",
+  "welcome.featureOffline": "Works offline; changes sync when you are back online.",
+  "welcome.featurePrivate": "Your AI provider keys stay on this device and are never synced.",
+  "welcome.accountTitle": "Save your progress across devices",
+  "welcome.accountDesc": "Create a free account or sign in to keep your data in sync.",
+  "welcome.or": "or",
+  "welcome.continueOffline": "Continue offline",
+  "welcome.offlineHint": "You can sign in later from Settings, under Account & Sync.",
+  "welcome.loading": "Loading Lerni"
 }

@@ -10,6 +10,8 @@ import { Habit, BujoEntry, FocusSession, UserPreferences, BrainDumpItem, ActiveS
 import { storage, getTodayDateString } from './utils/storage';
 import { useAuth } from './hooks/useAuth';
 import { useSync } from './hooks/useSync';
+import { hasSeenWelcome, markWelcomeSeen } from './utils/welcome';
+import { WelcomeScreen } from './components/WelcomeScreen';
 import { soundEngine } from './utils/audioSynth';
 import { applyThemeToDocument, DEFAULT_ACCENT_COLOR } from './utils/themeColors';
 import { I18nProvider, DEFAULT_LOCALE, getLocaleMeta, isRTL, translate } from './utils/i18n';
@@ -65,6 +67,22 @@ export default function App() {
   const [timeLogs, setTimeLogs] = useState<TimeLog[]>(() => storage.getTimeLogs());
   const auth = useAuth();
   const sync = useSync(auth.user);
+  const [welcomeSeen, setWelcomeSeen] = useState(hasSeenWelcome);
+  const showWelcome = auth.configured && !welcomeSeen && !auth.user;
+
+  // Signed-in users skip the welcome and never see it again after signing out.
+  useEffect(() => {
+    if (auth.user && !welcomeSeen) {
+      markWelcomeSeen();
+      setWelcomeSeen(true);
+    }
+  }, [auth.user, welcomeSeen]);
+
+  const handleContinueOffline = () => {
+    auth.clearFeedback();
+    markWelcomeSeen();
+    setWelcomeSeen(true);
+  };
 
   const [activeSection, setActiveSection] = useState<ActiveSection>(() => {
     const saved = storage.getPreferences();
@@ -732,6 +750,10 @@ export default function App() {
         />
         )}
         </Suspense>
+
+        {showWelcome && (
+          <WelcomeScreen auth={auth} onContinueOffline={handleContinueOffline} />
+        )}
 
         </div>
         </UiPrefsProvider>

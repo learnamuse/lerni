@@ -797,6 +797,7 @@ export const STORAGE_KEYS = {
   TIME_LOGS: 'lerni_time_logs_v1',
   ACTIVE_TRACKER: 'lerni_active_tracker_v1',
   SPACE_ITEMS: 'lerni_space_items_v1',
+  WELCOME_SEEN: 'lerni_welcome_seen_v1',
 };
 
 let legacyMergeChecked = false;

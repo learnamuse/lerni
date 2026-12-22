@@ -4,6 +4,7 @@ import { prepareCacheForUser } from '../src/sync/cacheIsolation';
 import { applyLocalSnapshot, readLocalSnapshot } from '../src/sync/localCache';
 import { getCacheOwner } from '../src/sync/metaStore';
 import { STORAGE_KEYS, storage } from '../src/utils/storage';
+import { hasSeenWelcome, markWelcomeSeen } from '../src/utils/welcome';
 import type { SyncRow, SyncSnapshot } from '../src/types/sync';
 
 function check(condition: unknown, message: string): asserts condition {
@@ -135,6 +136,11 @@ const fakeStorage: Storage = {
   },
 };
 Object.defineProperty(globalThis, 'localStorage', { value: fakeStorage, configurable: true });
+
+check(!hasSeenWelcome(), 'welcome starts unseen');
+markWelcomeSeen();
+check(hasSeenWelcome(), 'welcome seen flag persists locally');
+check(memory.get(STORAGE_KEYS.WELCOME_SEEN) === '1', 'welcome uses its own device-local key');
 
 storage.savePreferences({
   ...storage.getPreferences(),

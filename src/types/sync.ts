@@ -54,6 +54,7 @@ export interface AuthController extends AuthState {
   signIn: (email: string, password: string) => Promise<void>;
   signUp: (email: string, password: string) => Promise<void>;
   signOut: () => Promise<void>;
+  clearFeedback: () => void;
 }
 
 export type SyncPhase = 'disabled' | 'signed_out' | 'idle' | 'syncing' | 'offline' | 'error';
