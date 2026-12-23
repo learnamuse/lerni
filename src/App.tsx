@@ -497,6 +497,7 @@ export default function App() {
             onOpenStatus={() => setIsStatusModalOpen(true)}
             onOpenParalysisBuster={() => setIsParalysisOpen(true)}
             onOpenGrounding={() => setIsGroundingOpen(true)}
+            sync={sync}
           />
 
           {/* Main Content Area */}

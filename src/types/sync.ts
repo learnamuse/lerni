@@ -61,6 +61,7 @@ export type SyncPhase = 'disabled' | 'signed_out' | 'idle' | 'syncing' | 'offlin
 
 export interface SyncState {
   phase: SyncPhase;
+  pending: boolean;
   lastSyncedAt: string | null;
   error: string | null;
   remoteVersion: number;

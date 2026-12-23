@@ -75,6 +75,7 @@ import {
 } from '../types';
 import { storage, getTodayDateString } from '../utils/storage';
 import type { AuthController, SyncController } from '../types/sync';
+import { getSyncDisplayStatus } from '../sync/status';
 import { soundEngine } from '../utils/audioSynth';
 import { LerniMascot } from './Mascot/LerniMascot';
 import {
@@ -1174,6 +1175,23 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
     setTimeout(() => setResetSuccessMessage(null), 4500);
   };
 
+  const syncDisplayStatus = getSyncDisplayStatus(sync.phase, sync.pending);
+  const syncStatusText =
+    syncDisplayStatus === 'syncing'
+      ? t('account.statusSyncing', 'Syncing…')
+      : syncDisplayStatus === 'offline'
+      ? t('account.statusOffline', 'Offline — changes saved locally')
+      : syncDisplayStatus === 'error'
+      ? t('account.statusError', 'Sync issue')
+      : syncDisplayStatus === 'pending'
+      ? t('account.statusPending', 'Changes pending')
+      : t('account.statusIdle', 'Up to date');
+  const accountSummary = auth.user
+    ? syncStatusText
+    : auth.configured
+    ? t('account.signedOutShort', 'Local only')
+    : t('account.notConfiguredShort', 'Not configured');
+
   // Grouped sidebar categories with quiet live summaries
   const categoryGroups: {
     groupLabel: string;
@@ -1253,11 +1271,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
           id: 'account',
           label: t('settings.catAccount', 'Account & Sync'),
           desc: t('settings.catAccountDesc', 'Email sign-in and cross-device sync'),
-          summary: auth.user
-            ? t('account.signedInShort', 'Synced')
-            : auth.configured
-            ? t('account.signedOutShort', 'Local only')
-            : t('account.notConfiguredShort', 'Not configured'),
+          summary: accountSummary,
           icon: <Cloud className="w-4 h-4" />,
         },
         {
@@ -1274,14 +1288,6 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
   const allCategoryItems = categoryGroups.flatMap((g) => g.items);
   const currentCategoryMeta = allCategoryItems.find((item) => item.id === activeCategory) || allCategoryItems[0];
 
-  const syncStatusText =
-    sync.phase === 'syncing'
-      ? t('account.statusSyncing', 'Syncing…')
-      : sync.phase === 'offline'
-      ? t('account.statusOffline', 'Offline — changes saved locally')
-      : sync.phase === 'error'
-      ? t('account.statusError', 'Sync issue')
-      : t('account.statusIdle', 'Up to date');
   const lastSyncedText = sync.lastSyncedAt
     ? t('account.lastSynced', 'Last synced: {time}').replace(
         '{time}',
@@ -3123,7 +3129,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                     <p className="text-xs text-ink-muted dark:text-ink-muted mt-0.5">
                       {t(
                         'account.desc',
-                        'Sign in to sync your data across devices. Local-only mode keeps working offline without an account.'
+                        'Sign in to sync your data across devices. Changes stay on this device until you tap Sync now.'
                       )}
                     </p>
                   )}

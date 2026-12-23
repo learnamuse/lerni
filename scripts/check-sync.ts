@@ -5,11 +5,21 @@ import { applyLocalSnapshot, readLocalSnapshot } from '../src/sync/localCache';
 import { getCacheOwner } from '../src/sync/metaStore';
 import { STORAGE_KEYS, storage } from '../src/utils/storage';
 import { hasSeenWelcome, markWelcomeSeen } from '../src/utils/welcome';
+import { getSyncDisplayStatus } from '../src/sync/status';
 import type { SyncRow, SyncSnapshot } from '../src/types/sync';
 
 function check(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message);
 }
+
+// --- display status precedence ---
+check(getSyncDisplayStatus('idle', false) === 'idle', 'idle with no local changes');
+check(getSyncDisplayStatus('idle', true) === 'pending', 'local changes show pending');
+check(getSyncDisplayStatus('syncing', true) === 'syncing', 'syncing wins over pending');
+check(getSyncDisplayStatus('offline', true) === 'offline', 'offline wins over pending');
+check(getSyncDisplayStatus('error', true) === 'error', 'error wins over pending');
+check(getSyncDisplayStatus('signed_out', true) === 'signed_out', 'signed out stays local only');
+check(getSyncDisplayStatus('disabled', true) === 'disabled', 'disabled stays not configured');
 
 // --- diff ---
 check(deepEqual({ a: 1, b: { c: [1, 2] } }, { b: { c: [1, 2] }, a: 1 }), 'key order ignored');

@@ -87,7 +87,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ auth, onContinueOf
                   <span>
                     {t(
                       'welcome.featureOffline',
-                      'Works offline; changes sync when you are back online.'
+                      'Works offline; changes save on this device and sync when you choose.'
                     )}
                   </span>
                 </li>

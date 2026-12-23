@@ -14,6 +14,10 @@ import {
   HeartHandshake,
   Layers,
   ChevronRight,
+  Cloud,
+  CloudOff,
+  RefreshCw,
+  AlertCircle,
 } from 'lucide-react';
 import { soundEngine } from '../utils/audioSynth';
 import {
@@ -25,6 +29,8 @@ import {
 } from '../types';
 import { useI18n } from '../utils/i18n';
 import { FADE_TRANSITION, FAST_FADE, presetProps } from '../utils/motion';
+import { getSyncDisplayStatus } from '../sync/status';
+import type { SyncController } from '../types/sync';
 
 export type { ActiveSection };
 
@@ -38,6 +44,7 @@ interface NavigationProps {
   onOpenStatus?: () => void;
   onOpenParalysisBuster?: () => void;
   onOpenGrounding?: () => void;
+  sync: SyncController;
 }
 
 const SECTION_ICONS: Record<NavSection, React.ReactNode> = {
@@ -59,6 +66,7 @@ export const Navigation: React.FC<NavigationProps> = ({
   onOpenStatus,
   onOpenParalysisBuster,
   onOpenGrounding,
+  sync,
 }) => {
   const { t, isRtl } = useI18n();
   const [isMoreOpen, setIsMoreOpen] = useState(false);
@@ -92,6 +100,54 @@ export const Navigation: React.FC<NavigationProps> = ({
   const isMoreActive =
     overflowSectionIds.includes(activeSection as NavSection) ||
     activeSection === 'settings';
+
+  const syncStatus = getSyncDisplayStatus(sync.phase, sync.pending);
+  const canSync = syncStatus !== 'signed_out' && syncStatus !== 'disabled';
+  const syncStatusLabel =
+    syncStatus === 'syncing'
+      ? t('account.statusSyncing', 'Syncing…')
+      : syncStatus === 'offline'
+      ? t('account.statusOffline', 'Offline — changes saved locally')
+      : syncStatus === 'error'
+      ? t('account.statusError', 'Sync issue')
+      : syncStatus === 'pending'
+      ? t('account.statusPending', 'Changes pending')
+      : syncStatus === 'signed_out'
+      ? t('account.signedOutShort', 'Local only')
+      : syncStatus === 'disabled'
+      ? t('account.notConfiguredShort', 'Not configured')
+      : t('account.statusIdle', 'Up to date');
+  const syncTitle = canSync ? t('account.syncNow', 'Sync now') : syncStatusLabel;
+  const syncSubtitle = canSync
+    ? syncStatusLabel
+    : syncStatus === 'signed_out'
+    ? t('account.syncSignInHint', 'Sign in from Settings to sync across devices')
+    : '';
+  const showSyncDot = canSync && (sync.pending || syncStatus === 'error');
+  const syncIcon =
+    syncStatus === 'syncing' ? (
+      <RefreshCw className="w-5 h-5 motion-safe:animate-spin" />
+    ) : syncStatus === 'error' ? (
+      <AlertCircle className="w-5 h-5" />
+    ) : syncStatus === 'offline' || syncStatus === 'signed_out' ? (
+      <CloudOff className="w-5 h-5" />
+    ) : syncStatus === 'pending' ? (
+      <RefreshCw className="w-5 h-5" />
+    ) : (
+      <Cloud className="w-5 h-5" />
+    );
+  const syncIconTone =
+    syncStatus === 'error'
+      ? 'bg-danger-soft text-danger'
+      : syncStatus === 'syncing' || syncStatus === 'pending'
+      ? 'bg-accent-tint text-accent-text-strong dark:text-accent'
+      : 'bg-surface-muted dark:bg-surface-hover text-ink-muted dark:text-ink-muted';
+
+  const handleSyncNow = () => {
+    if (!canSync || syncStatus === 'syncing') return;
+    soundEngine.playPop();
+    void sync.syncNow();
+  };
 
   const currentEnergyMeta = ENERGY_LEVELS.find((l) => l.id === currentEnergy) || ENERGY_LEVELS[1];
   const currentEnergyName =
@@ -127,7 +183,7 @@ export const Navigation: React.FC<NavigationProps> = ({
     if (!railMoreBtnRef.current) return;
     const rect = railMoreBtnRef.current.getBoundingClientRect();
     const viewportHeight = window.innerHeight;
-    const estimatedHeight = Math.min(viewportHeight - 32, 270 + (overflowSections.length + 1) * 50);
+    const estimatedHeight = Math.min(viewportHeight - 32, 350 + (overflowSections.length + 1) * 50);
     const top = Math.min(Math.max(rect.top - 40, 16), Math.max(16, viewportHeight - estimatedHeight - 16));
     if (isRtl) {
       setDesktopMenuPos({ top, right: window.innerWidth - rect.left + 12 });
@@ -332,6 +388,12 @@ export const Navigation: React.FC<NavigationProps> = ({
                   <span className="sr-only">{t('a11y.focusRunning', 'Focus timer running')}</span>
                 </>
               )}
+              {showSyncDot && (
+                <>
+                  <span aria-hidden="true" className="absolute -bottom-0.5 -end-0.5 z-20 w-2.5 h-2.5 rounded-full bg-warning ring-2 ring-surface-muted dark:ring-surface" />
+                  <span className="sr-only">{syncStatusLabel}</span>
+                </>
+              )}
             </div>
 
             <span
@@ -440,6 +502,12 @@ export const Navigation: React.FC<NavigationProps> = ({
                   <span className="sr-only">{t('a11y.focusRunning', 'Focus timer running')}</span>
                 </>
               )}
+              {showSyncDot && (
+                <>
+                  <span aria-hidden="true" className="absolute -bottom-0.5 -end-0.5 z-20 w-2.5 h-2.5 rounded-full bg-warning ring-2 ring-surface-muted dark:ring-surface" />
+                  <span className="sr-only">{syncStatusLabel}</span>
+                </>
+              )}
             </div>
 
             <span
@@ -488,13 +556,43 @@ export const Navigation: React.FC<NavigationProps> = ({
                     }}
                     className="pointer-events-auto hidden md:block fixed w-80 max-h-[calc(100dvh-32px)] overflow-y-auto rounded-2xl bg-surface-raised dark:bg-surface border border-line dark:border-line-strong shadow-xl p-2 z-50"
                   >
-                    {/* Section Navigation Group */}
+                    {/* Sync Status / Manual Sync */}
                     <div className="px-3 py-1.5 text-[11px] font-bold text-ink-soft dark:text-ink-soft">
-                      {t('more.sectionNav', 'Navigation')}
+                      {t('more.sectionSync', 'Sync')}
                     </div>
+                    <button
+                      id="more-menu-item-sync"
+                      type="button"
+                      onClick={handleSyncNow}
+                      disabled={!canSync || syncStatus === 'syncing'}
+                      title={syncSubtitle || syncTitle}
+                      className={`w-full min-h-[46px] px-3 py-2 rounded-xl flex items-center gap-3 text-start transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+                        canSync
+                          ? 'hover:bg-surface-sunk dark:hover:bg-surface-hover text-ink dark:text-ink cursor-pointer'
+                          : 'text-ink-muted dark:text-ink-muted cursor-default'
+                      }`}
+                    >
+                      <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${syncIconTone}`}>
+                        {syncIcon}
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <div className="text-sm font-bold truncate">{syncTitle}</div>
+                        {syncSubtitle && (
+                          <div className="text-[11px] font-medium text-ink-muted dark:text-ink-muted truncate mt-0.5">
+                            {syncSubtitle}
+                          </div>
+                        )}
+                      </div>
+                    </button>
 
-                    <div className="space-y-1">
-                      {moreNavItems.map((item) => {
+                    <div className="mt-2 pt-2 border-t border-line dark:border-line">
+                      {/* Section Navigation Group */}
+                      <div className="px-3 py-1 text-[11px] font-bold text-ink-soft dark:text-ink-soft">
+                        {t('more.sectionNav', 'Navigation')}
+                      </div>
+
+                      <div className="space-y-1">
+                        {moreNavItems.map((item) => {
                         const isSelected = activeSection === item.id;
                         return (
                           <button
@@ -531,6 +629,7 @@ export const Navigation: React.FC<NavigationProps> = ({
                           </button>
                         );
                       })}
+                      </div>
                     </div>
 
                     {/* Check-in & Quick Support Tools Group */}
@@ -574,8 +673,39 @@ export const Navigation: React.FC<NavigationProps> = ({
                     className="flex-1 overflow-y-auto px-4 pt-[max(env(safe-area-inset-top),1.25rem)] pb-[calc(5.75rem+env(safe-area-inset-bottom))]"
                   >
                     <div className="w-full max-w-5xl mx-auto space-y-6">
-                      {/* Navigation Group */}
+                      {/* Sync Status / Manual Sync */}
                       <div className="space-y-2.5">
+                        <div className="px-1 text-xs font-bold text-ink-soft dark:text-ink-soft">
+                          {t('more.sectionSync', 'Sync')}
+                        </div>
+                        <button
+                          id="mobile-more-item-sync"
+                          type="button"
+                          onClick={handleSyncNow}
+                          disabled={!canSync || syncStatus === 'syncing'}
+                          title={syncSubtitle || syncTitle}
+                          className={`w-full min-h-[58px] px-4 py-3 rounded-2xl border flex items-center gap-3.5 text-start transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+                            canSync
+                              ? 'bg-surface-raised dark:bg-surface border-line dark:border-line text-ink dark:text-ink hover:bg-surface-sunk dark:hover:bg-surface-hover active:scale-[0.99] cursor-pointer'
+                              : 'bg-surface-raised dark:bg-surface border-line dark:border-line text-ink-muted dark:text-ink-muted cursor-default'
+                          }`}
+                        >
+                          <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${syncIconTone}`}>
+                            {syncIcon}
+                          </div>
+                          <div className="flex-1 min-w-0">
+                            <div className="text-[15px] font-bold truncate">{syncTitle}</div>
+                            {syncSubtitle && (
+                              <div className="text-xs font-medium text-ink-muted dark:text-ink-muted truncate mt-0.5">
+                                {syncSubtitle}
+                              </div>
+                            )}
+                          </div>
+                        </button>
+                      </div>
+
+                      {/* Navigation Group */}
+                      <div className="space-y-2.5 pt-4 border-t border-line dark:border-line">
                         <div className="px-1 text-xs font-bold text-ink-soft dark:text-ink-soft">
                           {t('more.sectionNav', 'Navigation')}
                         </div>

@@ -6,9 +6,6 @@ import { loadSyncMeta } from '../sync/metaStore';
 import { subscribeStorageChanges } from '../utils/storage';
 import type { AuthUser, SyncController, SyncPhase } from '../types/sync';
 
-const SAVE_SYNC_DEBOUNCE_MS = 1500;
-const PERIODIC_SYNC_MS = 60_000;
-
 interface SyncSession {
   userId: string;
   controller: AbortController;
@@ -18,6 +15,7 @@ export function useSync(user: AuthUser | null): SyncController & { remoteVersion
   const [phase, setPhase] = useState<SyncPhase>(
     !isSupabaseConfigured ? 'disabled' : user ? 'idle' : 'signed_out'
   );
+  const [pending, setPending] = useState(false);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [remoteVersion, setRemoteVersion] = useState(0);
@@ -27,8 +25,7 @@ export function useSync(user: AuthUser | null): SyncController & { remoteVersion
   userRef.current = user;
   const sessionRef = useRef<SyncSession | null>(null);
   const syncingRef = useRef(false);
-  const rerunRef = useRef(false);
-  const debounceRef = useRef<number | null>(null);
+  const changeVersionRef = useRef(0);
   const runSyncRef = useRef<() => Promise<void>>(async () => {});
 
   useEffect(() => {
@@ -48,12 +45,10 @@ export function useSync(user: AuthUser | null): SyncController & { remoteVersion
       setPhase('offline');
       return;
     }
-    if (syncingRef.current) {
-      rerunRef.current = true;
-      return;
-    }
+    if (syncingRef.current) return;
 
     const runUserId = currentUser.id;
+    const versionAtStart = changeVersionRef.current;
     const isCurrent = () =>
       mountedRef.current &&
       userRef.current?.id === runUserId &&
@@ -65,6 +60,7 @@ export function useSync(user: AuthUser | null): SyncController & { remoteVersion
     try {
       const result = await runSyncService(runUserId, session.controller.signal);
       if (!isCurrent()) return;
+      if (changeVersionRef.current === versionAtStart) setPending(false);
       setLastSyncedAt(new Date().toISOString());
       if (result.applied) setRemoteVersion((v) => v + 1);
       setPhase(typeof navigator !== 'undefined' && navigator.onLine === false ? 'offline' : 'idle');
@@ -74,12 +70,6 @@ export function useSync(user: AuthUser | null): SyncController & { remoteVersion
       setPhase('error');
     } finally {
       syncingRef.current = false;
-      if (rerunRef.current && mountedRef.current) {
-        rerunRef.current = false;
-        window.setTimeout(() => {
-          void runSyncRef.current();
-        }, 0);
-      }
     }
   }, []);
   runSyncRef.current = runSync;
@@ -88,7 +78,8 @@ export function useSync(user: AuthUser | null): SyncController & { remoteVersion
   useEffect(() => {
     sessionRef.current?.controller.abort();
     sessionRef.current = null;
-    rerunRef.current = false;
+    changeVersionRef.current = 0;
+    setPending(false);
     setError(null);
     if (!isSupabaseConfigured) {
       setPhase('disabled');
@@ -134,54 +125,37 @@ export function useSync(user: AuthUser | null): SyncController & { remoteVersion
     };
   }, [user?.id]);
 
-  // Local saves trigger a debounced sync. Remote applies are suppressed by the storage layer.
+  // Local saves only mark changes pending. Sync runs on sign-in and manual clicks
+  // so editing stays quiet and does not send requests to Supabase on every save.
   useEffect(() => {
     if (!user) return;
     const unsubscribe = subscribeStorageChanges(() => {
-      if (debounceRef.current !== null) window.clearTimeout(debounceRef.current);
-      debounceRef.current = window.setTimeout(() => {
-        debounceRef.current = null;
-        void runSyncRef.current();
-      }, SAVE_SYNC_DEBOUNCE_MS);
+      changeVersionRef.current += 1;
+      setPending(true);
     });
-    return () => {
-      unsubscribe();
-      if (debounceRef.current !== null) {
-        window.clearTimeout(debounceRef.current);
-        debounceRef.current = null;
-      }
-    };
+    return unsubscribe;
   }, [user?.id]);
 
-  // Connectivity, visibility, and a slow background poll for changes from other devices.
+  // Reflect connectivity state only; getting back online does not auto-sync.
   useEffect(() => {
     if (!user) return;
     const handleOnline = () => {
-      setError(null);
-      void runSyncRef.current();
+      setPhase((prev) => (prev === 'offline' ? 'idle' : prev));
     };
     const handleOffline = () => {
-      setPhase((prev) => (prev === 'syncing' ? prev : 'offline'));
-    };
-    const handleVisibility = () => {
-      if (document.visibilityState === 'visible') void runSyncRef.current();
+      setPhase((prev) => (prev === 'idle' ? 'offline' : prev));
     };
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
-    document.addEventListener('visibilitychange', handleVisibility);
-    const interval = window.setInterval(() => {
-      if (document.visibilityState === 'visible') void runSyncRef.current();
-    }, PERIODIC_SYNC_MS);
     return () => {
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
-      document.removeEventListener('visibilitychange', handleVisibility);
-      window.clearInterval(interval);
     };
   }, [user?.id]);
 
   return {
     phase,
+    pending,
     lastSyncedAt,
     error,
     remoteVersion,
