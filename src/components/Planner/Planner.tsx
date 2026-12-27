@@ -98,6 +98,7 @@ export const Planner: React.FC<PlannerProps> = ({
   const [showConfigModal, setShowConfigModal] = useState(false);
   const [configStep, setConfigStep] = useState(0);
   const [generatingStepBlockIds, setGeneratingStepBlockIds] = useState<Set<string>>(() => new Set());
+  const [starterStepErrors, setStarterStepErrors] = useState<Record<string, { code: string | null; message: string }>>({});
   const [isPromptCopied, setIsPromptCopied] = useState(false);
   const [manualCopyPrompt, setManualCopyPrompt] = useState<string | null>(null);
   const [showImportModal, setShowImportModal] = useState(false);
@@ -106,6 +107,7 @@ export const Planner: React.FC<PlannerProps> = ({
   const [copyToast, setCopyToast] = useState<string | null>(null);
   const [isHeaderExpanded, setIsHeaderExpanded] = useState(false);
   const configModalRef = useRef<HTMLDivElement | null>(null);
+  const importTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const copyFeedbackTimerRef = useRef<number | null>(null);
   const downloadToastTimerRef = useRef<number | null>(null);
   const generatingStepBlockIdsRef = useRef<Set<string>>(new Set());
@@ -146,6 +148,14 @@ export const Planner: React.FC<PlannerProps> = ({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [showConfigModal, showImportModal]);
 
+  useEffect(() => {
+    if (!showImportModal) return;
+    const rafId = window.requestAnimationFrame(() => {
+      importTextareaRef.current?.focus({ preventScroll: true });
+    });
+    return () => window.cancelAnimationFrame(rafId);
+  }, [showImportModal]);
+
   // Planning Configuration state
   const [dayStartTime, setDayStartTime] = useState('09:00');
   const [dayEndTime, setDayEndTime] = useState('18:00');
@@ -185,6 +195,7 @@ export const Planner: React.FC<PlannerProps> = ({
     setExpandedBlockIds(new Set());
     setExpandedSteps({});
     setCompletedMicroSteps({});
+    setStarterStepErrors({});
     setIsHeaderExpanded(false);
     setManualCopyPrompt(null);
     setIsPromptCopied(false);
@@ -312,6 +323,7 @@ export const Planner: React.FC<PlannerProps> = ({
       setDayPlan(result.plan);
       setExpandedSteps({});
       setCompletedMicroSteps({});
+      setStarterStepErrors({});
       soundEngine.playGentleChime();
     } catch (err: any) {
       if (isStale()) return;
@@ -357,10 +369,13 @@ export const Planner: React.FC<PlannerProps> = ({
     const hasUserApiKey = hasActiveAiKey(prefs);
     if (!hasUserApiKey) {
       soundEngine.playPop();
-      setErrorMessage(
-        t('planner.noApiKeyError', 'Please add your API key in Settings to generate AI-powered features.')
-      );
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      setStarterStepErrors((prev) => ({
+        ...prev,
+        [block.id]: {
+          code: 'NO_API_KEY',
+          message: t('planner.noApiKeyError', 'Please add your API key in Settings to generate AI-powered features.'),
+        },
+      }));
       return;
     }
 
@@ -374,8 +389,12 @@ export const Planner: React.FC<PlannerProps> = ({
     // Generate steps on-demand
     generatingStepBlockIdsRef.current.add(block.id);
     setGeneratingStepBlockIds(new Set(generatingStepBlockIdsRef.current));
-    setErrorMessage(null);
-    setErrorCode(null);
+    setStarterStepErrors((prev) => {
+      if (!prev[block.id]) return prev;
+      const next = { ...prev };
+      delete next[block.id];
+      return next;
+    });
     soundEngine.playPop();
 
     try {
@@ -405,7 +424,6 @@ export const Planner: React.FC<PlannerProps> = ({
       console.error('Error generating starter steps:', err);
       if (isStale()) return;
       if (err instanceof AiResponseError) {
-        setErrorCode(err.code);
         const briefMessage =
           err.code === 'EMPTY_RESPONSE'
             ? t('planner.starterStepsEmptyError', 'The AI model returned an empty response for starter steps. Try again.')
@@ -416,12 +434,19 @@ export const Planner: React.FC<PlannerProps> = ({
             : err.code === 'CONTENT_FILTER'
             ? t('planner.errorContentFilter', 'The response was blocked by the provider safety filter.')
             : err.message || t('planner.starterStepsError', 'Could not generate starter steps. Please try again.');
-        setErrorMessage(briefMessage);
+        setStarterStepErrors((prev) => ({
+          ...prev,
+          [block.id]: { code: err.code, message: briefMessage },
+        }));
       } else {
-        setErrorCode(null);
-        setErrorMessage(err?.message || t('planner.starterStepsError', 'Could not generate starter steps. Please try again.'));
+        setStarterStepErrors((prev) => ({
+          ...prev,
+          [block.id]: {
+            code: null,
+            message: err?.message || t('planner.starterStepsError', 'Could not generate starter steps. Please try again.'),
+          },
+        }));
       }
-      window.scrollTo({ top: 0, behavior: 'smooth' });
     } finally {
       generatingStepBlockIdsRef.current.delete(block.id);
       setGeneratingStepBlockIds(new Set(generatingStepBlockIdsRef.current));
@@ -450,6 +475,7 @@ export const Planner: React.FC<PlannerProps> = ({
     setDayPlan(null);
     setExpandedSteps({});
     setCompletedMicroSteps({});
+    setStarterStepErrors({});
   };
 
   // Download human-readable schedule as .txt file with date + time in filename
@@ -527,6 +553,7 @@ export const Planner: React.FC<PlannerProps> = ({
       setDayPlan(plan);
       setExpandedSteps({});
       setCompletedMicroSteps({});
+      setStarterStepErrors({});
       setShowImportModal(false);
       setShowConfigModal(false);
       setImportText('');
@@ -986,6 +1013,59 @@ export const Planner: React.FC<PlannerProps> = ({
                               )}
                             </div>
 
+                            {starterStepErrors[block.id] && (
+                              <div
+                                role="alert"
+                                className="p-3 rounded-xl bg-warning-soft border border-warning-border text-xs text-warning flex flex-wrap items-center justify-between gap-2"
+                              >
+                                <div className="flex items-start gap-2 flex-1 min-w-0">
+                                  <AlertCircle className="w-4 h-4 text-warning shrink-0 mt-0.5" />
+                                  <div className="leading-relaxed">
+                                    {starterStepErrors[block.id].code && starterStepErrors[block.id].code !== 'NO_API_KEY' && (
+                                      <span className="font-mono font-bold me-1.5 px-1.5 py-0.5 rounded-md bg-warning-border/40 text-warning">
+                                        {starterStepErrors[block.id].code}
+                                      </span>
+                                    )}
+                                    <span className="font-medium">{starterStepErrors[block.id].message}</span>
+                                  </div>
+                                </div>
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                  {starterStepErrors[block.id].code === 'NO_API_KEY' ? (
+                                    <button
+                                      type="button"
+                                      onClick={onOpenSettings}
+                                      className="min-h-[40px] px-3 py-1 rounded-lg bg-surface-raised dark:bg-surface border border-warning-border text-xs font-bold text-ink dark:text-ink hover:bg-surface-muted transition-colors cursor-pointer"
+                                    >
+                                      {t('planner.goToSettings', 'Open Settings')}
+                                    </button>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleHelpMeStart(block)}
+                                      disabled={generatingStepBlockIds.has(block.id)}
+                                      className="min-h-[40px] px-3 py-1 rounded-lg bg-surface-raised dark:bg-surface border border-warning-border text-xs font-bold text-ink dark:text-ink hover:bg-surface-muted disabled:opacity-50 transition-colors cursor-pointer"
+                                    >
+                                      {t('common.retry', 'Retry')}
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setStarterStepErrors((prev) => {
+                                        const next = { ...prev };
+                                        delete next[block.id];
+                                        return next;
+                                      })
+                                    }
+                                    aria-label={t('common.close', 'Close')}
+                                    className="min-w-[40px] min-h-[40px] rounded-lg flex items-center justify-center text-warning hover:bg-warning-border/30 transition-colors cursor-pointer"
+                                  >
+                                    <X className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              </div>
+                            )}
+
                             {/* Expandable 2-Minute Micro Starter Steps */}
                             <AnimatePresence>
                               {isStepsOpen && block.microStarterSteps && (
@@ -1118,24 +1198,49 @@ export const Planner: React.FC<PlannerProps> = ({
                     <div className="w-9 h-9 rounded-xl bg-accent-tint dark:bg-accent-tint text-accent-text-strong dark:text-accent-soft-bright flex items-center justify-center shrink-0">
                       <Sparkles className="w-5 h-5" />
                     </div>
-                    <h2 className="font-display text-base sm:text-lg font-bold text-ink dark:text-ink leading-tight truncate min-w-0">
-                      {t('planner.modalTitle', 'Step back and hand it over to me')}
-                    </h2>
+                    <div className="min-w-0">
+                      <h2 className="font-display text-base sm:text-lg font-bold text-ink dark:text-ink leading-tight truncate min-w-0">
+                        {t('planner.modalTitle', 'Step back and hand it over to me')}
+                      </h2>
+                      {!hideExtraInfo && (
+                        <p className="text-[11px] font-semibold text-ink-muted dark:text-ink-soft tabular-nums">
+                          {t('planner.stepProgress', 'Step {current} of {total}')
+                            .replace('{current}', localizeDigits(safeConfigStep + 1))
+                            .replace('{total}', localizeDigits(plannerStepIds.length))}
+                        </p>
+                      )}
+                    </div>
                   </div>
                 </div>
 
-                {safeConfigStep < plannerStepIds.length - 1 && (
-                  <button
-                    type="button"
-                    onClick={handleGenerateSchedule}
-                    disabled={isGenerating || !isTimeRangeValid}
-                    aria-busy={isGenerating}
-                    className="min-h-[40px] px-3.5 py-2 rounded-xl bg-accent-tint dark:bg-accent-tint hover:bg-accent hover:text-accent-fg disabled:opacity-40 text-accent-text-strong dark:text-accent text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                  >
-                    {isGenerating ? <Loader2 aria-hidden="true" className="w-3.5 h-3.5 motion-safe:animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
-                    <span>{dayPlan ? t('planner.reoptimize', 'Re-optimize Schedule') : t('planner.startPlanning', 'Start Planning')}</span>
-                  </button>
-                )}
+                <div className="shrink-0 flex items-center justify-end">
+                  {safeConfigStep < plannerStepIds.length - 1 ? (
+                    <button
+                      type="button"
+                      onClick={handleGenerateSchedule}
+                      disabled={isGenerating || !isTimeRangeValid}
+                      aria-busy={isGenerating}
+                      className="min-h-[40px] px-3.5 py-2 rounded-xl bg-accent-tint dark:bg-accent-tint hover:bg-accent hover:text-accent-fg disabled:opacity-40 text-accent-text-strong dark:text-accent text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      {isGenerating ? <Loader2 aria-hidden="true" className="w-3.5 h-3.5 motion-safe:animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
+                      <span>{dayPlan ? t('planner.reoptimize', 'Re-optimize Schedule') : t('planner.startPlanning', 'Start Planning')}</span>
+                    </button>
+                  ) : (
+                    <span className="min-h-[40px] inline-flex items-center px-3 rounded-xl bg-surface-muted dark:bg-surface-sunk border border-line dark:border-line text-[11px] font-bold text-ink-muted dark:text-ink-soft tabular-nums whitespace-nowrap">
+                      {localizeDigits(safeConfigStep + 1)}/{localizeDigits(plannerStepIds.length)}
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              <div
+                aria-hidden="true"
+                className="absolute inset-x-0 bottom-0 h-[3px] bg-line/60 dark:bg-surface-hover overflow-hidden"
+              >
+                <div
+                  className="h-full bg-accent transition-all duration-200 ease-out"
+                  style={{ width: `${Math.round(((safeConfigStep + 1) / plannerStepIds.length) * 100)}%` }}
+                />
               </div>
             </div>
 
@@ -1446,7 +1551,7 @@ export const Planner: React.FC<PlannerProps> = ({
                                 prev.trim() ? `${prev.trim()}, ${chip}` : chip
                               );
                             }}
-                            className="min-h-[32px] px-2.5 py-1 rounded-xl bg-canvas-soft dark:bg-surface-muted hover:bg-accent-tint dark:hover:bg-surface-hover border border-line dark:border-line-strong text-xs font-medium text-ink-muted dark:text-ink-muted transition-colors cursor-pointer"
+                            className="min-h-[40px] px-2.5 py-1 rounded-xl bg-canvas-soft dark:bg-surface-muted hover:bg-accent-tint dark:hover:bg-surface-hover border border-line dark:border-line-strong text-xs font-medium text-ink-muted dark:text-ink-muted transition-colors cursor-pointer"
                           >
                             + {chip}
                           </button>
@@ -1642,17 +1747,32 @@ export const Planner: React.FC<PlannerProps> = ({
               {/* Body */}
               <div className="p-5 space-y-3.5 overflow-y-auto">
                 <FloatingTextarea
+                  ref={importTextareaRef}
                   label={t('planner.importTextareaLabel', 'AI Response or JSON')}
                   value={importText}
                   onChange={(e) => {
                     setImportText(e.target.value);
                     if (importError) setImportError(null);
                   }}
+                  onKeyDown={(e) => {
+                    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && importText.trim()) {
+                      e.preventDefault();
+                      handleImportAiResponse();
+                    }
+                  }}
                   placeholder={t('planner.importPlaceholder', 'Paste the chatbot response or JSON block here...')}
                   rows={8}
                   textareaClassName="text-xs font-mono placeholder:font-sans resize-none"
-                  autoFocus
                 />
+
+                {!hideExtraInfo && (
+                  <p className="text-xs text-ink-muted dark:text-ink-soft leading-relaxed">
+                    {t('planner.importFormatHint', 'Paste the full JSON reply (or markdown code block) from your AI chatbot.')}{' '}
+                    <kbd className="px-1.5 py-0.5 rounded bg-surface-muted dark:bg-line border border-line dark:border-line-strong text-[11px] font-mono">
+                      ⌘/Ctrl + Enter
+                    </kbd>
+                  </p>
+                )}
 
                 {importError && (
                   <div className="p-3 rounded-xl bg-danger-soft border border-danger-border text-xs text-danger flex items-start gap-2">

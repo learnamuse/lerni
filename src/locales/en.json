@@ -1128,5 +1128,14 @@
   "welcome.or": "or",
   "welcome.continueOffline": "Continue offline",
   "welcome.offlineHint": "You can sign in later from Settings, under Account & Sync.",
-  "welcome.loading": "Loading Lerni"
+  "welcome.loading": "Loading Lerni",
+  "common.retry": "Retry",
+  "planner.stepProgress": "Step {current} of {total}",
+  "planner.importFormatHint": "Paste the full JSON reply (or markdown code block) from your AI chatbot.",
+  "planner.goToSettings": "Open Settings",
+  "settings.discardTitle": "Discard unsaved changes?",
+  "settings.discardConfirmMessage": "You have unsaved changes. Discard them and leave Settings?",
+  "settings.keepEditing": "Keep editing",
+  "settings.discardChanges": "Discard",
+  "voiceAdd.editShort": "Edit"
 }

@@ -242,7 +242,7 @@ export const MigrateOverdueModal: React.FC<MigrateOverdueModalProps> = ({
                       soundEngine.playPop();
                       setBatchTargetDate(todayStr);
                     }}
-                    className={`min-h-[32px] px-3 py-1 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                    className={`min-h-[40px] px-3 py-1 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
                       batchTargetDate === todayStr
                         ? 'bg-accent text-accent-fg shadow-2xs'
                         : 'text-ink/80 dark:text-ink/85 hover:bg-surface-muted dark:hover:bg-surface-hover hover:text-ink dark:hover:text-ink'
@@ -256,7 +256,7 @@ export const MigrateOverdueModal: React.FC<MigrateOverdueModalProps> = ({
                       soundEngine.playPop();
                       setBatchTargetDate(tomorrowStr);
                     }}
-                    className={`min-h-[32px] px-3 py-1 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                    className={`min-h-[40px] px-3 py-1 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
                       batchTargetDate === tomorrowStr
                         ? 'bg-accent text-accent-fg shadow-2xs'
                         : 'text-ink/80 dark:text-ink/85 hover:bg-surface-muted dark:hover:bg-surface-hover hover:text-ink dark:hover:text-ink'

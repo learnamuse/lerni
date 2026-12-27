@@ -1607,7 +1607,7 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
                     <button
                       type="button"
                       onClick={() => handleSaveTaskModal()}
-                      className="min-h-[32px] px-2.5 py-1 rounded-xl bg-accent-tint dark:bg-accent-tint hover:bg-accent hover:text-accent-fg text-accent-text-strong dark:text-accent text-xs font-bold flex items-center gap-1 transition-colors cursor-pointer"
+                      className="min-h-[40px] px-2.5 py-1 rounded-xl bg-accent-tint dark:bg-accent-tint hover:bg-accent hover:text-accent-fg text-accent-text-strong dark:text-accent text-xs font-bold flex items-center gap-1 transition-colors cursor-pointer"
                     >
                       <Check className="w-3 h-3 stroke-[2.5]" />
                       <span>{t('common.saveNow', 'Save now')}</span>
@@ -1769,7 +1769,7 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
                     <button
                       type="button"
                       onClick={() => handleCreateSpace()}
-                      className="min-h-[32px] px-2.5 py-1 rounded-xl bg-accent-tint dark:bg-accent-tint hover:bg-accent hover:text-accent-fg text-accent-text-strong dark:text-accent text-xs font-bold flex items-center gap-1 transition-colors cursor-pointer"
+                      className="min-h-[40px] px-2.5 py-1 rounded-xl bg-accent-tint dark:bg-accent-tint hover:bg-accent hover:text-accent-fg text-accent-text-strong dark:text-accent text-xs font-bold flex items-center gap-1 transition-colors cursor-pointer"
                     >
                       <Check className="w-3 h-3 stroke-[2.5]" />
                       <span>{t('common.saveNow', 'Save now')}</span>
@@ -1979,7 +1979,7 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
                     <button
                       type="button"
                       onClick={handleSaveManualLog}
-                      className="min-h-[32px] px-2.5 py-1 rounded-xl bg-accent-tint dark:bg-accent-tint hover:bg-accent hover:text-accent-fg text-accent-text-strong dark:text-accent text-xs font-bold flex items-center gap-1 transition-colors cursor-pointer"
+                      className="min-h-[40px] px-2.5 py-1 rounded-xl bg-accent-tint dark:bg-accent-tint hover:bg-accent hover:text-accent-fg text-accent-text-strong dark:text-accent text-xs font-bold flex items-center gap-1 transition-colors cursor-pointer"
                     >
                       <Check className="w-3 h-3 stroke-[2.5]" />
                       <span>{t('common.saveNow', 'Save now')}</span>
@@ -2091,7 +2091,7 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
                               soundEngine.playPop();
                               setManualMinutes(mins);
                             }}
-                            className={`min-h-[34px] px-3 py-1 rounded-xl text-xs font-bold border transition-colors duration-150 ease-out tabular-nums whitespace-nowrap cursor-pointer ${
+                            className={`min-h-[44px] px-3 py-1 rounded-xl text-xs font-bold border transition-colors duration-150 ease-out tabular-nums whitespace-nowrap cursor-pointer ${
                               isSelected
                                 ? 'bg-accent text-accent-fg border-accent shadow-2xs'
                                 : 'bg-canvas-soft dark:bg-surface-muted text-ink-muted dark:text-ink-muted border-line dark:border-line hover:bg-surface-muted dark:hover:bg-surface-hover'
@@ -2327,7 +2327,7 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
                               soundEngine.playPop();
                               setEditLogDurationMins(mins);
                             }}
-                            className={`min-h-[34px] px-3 py-1 rounded-xl text-xs font-bold border transition-colors duration-150 ease-out tabular-nums whitespace-nowrap cursor-pointer ${
+                            className={`min-h-[44px] px-3 py-1 rounded-xl text-xs font-bold border transition-colors duration-150 ease-out tabular-nums whitespace-nowrap cursor-pointer ${
                               isSelected
                                 ? 'bg-accent text-accent-fg border-accent shadow-2xs'
                                 : 'bg-canvas-soft dark:bg-surface-muted text-ink-muted dark:text-ink-muted border-line dark:border-line hover:bg-surface-muted dark:hover:bg-surface-hover'

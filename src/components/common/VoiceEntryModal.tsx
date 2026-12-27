@@ -921,31 +921,59 @@ export const VoiceEntryModal: React.FC<VoiceEntryModalProps> = ({
                   )}
                 </button>
 
-                <button
-                  id={`btn-voice-generate-${mode}`}
-                  type="button"
-                  onClick={handleGenerateWithAi}
-                  disabled={!combinedText || isProcessing}
-                  className={`min-h-[48px] px-4 sm:px-6 py-2.5 rounded-xl font-bold text-xs sm:text-sm flex items-center justify-center gap-2 transition-colors duration-150 ease-out cursor-pointer whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
-                    combinedText && !isListening
-                      ? 'flex-[1.25] sm:flex-none press bg-accent hover:bg-accent-hover text-accent-fg shadow-md'
-                      : 'flex-1 sm:flex-none bg-surface-sunk dark:bg-surface-sunk text-ink-muted dark:text-ink-muted'
-                  }`}
-                >
-                  {isProcessing ? (
-                    <>
-                      <Hourglass className="w-4 h-4 shrink-0 opacity-80" />
-                      <span className="sm:hidden">{t('voiceAdd.generatingShort', 'Generating...')}</span>
-                      <span className="hidden sm:inline">{t('voiceAdd.generating')}</span>
-                    </>
-                  ) : (
-                    <>
-                      <Sparkles className="w-4 h-4 shrink-0" />
-                      <span className="sm:hidden">{t('voiceAdd.generateShort', 'Generate')}</span>
-                      <span className="hidden sm:inline">{t('voiceAdd.generateBtn')}</span>
-                    </>
-                  )}
-                </button>
+                {!aiConfigured && combinedText ? (
+                  <button
+                    id={`btn-voice-manual-${mode}`}
+                    type="button"
+                    onClick={() => handleOpenInManualForm(false)}
+                    className="flex-[1.25] sm:flex-none min-h-[48px] px-4 sm:px-6 py-2.5 rounded-xl press bg-accent hover:bg-accent-hover text-accent-fg shadow-md font-bold text-xs sm:text-sm flex items-center justify-center gap-2 transition-colors duration-150 ease-out cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                  >
+                    <PenLine className="w-4 h-4 shrink-0" />
+                    <span className="sm:hidden">{t('voiceAdd.editShort', 'Edit')}</span>
+                    <span className="hidden sm:inline">{t('voiceAdd.useInManual')}</span>
+                  </button>
+                ) : !aiConfigured && onOpenSettings ? (
+                  <button
+                    id={`btn-voice-settings-${mode}`}
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playPop();
+                      stopListeningCleanly();
+                      onClose();
+                      onOpenSettings();
+                    }}
+                    className="flex-1 sm:flex-none min-h-[48px] px-4 sm:px-5 py-2.5 rounded-xl bg-surface-raised dark:bg-surface-sunk border border-warning-border hover:bg-surface-muted text-ink dark:text-ink font-bold text-xs sm:text-sm flex items-center justify-center gap-2 transition-colors duration-150 ease-out cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                  >
+                    <Settings className="w-4 h-4 shrink-0" />
+                    <span>{t('voiceAdd.openSettings')}</span>
+                  </button>
+                ) : (
+                  <button
+                    id={`btn-voice-generate-${mode}`}
+                    type="button"
+                    onClick={handleGenerateWithAi}
+                    disabled={!aiConfigured || !combinedText || isProcessing}
+                    className={`min-h-[48px] px-4 sm:px-6 py-2.5 rounded-xl font-bold text-xs sm:text-sm flex items-center justify-center gap-2 transition-colors duration-150 ease-out cursor-pointer whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+                      aiConfigured && combinedText && !isListening
+                        ? 'flex-[1.25] sm:flex-none press bg-accent hover:bg-accent-hover text-accent-fg shadow-md'
+                        : 'flex-1 sm:flex-none bg-surface-sunk dark:bg-surface-sunk text-ink-muted dark:text-ink-muted'
+                    }`}
+                  >
+                    {isProcessing ? (
+                      <>
+                        <Hourglass className="w-4 h-4 shrink-0 opacity-80" />
+                        <span className="sm:hidden">{t('voiceAdd.generatingShort', 'Generating...')}</span>
+                        <span className="hidden sm:inline">{t('voiceAdd.generating')}</span>
+                      </>
+                    ) : (
+                      <>
+                        <Sparkles className="w-4 h-4 shrink-0" />
+                        <span className="sm:hidden">{t('voiceAdd.generateShort', 'Generate')}</span>
+                        <span className="hidden sm:inline">{t('voiceAdd.generateBtn')}</span>
+                      </>
+                    )}
+                  </button>
+                )}
               </>
             ) : (
               <>

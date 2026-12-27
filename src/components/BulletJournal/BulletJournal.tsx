@@ -1131,7 +1131,7 @@ export const BulletJournal: React.FC<BulletJournalProps> = ({
             <div className="flex-1 min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
                 {showPriorityInSummary && (
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-danger-soft text-danger flex items-center gap-0.5 shrink-0">
+                  <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-danger-soft text-danger flex items-center gap-0.5 shrink-0">
                     <Star className="w-2.5 h-2.5 fill-current" />
                     {t('journal.priority')}
                   </span>

@@ -832,7 +832,7 @@ export const HabitTracker: React.FC<HabitTrackerProps> = ({
                             <div className="flex items-center gap-1.5 flex-wrap mt-1">
                               {/* Energy Badge */}
                               {showEnergyInSummary && (
-                                <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full inline-flex items-center gap-1 transition-colors shrink-0 ${
+                                <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full inline-flex items-center gap-1 transition-colors shrink-0 ${
                                   isCompletedOnDate
                                     ? 'bg-accent-tint-done dark:bg-accent-tint-done text-accent-tint-fg dark:text-accent-tint-done-fg'
                                     : 'bg-accent-tint dark:bg-accent-tint text-accent-text-strong dark:text-accent-soft-bright'
@@ -859,7 +859,7 @@ export const HabitTracker: React.FC<HabitTrackerProps> = ({
 
                               {/* Scheduled Time & Duration Badge */}
                               {showTimeInSummary && (
-                                <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full inline-flex items-center gap-1 shrink-0 ${
+                                <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full inline-flex items-center gap-1 shrink-0 ${
                                   isCompletedOnDate
                                     ? 'bg-accent-tint-done dark:bg-accent-tint-done text-accent-tint-fg dark:text-accent-tint-done-fg'
                                     : 'bg-surface-muted dark:bg-surface-sunk text-accent-text dark:text-accent-soft-bright border border-line dark:border-line'
@@ -875,7 +875,7 @@ export const HabitTracker: React.FC<HabitTrackerProps> = ({
 
                               {/* Specific Days of Week Badge */}
                               {showScheduleInSummary && repeatDaysBadge && (
-                                <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full inline-flex items-center gap-1 shrink-0 ${
+                                <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full inline-flex items-center gap-1 shrink-0 ${
                                   isCompletedOnDate
                                     ? 'bg-accent-tint-done dark:bg-accent-tint-done text-accent-tint-fg dark:text-accent-tint-done-fg'
                                     : 'bg-surface-muted dark:bg-surface-sunk text-accent-text dark:text-accent-soft-bright border border-line dark:border-line'
@@ -887,7 +887,7 @@ export const HabitTracker: React.FC<HabitTrackerProps> = ({
 
                               {/* Optional Total Wins Summary */}
                               {showStatsInSummary && (
-                                <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full inline-flex items-center gap-1 shrink-0 tabular-nums ${
+                                <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full inline-flex items-center gap-1 shrink-0 tabular-nums ${
                                   isCompletedOnDate
                                     ? 'bg-accent-tint-done dark:bg-accent-tint-done text-accent-tint-fg dark:text-accent-tint-done-fg'
                                     : 'bg-surface-muted dark:bg-surface-sunk text-accent-ink-badge dark:text-accent-soft-bright border border-line dark:border-line'

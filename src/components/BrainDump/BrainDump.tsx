@@ -817,10 +817,10 @@ export const BrainDump: React.FC<BrainDumpProps> = ({
                 >
                   <div>
                     <div className="flex items-center justify-between gap-2 mb-1">
-                      <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-accent text-accent-fg">
+                      <span className="text-[11px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-accent text-accent-fg">
                         {it.type === 'task' ? t('journal.typeTask') : it.type === 'event' ? t('journal.typeEvent') : t('journal.typeNote')}
                       </span>
-                      <span className="text-[10px] text-ink-muted dark:text-ink-muted flex items-center gap-1 font-semibold">
+                      <span className="text-[11px] text-ink-muted dark:text-ink-muted flex items-center gap-1 font-semibold">
                         <span aria-hidden="true">{ENERGY_LEVELS.find((l) => l.id === it.energyCost)?.icon || '🤏'}</span>
                         <span className="capitalize">{getEnergyLabel(it.energyCost, language)}</span>
                       </span>

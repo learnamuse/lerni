@@ -312,7 +312,27 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
   const [showResetConfirm, setShowResetConfirm] = useState(false);
   const [resetSuccessMessage, setResetSuccessMessage] = useState<string | null>(null);
   const [saveValidationError, setSaveValidationError] = useState<string | null>(null);
+  const [showDiscardConfirm, setShowDiscardConfirm] = useState(false);
+  const validationErrorRef = useRef<HTMLDivElement | null>(null);
+  const discardConfirmRef = useRef<HTMLDivElement | null>(null);
   const feedbackTimersRef = useRef<Record<string, number>>({});
+
+  useEffect(() => {
+    if (!saveValidationError) return;
+    const rafId = window.requestAnimationFrame(() => {
+      validationErrorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      validationErrorRef.current?.focus({ preventScroll: true });
+    });
+    return () => window.cancelAnimationFrame(rafId);
+  }, [saveValidationError]);
+
+  useEffect(() => {
+    if (!showDiscardConfirm) return;
+    const rafId = window.requestAnimationFrame(() => {
+      discardConfirmRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    });
+    return () => window.cancelAnimationFrame(rafId);
+  }, [showDiscardConfirm]);
 
   const scheduleFeedbackClear = (key: string, fn: () => void, ms: number) => {
     const prev = feedbackTimersRef.current[key];
@@ -882,6 +902,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
     }
 
     setSaveValidationError(null);
+    setShowDiscardConfirm(false);
     soundEngine.playGentleChime();
     const cleanOpenRouterKey = openRouterKeyInput.trim();
     const cleanOpenRouterModel = openRouterModelInput.trim() || DEFAULT_OPENROUTER_MODEL;
@@ -913,9 +934,13 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
     onBack();
   };
 
-  // Discard all draft changes and return
+  // Discard all draft changes and return (prompt first if unsaved changes exist)
   const handleBack = () => {
     soundEngine.playPop();
+    if (hasChanges) {
+      setShowDiscardConfirm(true);
+      return;
+    }
     onBack();
   };
 
@@ -1348,9 +1373,11 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
 
         {saveValidationError && (
           <div
+            ref={validationErrorRef}
+            tabIndex={-1}
             id="settings-save-validation-error"
             role="alert"
-            className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-danger-soft border border-danger-border text-xs font-semibold text-danger"
+            className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-danger-soft border border-danger-border text-xs font-semibold text-danger focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-danger"
           >
             <div className="flex items-center gap-2 min-w-0">
               <AlertCircle className="w-4 h-4 text-danger shrink-0" />
@@ -1360,14 +1387,56 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
               type="button"
               onClick={() => setSaveValidationError(null)}
               aria-label={t('common.close', 'Close')}
-              className="p-1 rounded-full hover:bg-danger-border/40 text-danger shrink-0 cursor-pointer"
+              className="min-w-[40px] min-h-[40px] rounded-full flex items-center justify-center hover:bg-danger-border/40 text-danger shrink-0 cursor-pointer"
             >
-              <X className="w-3.5 h-3.5" />
+              <X className="w-4 h-4" />
             </button>
           </div>
         )}
 
-        {hasChanges && (
+        {showDiscardConfirm && hasChanges && (
+          <div
+            ref={discardConfirmRef}
+            id="settings-discard-confirm-banner"
+            role="alertdialog"
+            aria-label={t('settings.discardTitle', 'Discard unsaved changes?')}
+            className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-3 rounded-xl bg-warning-soft border border-warning-border text-xs text-warning"
+          >
+            <div className="flex items-center gap-2 min-w-0 font-semibold">
+              <AlertCircle className="w-4 h-4 text-warning shrink-0" />
+              <span>
+                {t('settings.discardConfirmMessage', 'You have unsaved changes. Discard them and leave Settings?')}
+              </span>
+            </div>
+            <div className="flex items-center gap-2 shrink-0 ms-auto">
+              <button
+                type="button"
+                id="btn-settings-keep-editing"
+                onClick={() => {
+                  soundEngine.playPop();
+                  setShowDiscardConfirm(false);
+                }}
+                className="min-h-[40px] px-3.5 py-1.5 rounded-xl bg-surface-raised dark:bg-surface border border-line dark:border-line-strong text-xs font-bold text-ink dark:text-ink hover:bg-surface-muted transition-colors cursor-pointer"
+              >
+                {t('settings.keepEditing', 'Keep editing')}
+              </button>
+              <button
+                type="button"
+                id="btn-settings-confirm-discard"
+                onClick={() => {
+                  soundEngine.playPop();
+                  setShowDiscardConfirm(false);
+                  onBack();
+                }}
+                className="min-h-[40px] px-3.5 py-1.5 rounded-xl bg-danger text-white text-xs font-bold hover:opacity-90 transition-opacity cursor-pointer"
+              >
+                {t('settings.discardChanges', 'Discard')}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {hasChanges && !showDiscardConfirm && (
           <div
             id="settings-pending-changes-banner"
             className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-warning-soft border border-warning-border text-xs font-semibold text-warning"
@@ -1634,7 +1703,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                             id="btn-reset-accent-color"
                             type="button"
                             onClick={() => handleAccentColorChange(DEFAULT_ACCENT_COLOR)}
-                            className="min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-bold bg-surface-muted dark:bg-surface-hover hover:bg-accent-tint-hover dark:hover:bg-line-strong text-accent-text dark:text-accent border border-line dark:border-line-strong flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
+                            className="min-h-[44px] px-3 py-1.5 rounded-xl text-xs font-bold bg-surface-muted dark:bg-surface-hover hover:bg-accent-tint-hover dark:hover:bg-line-strong text-accent-text dark:text-accent border border-line dark:border-line-strong flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
                           >
                             <RotateCcw className="w-3 h-3" />
                             <span>{t('settings.accentReset', 'Reset to Green')}</span>
@@ -1903,7 +1972,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                         role="tab"
                         aria-selected={aiSetupMode === 'basic'}
                         onClick={() => handleAiSetupModeChange('basic')}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors duration-150 ease-out cursor-pointer min-h-[34px] ${
+                        className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors duration-150 ease-out cursor-pointer min-h-[40px] ${
                           aiSetupMode === 'basic'
                             ? 'bg-surface-raised dark:bg-line-strong text-ink dark:text-ink shadow-2xs ring-1 ring-accent/60'
                             : 'text-ink-muted dark:text-ink-muted hover:text-ink dark:hover:text-ink'
@@ -1917,7 +1986,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                         role="tab"
                         aria-selected={aiSetupMode === 'advanced'}
                         onClick={() => handleAiSetupModeChange('advanced')}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors duration-150 ease-out cursor-pointer min-h-[34px] ${
+                        className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors duration-150 ease-out cursor-pointer min-h-[40px] ${
                           aiSetupMode === 'advanced'
                             ? 'bg-surface-raised dark:bg-line-strong text-ink dark:text-ink shadow-2xs ring-1 ring-accent/60'
                             : 'text-ink-muted dark:text-ink-muted hover:text-ink dark:hover:text-ink'
@@ -2028,7 +2097,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                                   <button
                                     type="button"
                                     onClick={handleClearKey}
-                                    className="min-h-[36px] px-2.5 py-1.5 rounded-xl text-xs text-danger hover:bg-danger-soft font-medium transition-colors cursor-pointer"
+                                    className="min-h-[44px] px-2.5 py-1.5 rounded-xl text-xs text-danger hover:bg-danger-soft font-medium transition-colors cursor-pointer"
                                   >
                                     {t('settings.clearKey', 'Clear key')}
                                   </button>
@@ -2643,7 +2712,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                     <button
                       type="button"
                       onClick={handleResetNavOrder}
-                      className="min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-bold text-accent-text dark:text-accent bg-surface-muted dark:bg-surface-sunk hover:bg-surface-hover dark:hover:bg-surface-hover border border-line dark:border-line flex items-center gap-1.5 transition-colors cursor-pointer"
+                      className="min-h-[44px] px-3 py-1.5 rounded-xl text-xs font-bold text-accent-text dark:text-accent bg-surface-muted dark:bg-surface-sunk hover:bg-surface-hover dark:hover:bg-surface-hover border border-line dark:border-line flex items-center gap-1.5 transition-colors cursor-pointer"
                     >
                       <RotateCcw className="w-3.5 h-3.5" />
                       <span>{t('settings.resetNavOrder', 'Reset Order')}</span>
@@ -2727,7 +2796,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                     <button
                       type="button"
                       onClick={handleResetTimerTabOrder}
-                      className="min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-bold text-accent-text dark:text-accent bg-surface-muted dark:bg-surface-sunk hover:bg-surface-hover dark:hover:bg-surface-hover border border-line dark:border-line flex items-center gap-1.5 transition-colors cursor-pointer"
+                      className="min-h-[44px] px-3 py-1.5 rounded-xl text-xs font-bold text-accent-text dark:text-accent bg-surface-muted dark:bg-surface-sunk hover:bg-surface-hover dark:hover:bg-surface-hover border border-line dark:border-line flex items-center gap-1.5 transition-colors cursor-pointer"
                     >
                       <RotateCcw className="w-3.5 h-3.5" />
                       <span>{t('settings.resetTimerTabOrder', 'Reset Tabs Order')}</span>
@@ -3070,7 +3139,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                     <button
                       type="button"
                       onClick={() => soundEngine.playGentleChime()}
-                      className="min-h-[36px] px-3 py-1.5 rounded-xl bg-surface-raised dark:bg-surface-muted hover:bg-surface-hover dark:hover:bg-surface-hover text-xs font-bold text-ink dark:text-ink border border-line-strong dark:border-line-strong flex items-center gap-1.5 shadow-2xs cursor-pointer"
+                      className="min-h-[44px] px-3 py-1.5 rounded-xl bg-surface-raised dark:bg-surface-muted hover:bg-surface-hover dark:hover:bg-surface-hover text-xs font-bold text-ink dark:text-ink border border-line-strong dark:border-line-strong flex items-center gap-1.5 shadow-2xs cursor-pointer"
                       title={t('settings.playTestChime', 'Play test chime')}
                     >
                       <Volume1 className="w-3.5 h-3.5" />
@@ -3368,7 +3437,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                           setJsonTextValue('');
                           setJsonTextStatus(null);
                         }}
-                        className="min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-bold text-ink-muted dark:text-ink-muted hover:bg-surface-muted dark:hover:bg-surface-hover transition-colors cursor-pointer"
+                        className="min-h-[44px] px-3 py-1.5 rounded-xl text-xs font-bold text-ink-muted dark:text-ink-muted hover:bg-surface-muted dark:hover:bg-surface-hover transition-colors cursor-pointer"
                       >
                         {t('settings.clearResponse', 'Clear')}
                       </button>
@@ -3440,7 +3509,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                           <button
                             type="button"
                             onClick={() => setShowCleanConfirm(false)}
-                            className="flex-1 min-h-[36px] py-1.5 px-3 rounded-lg bg-surface-raised dark:bg-surface-sunk text-xs font-bold text-ink-muted dark:text-ink-muted border border-line dark:border-line-strong hover:bg-surface-muted cursor-pointer"
+                            className="flex-1 min-h-[44px] py-1.5 px-3 rounded-lg bg-surface-raised dark:bg-surface-sunk text-xs font-bold text-ink-muted dark:text-ink-muted border border-line dark:border-line-strong hover:bg-surface-muted cursor-pointer"
                           >
                             {t('common.cancel', 'Cancel')}
                           </button>
@@ -3448,7 +3517,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                             type="button"
                             id="btn-confirm-clean-workspace"
                             onClick={handleCleanPredefinedData}
-                            className="flex-1 min-h-[36px] py-1.5 px-3 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shadow-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                            className="flex-1 min-h-[44px] py-1.5 px-3 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shadow-xs flex items-center justify-center gap-1.5 cursor-pointer"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                             <span>{t('settings.confirmCleanBtn', 'Yes, Clean All')}</span>
@@ -3512,7 +3581,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                           <button
                             type="button"
                             onClick={() => setShowResetConfirm(false)}
-                            className="flex-1 min-h-[36px] py-1.5 px-3 rounded-lg bg-surface-raised dark:bg-surface-sunk text-xs font-bold text-ink-muted dark:text-ink-muted border border-line dark:border-line-strong hover:bg-surface-muted cursor-pointer"
+                            className="flex-1 min-h-[44px] py-1.5 px-3 rounded-lg bg-surface-raised dark:bg-surface-sunk text-xs font-bold text-ink-muted dark:text-ink-muted border border-line dark:border-line-strong hover:bg-surface-muted cursor-pointer"
                           >
                             {t('common.cancel', 'Cancel')}
                           </button>
@@ -3520,7 +3589,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                             type="button"
                             id="btn-confirm-reset-demo"
                             onClick={handleResetDemoData}
-                            className="flex-1 min-h-[36px] py-1.5 px-3 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                            className="flex-1 min-h-[44px] py-1.5 px-3 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-xs flex items-center justify-center gap-1.5 cursor-pointer"
                           >
                             <RotateCcw className="w-3.5 h-3.5" />
                             <span>{t('settings.confirmResetBtn', 'Yes, Reset Demo Data')}</span>
@@ -3570,7 +3639,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                     <button
                       type="button"
                       onClick={handleSaveSettingsPreset}
-                      className="min-h-[32px] px-2.5 py-1 rounded-xl bg-accent-tint dark:bg-accent-tint hover:bg-accent hover:text-accent-fg text-accent-text-strong dark:text-accent text-xs font-bold flex items-center gap-1 transition-colors cursor-pointer"
+                      className="min-h-[40px] px-2.5 py-1 rounded-xl bg-accent-tint dark:bg-accent-tint hover:bg-accent hover:text-accent-fg text-accent-text-strong dark:text-accent text-xs font-bold flex items-center gap-1 transition-colors cursor-pointer"
                     >
                       <Check className="w-3 h-3 stroke-[2.5]" />
                       <span>{t('common.saveNow', 'Save now')}</span>

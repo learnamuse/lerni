@@ -1128,5 +1128,14 @@
   "welcome.or": "یا",
   "welcome.continueOffline": "ادامه بدون حساب",
   "welcome.offlineHint": "بعداً می‌توانید از تنظیمات، بخش «حساب و همگام‌سازی» وارد شوید.",
-  "welcome.loading": "در حال بارگذاری لرنی"
+  "welcome.loading": "در حال بارگذاری لرنی",
+  "common.retry": "تلاش دوباره",
+  "planner.stepProgress": "مرحله {current} از {total}",
+  "planner.importFormatHint": "پاسخ کامل JSON (یا بلوک کد مارک‌داون) را از چت‌بات هوش مصنوعی اینجا بچسبانید.",
+  "planner.goToSettings": "باز کردن تنظیمات",
+  "settings.discardTitle": "لغو تغییرات ذخیره‌نشده؟",
+  "settings.discardConfirmMessage": "تغییرات ذخیره‌نشده دارید. آن‌ها را نادیده گرفته و از تنظیمات خارج شوید؟",
+  "settings.keepEditing": "ادامه ویرایش",
+  "settings.discardChanges": "لغو تغییرات",
+  "voiceAdd.editShort": "ویرایش"
 }

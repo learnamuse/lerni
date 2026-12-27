@@ -113,7 +113,7 @@ const EditBrainDumpModalInner: React.FC<EditBrainDumpModalProps> = ({
           {!hideExtraInfo && (
             <p className="text-xs text-ink-muted dark:text-ink-muted">
               {t('common.saveShortcutPrefix', 'Press')}{' '}
-              <kbd className="px-1.5 py-0.5 rounded bg-surface-raised dark:bg-line border border-line dark:border-line-strong text-[10px] font-mono">⌘/Ctrl + Enter</kbd>{' '}
+              <kbd className="px-1.5 py-0.5 rounded bg-surface-raised dark:bg-line border border-line dark:border-line-strong text-[11px] font-mono">⌘/Ctrl + Enter</kbd>{' '}
               {t('common.saveShortcutSuffix', 'to save')}
             </p>
           )}
