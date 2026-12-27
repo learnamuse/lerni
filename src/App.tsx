@@ -159,12 +159,14 @@ export default function App() {
     } else {
       document.documentElement.classList.remove('dark');
     }
-    applyThemeToDocument(prefs.accentColor || DEFAULT_ACCENT_COLOR, isDark);
+    const accentColor = prefs.accentColor || DEFAULT_ACCENT_COLOR;
+    applyThemeToDocument(accentColor, isDark);
     // The in-app theme overrides the OS scheme: sync every theme-color meta (light/dark media variants)
     const themeMetas = document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]');
-    const lightColor = themeMetas[0]?.content || DEFAULT_ACCENT_COLOR;
-    const darkColor = getComputedStyle(document.documentElement).getPropertyValue('--app-canvas').trim() || '#121B11';
-    themeMetas.forEach((meta) => meta.setAttribute('content', isDark ? darkColor : lightColor));
+    const themeColor = isDark
+      ? getComputedStyle(document.documentElement).getPropertyValue('--app-canvas').trim() || '#121B11'
+      : accentColor;
+    themeMetas.forEach((meta) => meta.setAttribute('content', themeColor));
   }, [prefs.theme, prefs.accentColor]);
 
   // Sync Language & RTL direction on document element
