@@ -82,8 +82,8 @@ const EditBujoModalInner: React.FC<EditBujoModalProps> = ({
 
   const inputRef = useRef<HTMLInputElement>(null);
 
-  const stepIds = useMemo<BujoStepId[]>(() => {
-    const ids: BujoStepId[] = [
+  const stepIds = useMemo<BujoStepId[]>(
+    () => [
       'type',
       'content',
       'priority',
@@ -91,10 +91,10 @@ const EditBujoModalInner: React.FC<EditBujoModalProps> = ({
       'time',
       'duration',
       'energy',
-    ];
-    if (spaceItems.length > 0) ids.push('space');
-    return ids;
-  }, [spaceItems.length]);
+      'space',
+    ],
+    []
+  );
 
   const currentStepId = stepIds[Math.min(step, stepIds.length - 1)];
 

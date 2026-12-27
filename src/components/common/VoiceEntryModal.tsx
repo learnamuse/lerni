@@ -765,19 +765,17 @@ export const VoiceEntryModal: React.FC<VoiceEntryModalProps> = ({
                         </div>
                       </div>
 
-                      {spaceItems.length > 0 && (
-                        <div className="pt-3 border-t border-line dark:border-line">
-                          <SpaceItemPicker
-                            spaceItems={spaceItems}
-                            selectedItemId={journalDraft.linkedItemId}
-                            onChange={(nextId) =>
-                              setJournalDraft((prev) =>
-                                prev ? { ...prev, linkedItemId: nextId } : prev
-                              )
-                            }
-                          />
-                        </div>
-                      )}
+                      <div className="pt-3 border-t border-line dark:border-line">
+                        <SpaceItemPicker
+                          spaceItems={spaceItems}
+                          selectedItemId={journalDraft.linkedItemId}
+                          onChange={(nextId) =>
+                            setJournalDraft((prev) =>
+                              prev ? { ...prev, linkedItemId: nextId } : prev
+                            )
+                          }
+                        />
+                      </div>
                     </div>
                   )}
 

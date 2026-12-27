@@ -116,12 +116,8 @@ type AiSetupMode = 'basic' | 'advanced';
 type BasicAiProviderId =
   | 'openrouter'
   | 'google'
-  | 'requesty'
-  | 'kilo'
-  | 'electronhub'
-  | 'waterfall'
-  | 'gizmo'
-  | 'iranrouter';
+  | 'openai'
+  | 'anthropic';
 
 interface BasicAiPreset {
   id: BasicAiProviderId;
@@ -135,7 +131,6 @@ interface BasicAiPreset {
   keyPlaceholder: string;
   keyUrl: string;
   keySourceName: string;
-  persianOnly?: boolean;
 }
 
 const OPENROUTER_BASE_URL = 'https://openrouter.ai/api/v1';
@@ -147,7 +142,7 @@ const BASIC_AI_PRESETS: BasicAiPreset[] = [
     nameKey: 'settings.providerOpenRouter',
     defaultName: 'OpenRouter',
     hintKey: 'settings.basicOpenRouterHint',
-    defaultHint: 'Free models available',
+    defaultHint: 'nvidia/nemotron-3.5-super-vl:free',
     defaultModel: DEFAULT_OPENROUTER_MODEL,
     keyPlaceholder: 'sk-or-v1-...',
     keyUrl: 'https://openrouter.ai/keys',
@@ -157,100 +152,46 @@ const BASIC_AI_PRESETS: BasicAiPreset[] = [
     id: 'google',
     aiProvider: 'custom',
     nameKey: 'settings.basicGoogle',
-    defaultName: 'Google',
+    defaultName: 'Google AI Studio (Gemini)',
     hintKey: 'settings.basicGoogleHint',
-    defaultHint: 'Gemini 2.5 Flash · free tier',
-    baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
-    defaultModel: 'gemini-2.5-flash',
+    defaultHint: 'gemini-helium',
+    baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai/',
+    defaultModel: 'gemini-helium',
     keyPlaceholder: 'AIza...',
     keyUrl: 'https://aistudio.google.com/apikey',
     keySourceName: 'Google AI Studio',
   },
   {
-    id: 'requesty',
+    id: 'openai',
     aiProvider: 'custom',
-    nameKey: 'settings.basicRequesty',
-    defaultName: 'Requesty',
-    hintKey: 'settings.basicRequestyHint',
-    defaultHint: 'Unified AI router',
-    baseUrl: 'https://router.requesty.ai/v1',
-    defaultModel: 'nemotron-3.5-lightning-30b-a3b',
+    nameKey: 'settings.basicOpenAI',
+    defaultName: 'OpenAI (ChatGPT)',
+    hintKey: 'settings.basicOpenAIHint',
+    defaultHint: 'gpt-6-luna',
+    baseUrl: 'https://api.openai.com/v1',
+    defaultModel: 'gpt-6-luna',
     keyPlaceholder: 'sk-...',
-    keyUrl: 'https://app.requesty.ai',
-    keySourceName: 'Requesty',
+    keyUrl: 'https://platform.openai.com/api-keys',
+    keySourceName: 'OpenAI',
   },
   {
-    id: 'kilo',
+    id: 'anthropic',
     aiProvider: 'custom',
-    nameKey: 'settings.basicKilo',
-    defaultName: 'Kilo Gateway',
-    hintKey: 'settings.basicKiloHint',
-    defaultHint: 'Free Nemotron gateway',
-    baseUrl: 'https://ai-gateway.kilo.ai/api/v1',
-    defaultModel: 'nvidia/nemotron-3.5-lightning:free',
-    keyPlaceholder: 'Paste Kilo Gateway API key...',
-    keyUrl: 'https://app.kilo.ai',
-    keySourceName: 'Kilo.ai',
-  },
-  {
-    id: 'electronhub',
-    aiProvider: 'custom',
-    nameKey: 'settings.basicElectronhub',
-    defaultName: 'Electronhub',
-    hintKey: 'settings.basicElectronhubHint',
-    defaultHint: 'Fast Nemotron endpoint',
-    baseUrl: 'https://api.electronhub.ai/v1',
-    defaultModel: 'nemotron-3.5-lightning',
-    keyPlaceholder: 'ek-...',
-    keyUrl: 'https://www.electronhub.ai',
-    keySourceName: 'Electron Hub',
-  },
-  {
-    id: 'waterfall',
-    aiProvider: 'custom',
-    nameKey: 'settings.basicWaterfall',
-    defaultName: 'Waterfall',
-    hintKey: 'settings.basicWaterfallHint',
-    defaultHint: 'Smart free-tier router',
-    baseUrl: 'https://api.getwaterfall.org/v1',
-    defaultModel: 'nemotron-3.5-lightning-free',
-    keyPlaceholder: 'wf-sk-...',
-    keyUrl: 'https://getwaterfall.org',
-    keySourceName: 'Waterfall',
-  },
-  {
-    id: 'gizmo',
-    aiProvider: 'custom',
-    nameKey: 'settings.basicGizmo',
-    defaultName: 'Gizmo',
-    hintKey: 'settings.basicGizmoHint',
-    defaultHint: 'Edge AI gateway',
-    baseUrl: 'https://api.gizmoplatforms.com/api/v1',
-    defaultModel: 'nvidia/nemotron-3.5-lightning:free',
-    keyPlaceholder: 'Paste Gizmo API key...',
-    keyUrl: 'https://gizmoplatforms.com',
-    keySourceName: 'Gizmo',
-  },
-  {
-    id: 'iranrouter',
-    aiProvider: 'custom',
-    nameKey: 'settings.basicIranRouter',
-    defaultName: 'IranRouter',
-    hintKey: 'settings.basicIranRouterHint',
-    defaultHint: 'دسترسی مستقیم با آی‌پی ایران',
-    baseUrl: 'https://iranrouter.net/api/v1',
-    defaultModel: 'openai/gpt-6-luna',
-    keyPlaceholder: 'ir-...',
-    keyUrl: 'https://iranrouter.net',
-    keySourceName: 'IranRouter.net',
-    persianOnly: true,
+    nameKey: 'settings.basicAnthropic',
+    defaultName: 'Anthropic (Claude)',
+    hintKey: 'settings.basicAnthropicHint',
+    defaultHint: 'claude-haiku-5-5',
+    baseUrl: 'https://api.anthropic.com/v1/',
+    defaultModel: 'claude-haiku-5-5',
+    keyPlaceholder: 'sk-ant-...',
+    keyUrl: 'https://console.anthropic.com/settings/keys',
+    keySourceName: 'Anthropic',
   },
 ];
 
 const matchBasicProviderId = (
   provider: AiProvider,
-  baseUrl?: string,
-  allowPersianOnly = true
+  baseUrl?: string
 ): BasicAiProviderId | null => {
   if (provider === 'openrouter') return 'openrouter';
   const normalized = (baseUrl || '').trim().replace(/\/+$/, '').toLowerCase();
@@ -258,8 +199,7 @@ const matchBasicProviderId = (
   const match = BASIC_AI_PRESETS.find(
     (p) =>
       p.aiProvider === 'custom' &&
-      (!p.persianOnly || allowPersianOnly) &&
-      p.baseUrl?.toLowerCase() === normalized
+      p.baseUrl?.trim().replace(/\/+$/, '').toLowerCase() === normalized
   );
   return match ? match.id : null;
 };
@@ -351,7 +291,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
         setPlannerInstructionsInput(prefs.plannerCustomInstructions || '');
         setAiSetupMode(
           nextProvider === 'custom' &&
-            matchBasicProviderId('custom', nextCustomBaseUrl, (prefs.language || 'en') === 'fa') === null
+            matchBasicProviderId('custom', nextCustomBaseUrl) === null
             ? 'advanced'
             : 'basic'
         );
@@ -402,7 +342,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
       (typeof import.meta !== 'undefined' ? import.meta.env?.VITE_OPENAI_COMPATIBLE_BASE_URL : '') ||
       '';
     return initProvider === 'custom' &&
-      matchBasicProviderId('custom', initCustomBaseUrl, (prefs.language || 'en') === 'fa') === null
+      matchBasicProviderId('custom', initCustomBaseUrl) === null
       ? 'advanced'
       : 'basic';
   });
@@ -430,7 +370,6 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
   // Active language in current session and draft preview
   const selectedLanguage: Language = draftPrefs.language || language || 'en';
   const selectedLocaleMeta = getLocaleMeta(selectedLanguage);
-  const allowPersianOnly = selectedLanguage === 'fa';
   const hideExtraInfo = Boolean(draftPrefs.hideExtraInfo);
   const t = (key: TranslationKey | string, fallback?: string): string =>
     translate(selectedLanguage, key, fallback);
@@ -438,8 +377,8 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
   const selectedProvider: AiProvider =
     (draftPrefs.aiProvider || prefs.aiProvider) === 'custom' ? 'custom' : 'openrouter';
 
-  const visibleBasicPresets = BASIC_AI_PRESETS.filter((preset) => !preset.persianOnly || allowPersianOnly);
-  const activeBasicProviderId = matchBasicProviderId(selectedProvider, customBaseUrlInput, allowPersianOnly);
+  const visibleBasicPresets = BASIC_AI_PRESETS;
+  const activeBasicProviderId = matchBasicProviderId(selectedProvider, customBaseUrlInput);
   const activeBasicPreset = activeBasicProviderId
     ? visibleBasicPresets.find((p) => p.id === activeBasicProviderId) || null
     : null;

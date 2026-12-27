@@ -24,6 +24,7 @@ import { FADE_TRANSITION, FAST_FADE, presetProps } from '../../utils/motion';
 import { MaterialExpressiveDatePicker } from '../common/MaterialExpressiveDatePicker';
 import { MaterialExpressiveTimePicker } from '../common/MaterialExpressiveTimePicker';
 import { SpaceItemPicker } from '../common/SpaceItemPicker';
+import { getSpaceIconComponent } from '../Spaces/spaceIcons';
 import { FloatingInput } from '../common/FloatingField';
 
 interface AddBujoModalProps {
@@ -82,8 +83,8 @@ export const AddBujoModal: React.FC<AddBujoModalProps> = ({
   const inputRef = useRef<HTMLInputElement>(null);
   const wasOpenRef = useRef(false);
 
-  const stepIds = useMemo<BujoStepId[]>(() => {
-    const ids: BujoStepId[] = [
+  const stepIds = useMemo<BujoStepId[]>(
+    () => [
       'type',
       'content',
       'priority',
@@ -91,10 +92,10 @@ export const AddBujoModal: React.FC<AddBujoModalProps> = ({
       'time',
       'duration',
       'energy',
-    ];
-    if (spaceItems.length > 0) ids.push('space');
-    return ids;
-  }, [spaceItems.length]);
+      'space',
+    ],
+    []
+  );
 
   const currentStepId = stepIds[Math.min(step, stepIds.length - 1)];
 
@@ -201,6 +202,11 @@ export const AddBujoModal: React.FC<AddBujoModalProps> = ({
 
   const parsedDurationPreview = durationMinutes ? parseInt(durationMinutes, 10) : 0;
   const activeEnergyMeta = ENERGY_LEVELS.find((l) => l.id === energyCost) || ENERGY_LEVELS[0];
+  const selectedSpace = useMemo(
+    () => spaceItems.find((item) => item.id === linkedItemId) || null,
+    [spaceItems, linkedItemId]
+  );
+  const SelectedSpaceIcon = selectedSpace ? getSpaceIconComponent(selectedSpace.icon) : null;
   const dateShortcuts = [
     { label: t('date.today', 'Today'), value: todayStr },
     { label: t('date.tomorrow', 'Tomorrow'), value: tomorrowStr },
@@ -662,22 +668,31 @@ export const AddBujoModal: React.FC<AddBujoModalProps> = ({
           {/* Sticky Bottom Action Bar */}
           <div className="shrink-0 sticky bottom-0 z-20 bg-canvas-soft/95 dark:bg-canvas/95 backdrop-blur-xs px-4 sm:px-8 py-3.5 border-t border-line dark:border-surface-hover">
             <div className="max-w-lg mx-auto flex items-center justify-between gap-3">
-              <div className="hidden sm:flex items-center gap-2 text-xs font-medium text-ink-muted dark:text-ink-muted tabular-nums truncate">
-                <span>{getRelativeDayLabel(targetDate || todayStr, language)}</span>
+              <div className="hidden sm:flex items-center gap-2 text-xs font-medium text-ink-muted dark:text-ink-muted tabular-nums min-w-0">
+                <span className="shrink-0">{getRelativeDayLabel(targetDate || todayStr, language)}</span>
                 {targetTime && (
                   <>
-                    <span aria-hidden="true">·</span>
-                    <span>{localizeDigits(targetTime)}</span>
+                    <span aria-hidden="true" className="shrink-0">·</span>
+                    <span className="shrink-0">{localizeDigits(targetTime)}</span>
                   </>
                 )}
                 {parsedDurationPreview > 0 && !isNaN(parsedDurationPreview) && (
                   <>
-                    <span aria-hidden="true">·</span>
-                    <span>{formatMinutes(parsedDurationPreview, language)}</span>
+                    <span aria-hidden="true" className="shrink-0">·</span>
+                    <span className="shrink-0">{formatMinutes(parsedDurationPreview, language)}</span>
                   </>
                 )}
-                <span aria-hidden="true">·</span>
-                <span>{activeEnergyMeta.icon}</span>
+                <span aria-hidden="true" className="shrink-0">·</span>
+                <span className="shrink-0">{activeEnergyMeta.icon}</span>
+                {selectedSpace && SelectedSpaceIcon && (
+                  <>
+                    <span aria-hidden="true" className="shrink-0">·</span>
+                    <span className="inline-flex items-center gap-1 min-w-0 max-w-[140px]" title={selectedSpace.title}>
+                      <SelectedSpaceIcon className="w-3.5 h-3.5 shrink-0 text-accent-text dark:text-accent" aria-hidden="true" />
+                      <span className="truncate">{selectedSpace.title}</span>
+                    </span>
+                  </>
+                )}
               </div>
 
               <div className="flex items-center gap-2.5 w-full sm:w-auto justify-between sm:justify-end">

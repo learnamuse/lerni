@@ -189,7 +189,7 @@ export const DEFAULT_FOCUS_TAB_ORDER: FocusTab[] = [
 
 export type AiProvider = 'openrouter' | 'custom';
 
-export const DEFAULT_OPENROUTER_MODEL = 'nvidia/nemotron-3.5-lightning:free';
+export const DEFAULT_OPENROUTER_MODEL = 'nvidia/nemotron-3.5-super-vl:free';
 export const DEFAULT_CUSTOM_OPENAI_BASE_URL = 'http://localhost:11434/v1';
 export const DEFAULT_CUSTOM_OPENAI_MODEL = 'llama3.2';
 
@@ -199,8 +199,8 @@ export interface AiModelPreset {
 }
 
 export const OPENROUTER_MODEL_PRESETS: AiModelPreset[] = [
-  { id: 'nvidia/nemotron-3.5-lightning:free', name: 'Nemotron 3.5 Lightning' },
   { id: 'nvidia/nemotron-3.5-super-vl:free', name: 'Nemotron 3.5 Super VL' },
+  { id: 'nvidia/nemotron-3.5-lightning:free', name: 'Nemotron 3.5 Lightning' },
   { id: 'google/gemma-4-26b-a4b-it:free', name: 'Gemma 4 26B' },
 ];
 
