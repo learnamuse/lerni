@@ -40,11 +40,13 @@ import {
 import { storage } from '../../utils/storage';
 import { getTodayKey, shiftDate, formatDateDisplay, getRelativeDayLabel } from '../../utils/dateUtils';
 import { soundEngine } from '../../utils/audioSynth';
+import { copyTextToClipboard } from '../../utils/clipboard';
 import { FloatingTextarea } from '../common/FloatingField';
 import {
   optimizeDailySchedule,
   generateStarterStepsForBlock,
   OptimizationResult,
+  AiResponseError,
   derivePaceFromSensoryState,
   buildChatbotPlanningPrompt,
   parseScheduleFromAiResponse,
@@ -91,16 +93,22 @@ export const Planner: React.FC<PlannerProps> = ({
   const [isGenerating, setIsGenerating] = useState(false);
   const [generationStep, setGenerationStep] = useState<string>('');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [errorCode, setErrorCode] = useState<string | null>(null);
   const [downloadToast, setDownloadToast] = useState<string | null>(null);
   const [showConfigModal, setShowConfigModal] = useState(false);
   const [configStep, setConfigStep] = useState(0);
-  const [generatingStepsBlockId, setGeneratingStepsBlockId] = useState<string | null>(null);
+  const [generatingStepBlockIds, setGeneratingStepBlockIds] = useState<Set<string>>(() => new Set());
   const [isPromptCopied, setIsPromptCopied] = useState(false);
+  const [manualCopyPrompt, setManualCopyPrompt] = useState<string | null>(null);
   const [showImportModal, setShowImportModal] = useState(false);
   const [importText, setImportText] = useState('');
   const [importError, setImportError] = useState<string | null>(null);
   const [copyToast, setCopyToast] = useState<string | null>(null);
   const [isHeaderExpanded, setIsHeaderExpanded] = useState(false);
+  const configModalRef = useRef<HTMLDivElement | null>(null);
+  const copyFeedbackTimerRef = useRef<number | null>(null);
+  const downloadToastTimerRef = useRef<number | null>(null);
+  const generatingStepBlockIdsRef = useRef<Set<string>>(new Set());
 
   // Listen for unified FAB click from App
   useEffect(() => {
@@ -142,6 +150,7 @@ export const Planner: React.FC<PlannerProps> = ({
   const [dayStartTime, setDayStartTime] = useState('09:00');
   const [dayEndTime, setDayEndTime] = useState('18:00');
   const [includeBacklog, setIncludeBacklog] = useState(true);
+  const [includeStarterSteps, setIncludeStarterSteps] = useState(false);
   const [schedulingConstraint, setSchedulingConstraint] = useState<SchedulingConstraint>('all_priority');
   const [oneTimeInstructions, setOneTimeInstructions] = useState('');
 
@@ -172,9 +181,25 @@ export const Planner: React.FC<PlannerProps> = ({
     dayPlanRef.current = saved;
     setDayPlan(saved);
     setErrorMessage(null);
+    setErrorCode(null);
     setExpandedBlockIds(new Set());
+    setExpandedSteps({});
+    setCompletedMicroSteps({});
     setIsHeaderExpanded(false);
+    setManualCopyPrompt(null);
+    setIsPromptCopied(false);
   }, [selectedDate]);
+
+  useEffect(() => {
+    return () => {
+      if (copyFeedbackTimerRef.current !== null) {
+        window.clearTimeout(copyFeedbackTimerRef.current);
+      }
+      if (downloadToastTimerRef.current !== null) {
+        window.clearTimeout(downloadToastTimerRef.current);
+      }
+    };
+  }, []);
 
   const backlogCandidates = useMemo(() => {
     return entries.filter(
@@ -182,10 +207,10 @@ export const Planner: React.FC<PlannerProps> = ({
     );
   }, [entries, selectedDate]);
 
-  type PlannerConfigStepId = 'start' | 'end' | 'goal' | 'backlog' | 'instructions' | 'externalAi';
+  type PlannerConfigStepId = 'start' | 'end' | 'goal' | 'starterSteps' | 'backlog' | 'instructions' | 'externalAi';
 
   const plannerStepIds = useMemo<PlannerConfigStepId[]>(() => {
-    const ids: PlannerConfigStepId[] = ['start', 'end', 'goal'];
+    const ids: PlannerConfigStepId[] = ['start', 'end', 'goal', 'starterSteps'];
     if (backlogCandidates.length > 0) ids.push('backlog');
     ids.push('instructions', 'externalAi');
     return ids;
@@ -206,6 +231,8 @@ export const Planner: React.FC<PlannerProps> = ({
   // Open planning modal
   const handleOpenConfigModal = () => {
     soundEngine.playPop();
+    setManualCopyPrompt(null);
+    setIsPromptCopied(false);
     setConfigStep(0);
     setShowConfigModal(true);
   };
@@ -234,11 +261,14 @@ export const Planner: React.FC<PlannerProps> = ({
     onGeneratingChange?.(true);
     setShowConfigModal(false);
     setErrorMessage(null);
+    setErrorCode(null);
     soundEngine.playPop();
 
     const step1 = t('planner.step1', 'Analyzing journal tasks & cognitive demand...');
     const step2 = t('planner.step2', 'Predicting energy rhythms & sensory constraints...');
-    const step3 = t('planner.step3', 'Synthesizing restorative buffers & starter steps...');
+    const step3 = includeStarterSteps
+      ? t('planner.step3', 'Synthesizing restorative buffers & starter steps...')
+      : t('planner.step3Fast', 'Synthesizing restorative buffers & time blocks...');
 
     setGenerationStep(step1);
     await new Promise((r) => setTimeout(r, 450));
@@ -271,6 +301,7 @@ export const Planner: React.FC<PlannerProps> = ({
         dayStartTime,
         dayEndTime,
         includeBacklog,
+        includeStarterSteps,
       });
 
       if (isStale()) return;
@@ -279,15 +310,29 @@ export const Planner: React.FC<PlannerProps> = ({
       dayPlanRef.current = result.plan;
       storage.saveDayPlan(result.plan);
       setDayPlan(result.plan);
+      setExpandedSteps({});
+      setCompletedMicroSteps({});
       soundEngine.playGentleChime();
-
-      if (result.message && result.source === 'heuristic_fallback') {
-        setErrorMessage(`${t('planner.notePrefix', 'Note:')} ${result.message}`);
-      }
     } catch (err: any) {
       if (isStale()) return;
       console.error(err);
-      setErrorMessage(err.message || t('planner.genError', 'Could not generate schedule.'));
+      if (err instanceof AiResponseError) {
+        setErrorCode(err.code);
+        const briefMessage =
+          err.code === 'EMPTY_RESPONSE'
+            ? t('planner.errorEmptyResponse', 'The AI model returned an empty response. No schedule was generated.')
+            : err.code === 'CORRUPTED_RESPONSE'
+            ? t('planner.errorCorruptedResponse', 'The AI model returned an invalid or corrupted schedule. No schedule was generated.')
+            : err.code === 'TOKEN_LIMIT'
+            ? t('planner.errorTokenLimit', 'The AI model ran out of output tokens before finishing. Try fewer tasks or another model.')
+            : err.code === 'CONTENT_FILTER'
+            ? t('planner.errorContentFilter', 'The response was blocked by the provider safety filter.')
+            : err.message || t('planner.genError', 'Could not generate schedule.');
+        setErrorMessage(briefMessage);
+      } else {
+        setErrorCode(null);
+        setErrorMessage(err?.message || t('planner.genError', 'Could not generate schedule.'));
+      }
     } finally {
       if (generateRequestIdRef.current === requestId) {
         setIsGenerating(false);
@@ -319,13 +364,18 @@ export const Planner: React.FC<PlannerProps> = ({
       return;
     }
 
+    if (generatingStepBlockIdsRef.current.has(block.id)) return;
+
     const requestDate = selectedDate;
     const requestPlanVersion = planVersionRef.current;
     const isStale = () =>
       selectedDateRef.current !== requestDate || planVersionRef.current !== requestPlanVersion;
 
     // Generate steps on-demand
-    setGeneratingStepsBlockId(block.id);
+    generatingStepBlockIdsRef.current.add(block.id);
+    setGeneratingStepBlockIds(new Set(generatingStepBlockIdsRef.current));
+    setErrorMessage(null);
+    setErrorCode(null);
     soundEngine.playPop();
 
     try {
@@ -351,36 +401,30 @@ export const Planner: React.FC<PlannerProps> = ({
         [block.id]: true,
       }));
       soundEngine.playGentleChime();
-    } catch (err) {
+    } catch (err: any) {
       console.error('Error generating starter steps:', err);
       if (isStale()) return;
-      const currentPlan = dayPlanRef.current;
-      if (!currentPlan) return;
-
-      // Fallback steps
-      const fallbackSteps = [
-        t('planner.fallbackStep1', 'Open the workspace or notes for "{task}".').replace('{task}', block.title),
-        t('planner.fallbackStep2', 'Set a 2-minute timer and write just one line or sentence.'),
-        t('planner.fallbackStep3', 'Give yourself permission to pause or continue gently.'),
-      ];
-
-      const updatedBlocks = currentPlan.scheduleBlocks.map((b) =>
-        b.id === block.id ? { ...b, microStarterSteps: fallbackSteps } : b
-      );
-      const updatedPlan: DayPlan = {
-        ...currentPlan,
-        scheduleBlocks: updatedBlocks,
-      };
-      dayPlanRef.current = updatedPlan;
-      storage.saveDayPlan(updatedPlan);
-      setDayPlan(updatedPlan);
-
-      setExpandedSteps((prev) => ({
-        ...prev,
-        [block.id]: true,
-      }));
+      if (err instanceof AiResponseError) {
+        setErrorCode(err.code);
+        const briefMessage =
+          err.code === 'EMPTY_RESPONSE'
+            ? t('planner.starterStepsEmptyError', 'The AI model returned an empty response for starter steps. Try again.')
+            : err.code === 'CORRUPTED_RESPONSE'
+            ? t('planner.starterStepsCorruptedError', 'Could not read starter steps from the AI model. Try again.')
+            : err.code === 'TOKEN_LIMIT'
+            ? t('planner.errorTokenLimit', 'The AI model ran out of output tokens before finishing. Try fewer tasks or another model.')
+            : err.code === 'CONTENT_FILTER'
+            ? t('planner.errorContentFilter', 'The response was blocked by the provider safety filter.')
+            : err.message || t('planner.starterStepsError', 'Could not generate starter steps. Please try again.');
+        setErrorMessage(briefMessage);
+      } else {
+        setErrorCode(null);
+        setErrorMessage(err?.message || t('planner.starterStepsError', 'Could not generate starter steps. Please try again.'));
+      }
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     } finally {
-      setGeneratingStepsBlockId((prev) => (prev === block.id ? null : prev));
+      generatingStepBlockIdsRef.current.delete(block.id);
+      setGeneratingStepBlockIds(new Set(generatingStepBlockIdsRef.current));
     }
   };
 
@@ -404,6 +448,8 @@ export const Planner: React.FC<PlannerProps> = ({
     dayPlanRef.current = null;
     storage.deleteDayPlan(selectedDate);
     setDayPlan(null);
+    setExpandedSteps({});
+    setCompletedMicroSteps({});
   };
 
   // Download human-readable schedule as .txt file with date + time in filename
@@ -411,15 +457,18 @@ export const Planner: React.FC<PlannerProps> = ({
     if (!dayPlan) return;
     soundEngine.playGentleChime();
     const exportedFilename = downloadScheduleAsText(dayPlan, language);
+    if (downloadToastTimerRef.current !== null) {
+      window.clearTimeout(downloadToastTimerRef.current);
+    }
     setDownloadToast(exportedFilename);
-    setTimeout(() => {
+    downloadToastTimerRef.current = window.setTimeout(() => {
       setDownloadToast(null);
+      downloadToastTimerRef.current = null;
     }, 4500);
   };
 
   // Copy full prompt formatted for external chatbots (ChatGPT, Claude, DeepSeek, etc.)
   const handleCopyPlanningPrompt = async () => {
-    soundEngine.playGentleChime();
     const activeChronotype = prefs.chronotype || 'balanced';
     const assumedPace = derivePaceFromSensoryState(prefs.sensoryState, prefs.currentEnergy);
     const combinedInstructions = [
@@ -440,16 +489,28 @@ export const Planner: React.FC<PlannerProps> = ({
       dayStartTime,
       dayEndTime,
       includeBacklog,
+      includeStarterSteps,
     }, language);
 
-    try {
-      await navigator.clipboard.writeText(prompt);
+    const copied = await copyTextToClipboard(prompt, configModalRef.current);
+    if (copyFeedbackTimerRef.current !== null) {
+      window.clearTimeout(copyFeedbackTimerRef.current);
+    }
+
+    if (copied) {
+      soundEngine.playGentleChime();
+      setManualCopyPrompt(null);
       setIsPromptCopied(true);
       setCopyToast(t('planner.copyPromptSuccess', 'Planning prompt copied! Paste it into ChatGPT, Claude, or any chatbot.'));
-      setTimeout(() => setIsPromptCopied(false), 2500);
-      setTimeout(() => setCopyToast(null), 4500);
-    } catch (err) {
-      console.error('Clipboard copy error:', err);
+      copyFeedbackTimerRef.current = window.setTimeout(() => {
+        setIsPromptCopied(false);
+        setCopyToast(null);
+      }, 3500);
+    } else {
+      soundEngine.playPop();
+      setIsPromptCopied(false);
+      setCopyToast(null);
+      setManualCopyPrompt(prompt);
     }
   };
 
@@ -458,17 +519,26 @@ export const Planner: React.FC<PlannerProps> = ({
     if (!importText.trim()) return;
     try {
       soundEngine.playGentleChime();
-      const plan = parseScheduleFromAiResponse(importText, selectedDate);
+      const parsedPlan = parseScheduleFromAiResponse(importText, selectedDate);
+      const plan: DayPlan = { ...parsedPlan, date: selectedDate };
       planVersionRef.current += 1;
       dayPlanRef.current = plan;
       storage.saveDayPlan(plan);
       setDayPlan(plan);
+      setExpandedSteps({});
+      setCompletedMicroSteps({});
       setShowImportModal(false);
       setShowConfigModal(false);
       setImportText('');
       setImportError(null);
+      if (downloadToastTimerRef.current !== null) {
+        window.clearTimeout(downloadToastTimerRef.current);
+      }
       setDownloadToast(t('planner.importSuccess', 'Schedule imported successfully!'));
-      setTimeout(() => setDownloadToast(null), 4500);
+      downloadToastTimerRef.current = window.setTimeout(() => {
+        setDownloadToast(null);
+        downloadToastTimerRef.current = null;
+      }, 4500);
     } catch (err: any) {
       soundEngine.playPop();
       setImportError(err?.message || t('planner.importInvalidError', 'Could not find a valid schedule in the pasted text.'));
@@ -635,6 +705,11 @@ export const Planner: React.FC<PlannerProps> = ({
             <div className="flex items-start gap-2.5 flex-1">
               <AlertCircle className="w-4 h-4 text-warning shrink-0 mt-0.5" />
               <div className="flex-1 leading-relaxed">
+                {errorCode && (
+                  <span className="font-mono font-bold me-1.5 px-1.5 py-0.5 rounded-md bg-warning-border/40 text-warning">
+                    {errorCode}
+                  </span>
+                )}
                 <span className="font-medium">{errorMessage}</span>
                 {(/quota|api key|کلید|تنظیمات/i.test(errorMessage) || !hasActiveAiKey(prefs)) && (
                   <button
@@ -650,7 +725,10 @@ export const Planner: React.FC<PlannerProps> = ({
             </div>
             <button
               type="button"
-              onClick={() => setErrorMessage(null)}
+              onClick={() => {
+                setErrorMessage(null);
+                setErrorCode(null);
+              }}
               className="p-1 rounded-full hover:bg-warning-border/50 text-warning transition-colors shrink-0 cursor-pointer"
               aria-label={t('common.close', 'Close')}
             >
@@ -887,17 +965,17 @@ export const Planner: React.FC<PlannerProps> = ({
                                 <button
                                   type="button"
                                   onClick={() => handleHelpMeStart(block)}
-                                  disabled={generatingStepsBlockId === block.id}
+                                  disabled={generatingStepBlockIds.has(block.id)}
                                   className="px-3 py-1.5 rounded-full bg-accent-tint dark:bg-accent-tint hover:bg-accent-tint-done text-accent-text-strong dark:text-accent-soft-bright text-xs font-bold flex items-center gap-1.5 transition shadow-2xs disabled:opacity-75 cursor-pointer"
                                   title={t('planner.helpMeStartTitle', 'Generate gentle 2-minute starter steps')}
                                 >
-                                  {generatingStepsBlockId === block.id ? (
+                                  {generatingStepBlockIds.has(block.id) ? (
                                     <Hourglass className="w-3.5 h-3.5 text-accent-text dark:text-accent opacity-80" />
                                   ) : (
                                     <Sparkles className="w-3.5 h-3.5 text-accent-text dark:text-accent" />
                                   )}
                                   <span>
-                                    {generatingStepsBlockId === block.id
+                                    {generatingStepBlockIds.has(block.id)
                                       ? t('planner.generatingShort', 'Generating...')
                                       : t('planner.helpMeStart', 'Help me start')}
                                   </span>
@@ -1011,6 +1089,7 @@ export const Planner: React.FC<PlannerProps> = ({
       <AnimatePresence>
         {showConfigModal && (
           <motion.div
+            ref={configModalRef}
             id="planner-config-fullscreen"
             {...presetProps('fullscreen')}
             dir={isRtl ? 'rtl' : 'ltr'}
@@ -1213,6 +1292,60 @@ export const Planner: React.FC<PlannerProps> = ({
                     </motion.div>
                   )}
 
+                  {activeConfigStep === 'starterSteps' && (
+                    <motion.div
+                      key="planner-step-starter-steps"
+                      initial={{ opacity: 0 }}
+                      animate={{ opacity: 1 }}
+                      exit={{ opacity: 0 }}
+                      transition={FAST_FADE}
+                      className="bg-surface-raised dark:bg-surface border border-line dark:border-line rounded-sheet p-4 sm:p-5 shadow-2xs"
+                    >
+                      <button
+                        type="button"
+                        id="btn-planner-toggle-starter-steps"
+                        role="switch"
+                        aria-checked={includeStarterSteps}
+                        onClick={() => {
+                          soundEngine.playPop();
+                          setIncludeStarterSteps((prev) => !prev);
+                        }}
+                        className="w-full flex items-center justify-between gap-3 text-start cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-deep rounded-xl p-1 -m-1"
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div className="w-9 h-9 rounded-xl bg-accent-tint dark:bg-accent-tint text-accent-text-strong dark:text-accent flex items-center justify-center shrink-0">
+                            <Zap className="w-4 h-4" />
+                          </div>
+                          <div className="min-w-0 space-y-0.5">
+                            <span className="block text-xs sm:text-sm font-bold text-ink dark:text-ink">
+                              {t('planner.includeStarterSteps', 'Generate "Help me start" when planning')}
+                            </span>
+                            <span className="block text-xs text-ink-muted dark:text-ink-soft leading-snug">
+                              {includeStarterSteps
+                                ? t('planner.starterStepsWhenPlanning', 'Included now for each task while planning.')
+                                : t('planner.starterStepsOnDemand', 'On demand — generated only when you tap "Help me start".')}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div
+                          aria-hidden="true"
+                          className={`w-11 h-6 rounded-full p-0.5 border-2 transition-colors duration-150 shrink-0 flex items-center ${
+                            includeStarterSteps ? 'bg-accent border-accent-deep' : 'bg-surface-muted border-ink-soft'
+                          }`}
+                        >
+                          <div
+                            className={`w-4 h-4 rounded-full shadow-xs transition-transform duration-150 ${
+                              includeStarterSteps
+                                ? 'bg-white translate-x-5 rtl:-translate-x-5'
+                                : 'bg-ink-soft translate-x-0'
+                            }`}
+                          />
+                        </div>
+                      </button>
+                    </motion.div>
+                  )}
+
                   {activeConfigStep === 'backlog' && (
                     <motion.div
                       key="planner-step-backlog"
@@ -1365,6 +1498,43 @@ export const Planner: React.FC<PlannerProps> = ({
                           <span>{t('planner.importChatbotResponse', 'Import AI Response')}</span>
                         </button>
                       </div>
+
+                      {isPromptCopied && (
+                        <div
+                          role="status"
+                          className="p-3 rounded-xl bg-accent-tint dark:bg-accent-tint border border-accent/60 text-xs font-bold text-accent-text-strong dark:text-accent flex items-center gap-2"
+                        >
+                          <Check className="w-4 h-4 shrink-0 stroke-[2.5]" />
+                          <span>{t('planner.copyPromptSuccess', 'Planning prompt copied! Paste it into ChatGPT, Claude, or any chatbot.')}</span>
+                        </div>
+                      )}
+
+                      {manualCopyPrompt && (
+                        <div className="space-y-2 pt-2 border-t border-line dark:border-line">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-semibold text-warning">
+                              {t('planner.manualCopyFallbackHint', 'Clipboard access was blocked. Select and copy the prompt below:')}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setManualCopyPrompt(null)}
+                              aria-label={t('common.close', 'Close')}
+                              className="p-1 rounded-lg text-ink-muted hover:text-ink hover:bg-surface-muted cursor-pointer shrink-0"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                          <textarea
+                            readOnly
+                            value={manualCopyPrompt}
+                            rows={6}
+                            onFocus={(e) => e.currentTarget.select()}
+                            onClick={(e) => e.currentTarget.select()}
+                            aria-label={t('planner.copyPrompt', 'Copy Prompt for Chatbot')}
+                            className="w-full p-3 rounded-xl bg-canvas-soft dark:bg-surface-sunk border border-line dark:border-line-strong text-xs font-mono text-ink dark:text-ink resize-y focus:outline-none focus:ring-2 focus:ring-accent"
+                          />
+                        </div>
+                      )}
                     </motion.div>
                   )}
                 </AnimatePresence>

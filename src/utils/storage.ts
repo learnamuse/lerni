@@ -1205,6 +1205,7 @@ export const storage = {
       timeTasks: storage.getTimeTasks(),
       timeLogs: storage.getTimeLogs(),
       spaceItems: storage.getSpaceItems(),
+      dayPlans: storage.getDayPlans(),
       prefs: redactedPrefs,
       exportedAt: new Date().toISOString()
     }, null, 2);
@@ -1229,6 +1230,7 @@ export const storage = {
         'timeTasks',
         'timeLogs',
         'spaceItems',
+        'dayPlans',
         'prefs',
       ];
       if (!recognizedKeys.some((k) => Object.prototype.hasOwnProperty.call(parsed, k))) {
@@ -1339,6 +1341,24 @@ export const storage = {
           customOpenAiModel: currentPrefs.customOpenAiModel,
           customOpenAiApiVersion: currentPrefs.customOpenAiApiVersion,
         });
+      }
+      if (parsed.dayPlans && typeof parsed.dayPlans === 'object' && !Array.isArray(parsed.dayPlans)) {
+        const safePlans: Record<string, DayPlan> = {};
+        const entries = Object.entries(parsed.dayPlans as Record<string, unknown>).slice(0, 365);
+        for (const [key, val] of entries) {
+          if (
+            isValidDateKey(key) &&
+            val &&
+            typeof val === 'object' &&
+            !Array.isArray(val) &&
+            Array.isArray((val as DayPlan).scheduleBlocks)
+          ) {
+            const cleanPlan = stripDangerousKeys(val as DayPlan);
+            safePlans[key] = { ...cleanPlan, date: key };
+          }
+        }
+        localStorage.setItem(STORAGE_KEYS.PLANS, JSON.stringify(safePlans));
+        notifyStorageChange('day_plans');
       }
       localStorage.setItem(STORAGE_KEYS.PROJECTS_MERGED, '1');
       localStorage.removeItem(STORAGE_KEYS.PROJECTS);

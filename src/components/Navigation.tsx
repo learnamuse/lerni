@@ -124,7 +124,7 @@ export const Navigation: React.FC<NavigationProps> = ({
     : syncStatus === 'signed_out'
     ? t('account.syncSignInHint', 'Sign in from Settings to sync across devices')
     : '';
-  const showSyncDot = canSync && (sync.pending || syncStatus === 'error');
+  const showSyncDot = canSync && syncStatus === 'error';
   const syncIcon =
     syncStatus === 'syncing' ? (
       <RefreshCw className="w-5 h-5 motion-safe:animate-spin" />

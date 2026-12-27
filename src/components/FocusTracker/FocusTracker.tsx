@@ -150,6 +150,26 @@ export const FocusTracker: React.FC<FocusTrackerProps> = ({
   const [presetFormError, setPresetFormError] = useState<string | null>(null);
   const [presetSuccessMsg, setPresetSuccessMsg] = useState<string | null>(null);
   const [presetFormStep, setPresetFormStep] = useState(0);
+  const presetSuccessTimerRef = useRef<number | null>(null);
+
+  const showPresetSuccess = (msg: string, ms = 3000) => {
+    if (presetSuccessTimerRef.current !== null) {
+      window.clearTimeout(presetSuccessTimerRef.current);
+    }
+    setPresetSuccessMsg(msg);
+    presetSuccessTimerRef.current = window.setTimeout(() => {
+      setPresetSuccessMsg(null);
+      presetSuccessTimerRef.current = null;
+    }, ms);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (presetSuccessTimerRef.current !== null) {
+        window.clearTimeout(presetSuccessTimerRef.current);
+      }
+    };
+  }, []);
 
   // Dispatch modal state change when preset manager full screen view opens/closes
   useEffect(() => {
@@ -377,8 +397,7 @@ export const FocusTracker: React.FC<FocusTrackerProps> = ({
 
     soundEngine.playGentleChime();
     onUpdatePrefs({ customFocusPresets: updatedList });
-    setPresetSuccessMsg(t('focus.presetSaved', 'Preset saved successfully!'));
-    setTimeout(() => setPresetSuccessMsg(null), 3000);
+    showPresetSuccess(t('focus.presetSaved', 'Preset saved successfully!'));
     setEditingPreset(null);
     setIsCreatingNewPreset(false);
     setPresetFormError(null);
@@ -396,8 +415,7 @@ export const FocusTracker: React.FC<FocusTrackerProps> = ({
       const fallback = updatedList[0];
       handleSelectMode(fallback.id as FocusTimerMode);
     }
-    setPresetSuccessMsg(t('focus.presetRemoved', 'Preset removed.'));
-    setTimeout(() => setPresetSuccessMsg(null), 3000);
+    showPresetSuccess(t('focus.presetRemoved', 'Preset removed.'));
     if (editingPreset?.id === presetId) {
       setEditingPreset(null);
       setIsCreatingNewPreset(false);
@@ -407,8 +425,7 @@ export const FocusTracker: React.FC<FocusTrackerProps> = ({
   const handleResetPresets = () => {
     soundEngine.playPop();
     onUpdatePrefs({ customFocusPresets: DEFAULT_FOCUS_PRESETS });
-    setPresetSuccessMsg(t('focus.presetsRestored', 'Presets restored to defaults.'));
-    setTimeout(() => setPresetSuccessMsg(null), 3000);
+    showPresetSuccess(t('focus.presetsRestored', 'Presets restored to defaults.'));
     setEditingPreset(null);
     setIsCreatingNewPreset(false);
     setPresetFormError(null);
@@ -1613,10 +1630,10 @@ export const FocusTracker: React.FC<FocusTrackerProps> = ({
                                   onClick={() => {
                                     handleSelectMode(preset.id as FocusTimerMode);
                                     soundEngine.playGentleChime();
-                                    setPresetSuccessMsg(
-                                      t('focus.presetActivated', 'Activated {name}!').replace('{name}', localized.label)
+                                    showPresetSuccess(
+                                      t('focus.presetActivated', 'Activated {name}!').replace('{name}', localized.label),
+                                      2500
                                     );
-                                    setTimeout(() => setPresetSuccessMsg(null), 2500);
                                   }}
                                   className="px-3 py-1.5 rounded-xl bg-surface-muted dark:bg-surface-hover hover:bg-accent-tint-hover dark:hover:bg-line-strong text-accent-text dark:text-accent border border-line dark:border-line-strong text-xs font-bold transition cursor-pointer shadow-2xs"
                                 >

@@ -38,12 +38,30 @@ export interface GenerateScheduleParams {
   dayStartTime?: string;
   dayEndTime?: string;
   includeBacklog?: boolean;
+  includeStarterSteps?: boolean;
+}
+
+export type AiResponseErrorCode =
+  | 'EMPTY_RESPONSE'
+  | 'CORRUPTED_RESPONSE'
+  | 'TOKEN_LIMIT'
+  | 'CONTENT_FILTER'
+  | 'REFUSAL';
+
+export class AiResponseError extends Error {
+  code: AiResponseErrorCode;
+
+  constructor(code: AiResponseErrorCode, message: string) {
+    super(message);
+    this.name = 'AiResponseError';
+    this.code = code;
+  }
 }
 
 export interface OptimizationResult {
   plan: DayPlan;
   isAiGenerated: boolean;
-  source: 'openrouter' | 'custom' | 'heuristic_fallback';
+  source: 'openrouter' | 'custom';
   message?: string;
 }
 
@@ -60,6 +78,60 @@ export interface OpenAiCompatibleCallOptions {
 
 const MAX_CHATBOT_IMPORT_CHARS = 200_000;
 const DANGEROUS_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+function extractFirstValidJsonObject(text: string, preferKey?: string): string | null {
+  const candidates: string[] = [];
+  let inString = false;
+  let escapeNext = false;
+  let depth = 0;
+  let start = -1;
+
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (escapeNext) {
+      escapeNext = false;
+      continue;
+    }
+    if (inString) {
+      if (ch === '\\') {
+        escapeNext = true;
+      } else if (ch === '"') {
+        inString = false;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+      continue;
+    }
+    if (ch === '{') {
+      if (depth === 0) start = i;
+      depth += 1;
+    } else if (ch === '}' && depth > 0) {
+      depth -= 1;
+      if (depth === 0 && start !== -1) {
+        candidates.push(text.slice(start, i + 1));
+        start = -1;
+      }
+    }
+  }
+
+  let firstValid: string | null = null;
+  for (const candidate of candidates) {
+    try {
+      const parsed = JSON.parse(candidate);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        if (preferKey && Object.prototype.hasOwnProperty.call(parsed, preferKey)) {
+          return candidate;
+        }
+        if (firstValid === null) firstValid = candidate;
+      }
+    } catch {
+      // Keep scanning subsequent balanced brace candidates
+    }
+  }
+  return firstValid;
+}
 
 function stripDangerousKeys<T>(input: T): T {
   if (Array.isArray(input)) {
@@ -166,66 +238,176 @@ export async function callOpenAiCompatible({
 
   const createSignal = () =>
     typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
-      ? AbortSignal.timeout(30_000)
+      ? AbortSignal.timeout(45_000)
       : undefined;
 
-  let response: Response;
-  try {
-    response = await fetch(endpoint, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(payload),
-      signal: createSignal(),
-    });
-  } catch (networkErr: any) {
-    if (isLocalEndpoint(endpoint)) {
+  const flattenContentParts = (content: unknown, includeReasoningParts = false): string => {
+    if (typeof content === 'string') return content.trim();
+    if (!Array.isArray(content)) return '';
+    const chunks: string[] = [];
+    for (const part of content) {
+      if (typeof part === 'string') {
+        if (part.trim()) chunks.push(part);
+        continue;
+      }
+      if (!part || typeof part !== 'object') continue;
+      const record = part as Record<string, unknown>;
+      const partType = typeof record.type === 'string' ? record.type.toLowerCase() : '';
+      if (
+        !includeReasoningParts &&
+        (partType === 'thinking' || partType === 'reasoning' || partType === 'redacted_thinking')
+      ) {
+        continue;
+      }
+      if (typeof record.text === 'string' && record.text.trim()) {
+        chunks.push(record.text);
+      } else if (typeof record.content === 'string' && record.content.trim()) {
+        chunks.push(record.content);
+      } else if (Array.isArray(record.content)) {
+        const nested = flattenContentParts(record.content, includeReasoningParts);
+        if (nested) chunks.push(nested);
+      }
+    }
+    return chunks.join('\n').trim();
+  };
+
+  const extractJsonString = (text: string): string | null => {
+    const fenced = text.match(/```(?:json)?\s*([\s\S]*?)\s*```/i);
+    const candidate = fenced?.[1]?.trim() || text.trim();
+    return extractFirstValidJsonObject(candidate);
+  };
+
+  const extractRawText = (data: any): string => {
+    const choice = data?.choices?.[0];
+    const message = choice?.message;
+    const fromMessage = flattenContentParts(message?.content, false);
+    if (fromMessage) return fromMessage;
+
+    const fromDelta = flattenContentParts(choice?.delta?.content, false);
+    if (fromDelta) return fromDelta;
+
+    if (typeof choice?.text === 'string' && choice.text.trim()) {
+      return choice.text.trim();
+    }
+
+    if (typeof data?.output_text === 'string' && data.output_text.trim()) {
+      return data.output_text.trim();
+    }
+
+    if (Array.isArray(data?.output)) {
+      const fromOutput = flattenContentParts(data.output, false);
+      if (fromOutput) return fromOutput;
+    }
+
+    if (Array.isArray(data?.content)) {
+      const fromAnthropic = flattenContentParts(data.content, false);
+      if (fromAnthropic) return fromAnthropic;
+    }
+
+    if (expectJson) {
+      const reasoningFallback = [
+        typeof message?.reasoning === 'string' ? message.reasoning : '',
+        typeof message?.reasoning_content === 'string' ? message.reasoning_content : '',
+        flattenContentParts(message?.content, true),
+      ]
+        .filter(Boolean)
+        .join('\n');
+      if (reasoningFallback) {
+        const extracted = extractJsonString(reasoningFallback);
+        if (extracted) return extracted;
+      }
+    }
+
+    return '';
+  };
+
+  const postCompletion = async (bodyPayload: Record<string, unknown>): Promise<Response> => {
+    try {
+      return await fetch(endpoint, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(bodyPayload),
+        signal: createSignal(),
+      });
+    } catch (networkErr: any) {
+      if (isLocalEndpoint(endpoint)) {
+        throw new Error(
+          `Could not connect to local model at ${parsedUrl.origin}. Make sure your local server (Ollama, LM Studio, etc.) is running and CORS allows connections.`
+        );
+      }
       throw new Error(
-        `Could not connect to local model at ${parsedUrl.origin}. Make sure your local server (Ollama, LM Studio, etc.) is running and CORS allows connections.`
+        `Network error calling AI endpoint (${parsedUrl.origin}): ${networkErr?.message || 'Request failed'}`
       );
     }
-    throw new Error(`Network error calling AI endpoint (${parsedUrl.origin}): ${networkErr?.message || 'Request failed'}`);
-  }
+  };
 
-  // If response_format caused an error on some local/custom models, retry once without it
-  if (!response.ok && response.status === 400 && expectJson) {
+  let response = await postCompletion(payload);
+
+  // Some providers/models reject response_format (400/422) or return empty content when json_object mode is active.
+  if (!response.ok && (response.status === 400 || response.status === 422) && expectJson && payload.response_format) {
     delete payload.response_format;
-    const retry = await fetch(endpoint, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(payload),
-      signal: createSignal(),
-    }).catch(() => null);
-    if (retry && retry.ok) {
+    const retry = await postCompletion(payload).catch(() => null);
+    if (retry) {
       response = retry;
     }
   }
 
-  const data: any = await response.json().catch(() => ({}));
+  let data: any = await response.json().catch(() => ({}));
   if (!response.ok) {
     const errMsg = data?.error?.message || data?.message || `AI API error (${response.status})`;
     throw new Error(errMsg);
   }
 
-  const rawText = data?.choices?.[0]?.message?.content?.trim() || '';
+  let rawText = extractRawText(data);
+  if (!rawText && expectJson && payload.response_format) {
+    delete payload.response_format;
+    const retryRes = await postCompletion(payload).catch(() => null);
+    if (retryRes && retryRes.ok) {
+      const retryData: any = await retryRes.json().catch(() => ({}));
+      const retryText = extractRawText(retryData);
+      if (retryText) {
+        data = retryData;
+        rawText = retryText;
+      }
+    }
+  }
+
   if (!rawText) {
-    throw new Error('Empty response received from AI model.');
+    const choice = data?.choices?.[0];
+    const refusal = typeof choice?.message?.refusal === 'string' ? choice.message.refusal.trim() : '';
+    if (refusal) {
+      throw new AiResponseError('REFUSAL', refusal);
+    }
+    const finishReason = typeof choice?.finish_reason === 'string' ? choice.finish_reason : '';
+    if (finishReason === 'length') {
+      throw new AiResponseError(
+        'TOKEN_LIMIT',
+        'AI model ran out of output tokens before returning a response. Try a different model or fewer tasks.'
+      );
+    }
+    if (finishReason === 'content_filter') {
+      throw new AiResponseError(
+        'CONTENT_FILTER',
+        'AI model response was blocked by the provider safety filter.'
+      );
+    }
+    throw new AiResponseError('EMPTY_RESPONSE', 'Empty response received from AI model.');
   }
 
   if (!expectJson) {
     return rawText;
   }
 
-  // Strip markdown code fences if present
-  let cleaned = rawText
-    .replace(/^```(?:json)?\s*/i, '')
-    .replace(/\s*```$/i, '')
-    .trim();
+  const fencedMatch = rawText.match(/```(?:json)?\s*([\s\S]*?)\s*```/i);
+  const cleaned = (
+    fencedMatch?.[1] ||
+    rawText.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '')
+  ).trim();
 
-  // If model included conversational text before/after JSON object, extract the JSON block
-  const firstBrace = cleaned.indexOf('{');
-  const lastBrace = cleaned.lastIndexOf('}');
-  if (firstBrace !== -1 && lastBrace !== -1 && lastBrace > firstBrace) {
-    cleaned = cleaned.slice(firstBrace, lastBrace + 1);
+  // Extract a valid balanced JSON object even when conversational braces appear before/after it
+  const extracted = extractFirstValidJsonObject(cleaned);
+  if (extracted) {
+    return extracted;
   }
 
   return cleaned;
@@ -455,6 +637,7 @@ export async function optimizeDailySchedule(params: GenerateScheduleParams): Pro
     dayStartTime = '09:00',
     dayEndTime = '18:00',
     includeBacklog = true,
+    includeStarterSteps = false,
   } = params;
 
   // Filter relevant journal entries for target date (plus uncompleted priority backlog if enabled)
@@ -492,17 +675,53 @@ export async function optimizeDailySchedule(params: GenerateScheduleParams): Pro
     ? `\n8. USER'S CUSTOM SCHEDULING INSTRUCTIONS: "${customInstructions.trim()}". (Strictly adhere to and incorporate these specific guidelines).`
     : '';
 
+  const starterStepsPrinciple = includeStarterSteps
+    ? '2. LOW INITIATION FRICTION: For EVERY non-break task or habit block, break down the initiation barrier with 2-3 extremely small, ultra-clear micro starter steps (<2 minutes each, e.g., "Open tab and log in", "Write first bullet point").'
+    : '2. CONCISE BLOCKS: Do NOT generate microStarterSteps during planning; the user generates them on demand when ready to start a task.';
+
   const systemInstruction = `You are Lerni's Intelligent Executive Function & Energy-Aware Schedule Planner.
 Your purpose is to synthesize a user's Bullet Journal tasks, recurring habits, and real-time neurodivergent energy patterns to create an empowering, realistic daily time-blocked schedule.
 
 CRITICAL NEURODIVERGENT (ADHD / EXECUTIVE FUNCTION) PRINCIPLES:
 1. ENERGY MATCHING: Match demanding/high cognitive load tasks (high energy) with peak predicted energy periods. Never stack two high-energy tasks back-to-back without a buffer or restorative break.
-2. LOW INITIATION FRICTION: For EVERY task block, break down the initiation barrier with 2-3 extremely small, ultra-clear micro starter steps (<2 minutes each, e.g., "Open tab and log in", "Write first bullet point").
+${starterStepsPrinciple}
 3. REALISTIC PACING: Respect the user's current sensory state (${sensoryState}) and current energy (${currentEnergy}). If the user is overwhelmed or low energy, schedule generous transitions, gentle warm-ups, and keep task durations shorter (15-25m).
 4. CHRONOTYPE & DAY BOUNDS: Align with chronotype '${chronotype}' between ${dayStartTime} and ${dayEndTime}.
 5. BUFFER & RESTORATIVE BLOCKS: Include sensory rest / somatic resets / hydration pauses between focused blocks.
 6. PRESERVE FIXED TIMES & HABITS: If a Journal entry or Habit has a designated 'time' (e.g. 08:00 for morning routine or 14:00 for doctor appointment), anchor it at that exact time and schedule other tasks around it. Respect each Habit's designated 'durationMinutes' and time bucket (morning, midday, evening, anytime) when creating schedule blocks.
 7. ${constraintNote}${customInstructionNote}`;
+
+  const starterStepsSchemaField = includeStarterSteps
+    ? `\n      "microStarterSteps": ["Tiny step 1 (<2m)", "Tiny step 2 (<2m)"],`
+    : '';
+  const jsonSchemaInstruction = `
+Return ONLY a valid JSON object matching this exact structure (no markdown fences, no commentary):
+{
+  "summary": "string (1-2 sentence overview)",
+  "predictedEnergyRhythm": {
+    "morning": "low | medium | high",
+    "afternoon": "low | medium | high",
+    "evening": "low | medium | high",
+    "rhythmNote": "string"
+  },
+  "scheduleBlocks": [
+    {
+      "id": "block-1",
+      "startTime": "HH:mm",
+      "endTime": "HH:mm",
+      "title": "string",
+      "type": "task | event | break | habit | micro_reset",
+      "energyDemand": "low | medium | high",
+      "durationMinutes": 25,
+      "bujoEntryId": "string or empty",
+      "executiveRationale": "string",${starterStepsSchemaField}
+      "isBreak": false
+    }
+  ],
+  "pacingAdvice": ["tip 1", "tip 2", "tip 3"],
+  "totalFocusMinutes": 120,
+  "totalBreakMinutes": 45
+}`;
 
   const promptPayload = {
     targetDate,
@@ -540,178 +759,140 @@ CRITICAL NEURODIVERGENT (ADHD / EXECUTIVE FUNCTION) PRINCIPLES:
     },
   };
 
-  try {
-    let scheduleData: any;
-
-    if (provider === 'custom') {
-      const baseUrl =
-        prefs.customOpenAiBaseUrl?.trim() ||
-        (typeof import.meta !== 'undefined' ? import.meta.env?.VITE_OPENAI_COMPATIBLE_BASE_URL : '') ||
-        DEFAULT_CUSTOM_OPENAI_BASE_URL;
-      const customKey =
-        prefs.customOpenAiApiKey?.trim() ||
-        (typeof import.meta !== 'undefined' ? import.meta.env?.VITE_OPENAI_COMPATIBLE_API_KEY : '') ||
-        '';
-      const customModel =
-        prefs.customOpenAiModel?.trim() ||
-        (typeof import.meta !== 'undefined' ? import.meta.env?.VITE_OPENAI_COMPATIBLE_MODEL : '') ||
-        DEFAULT_CUSTOM_OPENAI_MODEL;
-      const apiVersion =
-        prefs.customOpenAiApiVersion?.trim() ||
-        (typeof import.meta !== 'undefined' ? import.meta.env?.VITE_OPENAI_COMPATIBLE_API_VERSION : '') ||
-        '';
-
-      if (!isLocalEndpoint(baseUrl) && !customKey) {
-        throw new Error(
-          'No API key provided for your custom OpenAI-compatible endpoint. Please enter your API key in Settings.'
-        );
-      }
-
-      const jsonSchemaInstruction = `
-Return ONLY a valid JSON object matching this exact structure (no markdown fences, no commentary):
-{
-  "summary": "string (1-2 sentence overview)",
-  "predictedEnergyRhythm": {
-    "morning": "low | medium | high",
-    "afternoon": "low | medium | high",
-    "evening": "low | medium | high",
-    "rhythmNote": "string"
-  },
-  "scheduleBlocks": [
-    {
-      "id": "block-1",
-      "startTime": "HH:mm",
-      "endTime": "HH:mm",
-      "title": "string",
-      "type": "task | event | break | habit | micro_reset",
-      "energyDemand": "low | medium | high",
-      "durationMinutes": 25,
-      "bujoEntryId": "string or empty",
-      "executiveRationale": "string",
-      "isBreak": false
+  let scheduleData: any;
+  const parseScheduleJson = (raw: string): any => {
+    const trimmed = raw.trim();
+    if (!trimmed) {
+      throw new AiResponseError('EMPTY_RESPONSE', 'Empty response received from AI model.');
     }
-  ],
-  "pacingAdvice": ["tip 1", "tip 2", "tip 3"],
-  "totalFocusMinutes": 120,
-  "totalBreakMinutes": 45
-}`;
-
-      const responseText = await callOpenAiCompatible({
-        baseUrl,
-        apiKey: customKey,
-        model: customModel,
-        apiVersion,
-        systemInstruction: `${systemInstruction}\n${jsonSchemaInstruction}`,
-        userPrompt: `Analyze these tasks and energy patterns to construct the optimal daily schedule:\n${JSON.stringify(promptPayload, null, 2)}`,
-        expectJson: true,
-      });
-
-      scheduleData = stripDangerousKeys(JSON.parse(responseText));
-    } else if (provider === 'openrouter') {
-      const orKey = prefs.openRouterApiKey?.trim() || '';
-      if (!orKey) {
-        throw new Error('No OpenRouter API key available. Please enter your OpenRouter API key in Settings.');
-      }
-
-      const jsonSchemaInstruction = `
-Return ONLY a valid JSON object matching this exact structure (no markdown fences, no commentary):
-{
-  "summary": "string (1-2 sentence overview)",
-  "predictedEnergyRhythm": {
-    "morning": "low | medium | high",
-    "afternoon": "low | medium | high",
-    "evening": "low | medium | high",
-    "rhythmNote": "string"
-  },
-  "scheduleBlocks": [
-    {
-      "id": "block-1",
-      "startTime": "HH:mm",
-      "endTime": "HH:mm",
-      "title": "string",
-      "type": "task | event | break | habit | micro_reset",
-      "energyDemand": "low | medium | high",
-      "durationMinutes": 25,
-      "bujoEntryId": "string or empty",
-      "executiveRationale": "string",
-      "isBreak": false
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(trimmed);
+    } catch {
+      throw new AiResponseError(
+        'CORRUPTED_RESPONSE',
+        'Received a corrupted or non-JSON response from the AI model.'
+      );
     }
-  ],
-  "pacingAdvice": ["tip 1", "tip 2", "tip 3"],
-  "totalFocusMinutes": 120,
-  "totalBreakMinutes": 45
-}`;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new AiResponseError(
+        'CORRUPTED_RESPONSE',
+        'Received an invalid schedule format from the AI model.'
+      );
+    }
+    return stripDangerousKeys(parsed);
+  };
 
-      const responseText = await callOpenRouter({
-        apiKey: orKey,
-        model: prefs.openRouterModel?.trim() || DEFAULT_OPENROUTER_MODEL,
-        systemInstruction: `${systemInstruction}\n${jsonSchemaInstruction}`,
-        userPrompt: `Analyze these tasks and energy patterns to construct the optimal daily schedule:\n${JSON.stringify(promptPayload, null, 2)}`,
-        expectJson: true,
-      });
+  if (provider === 'custom') {
+    const baseUrl =
+      prefs.customOpenAiBaseUrl?.trim() ||
+      (typeof import.meta !== 'undefined' ? import.meta.env?.VITE_OPENAI_COMPATIBLE_BASE_URL : '') ||
+      DEFAULT_CUSTOM_OPENAI_BASE_URL;
+    const customKey =
+      prefs.customOpenAiApiKey?.trim() ||
+      (typeof import.meta !== 'undefined' ? import.meta.env?.VITE_OPENAI_COMPATIBLE_API_KEY : '') ||
+      '';
+    const customModel =
+      prefs.customOpenAiModel?.trim() ||
+      (typeof import.meta !== 'undefined' ? import.meta.env?.VITE_OPENAI_COMPATIBLE_MODEL : '') ||
+      DEFAULT_CUSTOM_OPENAI_MODEL;
+    const apiVersion =
+      prefs.customOpenAiApiVersion?.trim() ||
+      (typeof import.meta !== 'undefined' ? import.meta.env?.VITE_OPENAI_COMPATIBLE_API_VERSION : '') ||
+      '';
 
-      scheduleData = stripDangerousKeys(JSON.parse(responseText));
+    if (!isLocalEndpoint(baseUrl) && !customKey) {
+      throw new Error(
+        'No API key provided for your custom OpenAI-compatible endpoint. Please enter your API key in Settings.'
+      );
     }
 
-    const validBlockTypes = ['task', 'event', 'break', 'habit', 'micro_reset'] as const;
-    const validEnergy = ['low', 'medium', 'high'] as const;
-    const rawBlocks = Array.isArray(scheduleData?.scheduleBlocks) ? scheduleData.scheduleBlocks.slice(0, 100) : [];
+    const responseText = await callOpenAiCompatible({
+      baseUrl,
+      apiKey: customKey,
+      model: customModel,
+      apiVersion,
+      systemInstruction: `${systemInstruction}\n${jsonSchemaInstruction}`,
+      userPrompt: `Analyze these tasks and energy patterns to construct the optimal daily schedule:\n${JSON.stringify(promptPayload, null, 2)}`,
+      expectJson: true,
+    });
 
-    const plan: DayPlan = {
-      date: normalizeDateYYYYMMDD(targetDate, getTodayKey()),
-      summary: String(scheduleData?.summary || 'Optimized energy-aware daily schedule created.').slice(0, 1000),
-      predictedEnergyRhythm: {
-        morning: validEnergy.includes(scheduleData?.predictedEnergyRhythm?.morning) ? scheduleData.predictedEnergyRhythm.morning : 'medium',
-        afternoon: validEnergy.includes(scheduleData?.predictedEnergyRhythm?.afternoon) ? scheduleData.predictedEnergyRhythm.afternoon : 'high',
-        evening: validEnergy.includes(scheduleData?.predictedEnergyRhythm?.evening) ? scheduleData.predictedEnergyRhythm.evening : 'low',
-        rhythmNote: String(scheduleData?.predictedEnergyRhythm?.rhythmNote || 'Standard executive distribution curve.').slice(0, 600),
-      },
-      scheduleBlocks: rawBlocks
-        .filter((b: any) => b && typeof b === 'object')
-        .map((b: any, idx: number) => {
-          const isBreak = Boolean(b.isBreak || b.type === 'break' || b.type === 'micro_reset');
-          const rawDur = Number(b.durationMinutes);
-          const duration = Number.isFinite(rawDur) ? Math.max(5, Math.min(720, Math.round(rawDur))) : 25;
-          return {
-            id: String(b.id || `block-${idx + 1}`).slice(0, 100),
-            startTime: normalizeTimeHHmm(b.startTime) || '09:00',
-            endTime: normalizeTimeHHmm(b.endTime) || '09:30',
-            title: String(b.title || 'Scheduled Block').slice(0, 240),
-            type: validBlockTypes.includes(b.type) ? b.type : (isBreak ? 'break' : 'task'),
-            energyDemand: (validEnergy.includes(b.energyDemand) ? b.energyDemand : 'medium') as EnergyLevel,
-            durationMinutes: duration,
-            bujoEntryId: typeof b.bujoEntryId === 'string' && b.bujoEntryId.trim() ? b.bujoEntryId.trim().slice(0, 100) : undefined,
-            executiveRationale: String(b.executiveRationale || 'Strategically scheduled for your cognitive flow.').slice(0, 600),
-            microStarterSteps: Array.isArray(b.microStarterSteps) && b.microStarterSteps.length > 0
-              ? b.microStarterSteps.slice(0, 10).map((s: any) => String(s).slice(0, 240)).filter(Boolean)
-              : [],
-            isBreak,
-            completed: false,
-          };
-        }),
-      pacingAdvice: Array.isArray(scheduleData?.pacingAdvice)
-        ? scheduleData.pacingAdvice.slice(0, 15).map((a: any) => String(a).slice(0, 300)).filter(Boolean)
-        : ['Pace yourself and take sensory resets between deep focus blocks.'],
-      totalFocusMinutes: Number(scheduleData?.totalFocusMinutes) || 120,
-      totalBreakMinutes: Number(scheduleData?.totalBreakMinutes) || 45,
-      createdAt: Date.now(),
-    };
+    scheduleData = parseScheduleJson(responseText);
+  } else {
+    const orKey = prefs.openRouterApiKey?.trim() || '';
+    if (!orKey) {
+      throw new Error('No OpenRouter API key available. Please enter your OpenRouter API key in Settings.');
+    }
 
-    return {
-      plan,
-      isAiGenerated: true,
-      source: provider === 'custom' ? 'custom' : 'openrouter',
-    };
-  } catch (err: any) {
-    console.warn('AI API issue, falling back to local heuristic scheduler:', err?.message || err);
-    const fallbackPlan = generateLocalHeuristicSchedule(params, combinedCandidateEntries);
-    return {
-      plan: fallbackPlan,
-      isAiGenerated: false,
-      source: 'heuristic_fallback',
-      message: err?.message || 'Generated using local energy-aware scheduler.',
-    };
+    const responseText = await callOpenRouter({
+      apiKey: orKey,
+      model: prefs.openRouterModel?.trim() || DEFAULT_OPENROUTER_MODEL,
+      systemInstruction: `${systemInstruction}\n${jsonSchemaInstruction}`,
+      userPrompt: `Analyze these tasks and energy patterns to construct the optimal daily schedule:\n${JSON.stringify(promptPayload, null, 2)}`,
+      expectJson: true,
+    });
+
+    scheduleData = parseScheduleJson(responseText);
   }
+
+  const validBlockTypes = ['task', 'event', 'break', 'habit', 'micro_reset'] as const;
+  const validEnergy = ['low', 'medium', 'high'] as const;
+  const rawBlocks = Array.isArray(scheduleData?.scheduleBlocks) ? scheduleData.scheduleBlocks.slice(0, 100) : [];
+  const validBlocks = rawBlocks.filter(
+    (b: any) => b && typeof b === 'object' && typeof b.title === 'string' && b.title.trim().length > 0
+  );
+
+  if (validBlocks.length === 0) {
+    throw new AiResponseError(
+      'CORRUPTED_RESPONSE',
+      'AI model returned a response with no valid schedule blocks.'
+    );
+  }
+
+  const plan: DayPlan = {
+    date: normalizeDateYYYYMMDD(targetDate, getTodayKey()),
+    summary: String(scheduleData?.summary || 'Optimized energy-aware daily schedule created.').slice(0, 1000),
+    predictedEnergyRhythm: {
+      morning: validEnergy.includes(scheduleData?.predictedEnergyRhythm?.morning) ? scheduleData.predictedEnergyRhythm.morning : 'medium',
+      afternoon: validEnergy.includes(scheduleData?.predictedEnergyRhythm?.afternoon) ? scheduleData.predictedEnergyRhythm.afternoon : 'high',
+      evening: validEnergy.includes(scheduleData?.predictedEnergyRhythm?.evening) ? scheduleData.predictedEnergyRhythm.evening : 'low',
+      rhythmNote: String(scheduleData?.predictedEnergyRhythm?.rhythmNote || 'Standard executive distribution curve.').slice(0, 600),
+    },
+    scheduleBlocks: validBlocks.map((b: any, idx: number) => {
+      const isBreak = Boolean(b.isBreak || b.type === 'break' || b.type === 'micro_reset');
+      const rawDur = Number(b.durationMinutes);
+      const duration = Number.isFinite(rawDur) ? Math.max(5, Math.min(720, Math.round(rawDur))) : 25;
+      return {
+        id: String(b.id || `block-${idx + 1}`).slice(0, 100),
+        startTime: normalizeTimeHHmm(b.startTime) || '09:00',
+        endTime: normalizeTimeHHmm(b.endTime) || '09:30',
+        title: String(b.title).trim().slice(0, 240),
+        type: validBlockTypes.includes(b.type) ? b.type : (isBreak ? 'break' : 'task'),
+        energyDemand: (validEnergy.includes(b.energyDemand) ? b.energyDemand : 'medium') as EnergyLevel,
+        durationMinutes: duration,
+        bujoEntryId: typeof b.bujoEntryId === 'string' && b.bujoEntryId.trim() ? b.bujoEntryId.trim().slice(0, 100) : undefined,
+        executiveRationale: String(b.executiveRationale || 'Strategically scheduled for your cognitive flow.').slice(0, 600),
+        microStarterSteps:
+          includeStarterSteps && Array.isArray(b.microStarterSteps) && b.microStarterSteps.length > 0
+            ? b.microStarterSteps.slice(0, 10).map((s: any) => String(s).slice(0, 240)).filter(Boolean)
+            : [],
+        isBreak,
+        completed: false,
+      };
+    }),
+    pacingAdvice: Array.isArray(scheduleData?.pacingAdvice)
+      ? scheduleData.pacingAdvice.slice(0, 15).map((a: any) => String(a).slice(0, 300)).filter(Boolean)
+      : ['Pace yourself and take sensory resets between deep focus blocks.'],
+    totalFocusMinutes: Number(scheduleData?.totalFocusMinutes) || 120,
+    totalBreakMinutes: Number(scheduleData?.totalBreakMinutes) || 45,
+    createdAt: Date.now(),
+  };
+
+  return {
+    plan,
+    isAiGenerated: true,
+    source: provider === 'custom' ? 'custom' : 'openrouter',
+  };
 }
 
 // Fallback neurodivergent-friendly schedule synthesizer
@@ -719,8 +900,16 @@ export function generateLocalHeuristicSchedule(
   params: GenerateScheduleParams,
   candidateEntries: BujoEntry[]
 ): DayPlan {
-  const { targetDate, prefs, habits = [], chronotype = prefs.chronotype || 'balanced', dayStartTime = '09:00' } = params;
+  const {
+    targetDate,
+    prefs,
+    habits = [],
+    chronotype = prefs.chronotype || 'balanced',
+    dayStartTime = '09:00',
+    includeStarterSteps = false,
+  } = params;
   const currentEnergy = prefs.currentEnergy || 'medium';
+  const optionalSteps = (steps: string[]): string[] => (includeStarterSteps ? steps : []);
 
   // Predict rhythm
   let morningEnergy: EnergyLevel = 'medium';
@@ -784,10 +973,10 @@ export function generateLocalHeuristicSchedule(
         energyDemand: mh.energyCost,
         durationMinutes: duration,
         executiveRationale: mh.unstickTip || 'Daily micro-habit anchor to start the day with low friction.',
-        microStarterSteps: [
+        microStarterSteps: optionalSteps([
           mh.unstickTip ? `10s fallback: ${mh.unstickTip}` : `Start with just 1 tiny step for ${mh.title}`,
           'Take a slow breath and celebrate the small win'
-        ],
+        ]),
         isBreak: mh.energyCost === 'low',
         completed: mh.completedDates.includes(targetDate),
       });
@@ -806,7 +995,7 @@ export function generateLocalHeuristicSchedule(
       energyDemand: 'low',
       durationMinutes: 15,
       executiveRationale: 'Gentle somatic transition to reduce cortisol and orient your mind for the day.',
-      microStarterSteps: ['Pour a glass of water', 'Take 3 deep shoulder drops', 'Review today’s simple intention'],
+      microStarterSteps: optionalSteps(['Pour a glass of water', 'Take 3 deep shoulder drops', 'Review today’s simple intention']),
       isBreak: true,
       completed: false,
     });
@@ -836,7 +1025,7 @@ export function generateLocalHeuristicSchedule(
       energyDemand: currentEnergy === 'low' ? 'low' : 'medium',
       durationMinutes: 30,
       executiveRationale: 'Tackle your primary objective in a contained 30-minute burst before cognitive fatigue.',
-      microStarterSteps: ['Write the single main outcome on scratch paper', 'Set 25 min timer', 'Start 1 sentence'],
+      microStarterSteps: optionalSteps(['Write the single main outcome on scratch paper', 'Set 25 min timer', 'Start 1 sentence']),
       isBreak: false,
       completed: false,
     });
@@ -854,7 +1043,7 @@ export function generateLocalHeuristicSchedule(
       energyDemand: 'low',
       durationMinutes: 15,
       executiveRationale: 'Prevent hyperfocus burnout and refresh executive neurotransmitters.',
-      microStarterSteps: ['Step away from screens', 'Gentle stretch or look outdoors', 'Hydrate'],
+      microStarterSteps: optionalSteps(['Step away from screens', 'Gentle stretch or look outdoors', 'Hydrate']),
       isBreak: true,
       completed: false,
     });
@@ -872,7 +1061,7 @@ export function generateLocalHeuristicSchedule(
       energyDemand: 'low',
       durationMinutes: 25,
       executiveRationale: 'Quick low-barrier wins to build dopamine momentum without heavy cognitive load.',
-      microStarterSteps: ['Gather links/documents', 'Complete 1 small item', 'Clear workspace'],
+      microStarterSteps: optionalSteps(['Gather links/documents', 'Complete 1 small item', 'Clear workspace']),
       isBreak: false,
       completed: false,
     });
@@ -893,7 +1082,7 @@ export function generateLocalHeuristicSchedule(
           energyDemand: 'low',
           durationMinutes: 15,
           executiveRationale: 'Essential cognitive buffer to prevent dopamine depletion.',
-          microStarterSteps: ['Stand up and roll wrists', 'Sip water', 'Take 3 steady breaths'],
+          microStarterSteps: optionalSteps(['Stand up and roll wrists', 'Sip water', 'Take 3 steady breaths']),
           isBreak: true,
           completed: false,
         });
@@ -923,11 +1112,11 @@ export function generateLocalHeuristicSchedule(
         executiveRationale: entry.isPriority
           ? 'High-impact anchor scheduled to maximize your peak executive focus window.'
           : 'Low-friction task positioned to prevent decision fatigue.',
-        microStarterSteps: [
+        microStarterSteps: optionalSteps([
           `Open necessary window or notebook for "${entry.content.slice(0, 24)}"`,
           'Write or outline the first tiny sub-action',
           'Work for just 2 uninterrupted minutes'
-        ],
+        ]),
         isBreak: false,
         completed: entry.status === 'completed',
       });
@@ -955,10 +1144,10 @@ export function generateLocalHeuristicSchedule(
         energyDemand: eh.energyCost,
         durationMinutes: duration,
         executiveRationale: eh.unstickTip || 'Evening wind-down routine.',
-        microStarterSteps: [
+        microStarterSteps: optionalSteps([
           eh.unstickTip ? `10s fallback: ${eh.unstickTip}` : `Start with just 1 tiny step for ${eh.title}`,
           'Acknowledge taking care of yourself'
-        ],
+        ]),
         isBreak: eh.energyCost === 'low',
         completed: eh.completedDates.includes(targetDate),
       });
@@ -979,7 +1168,7 @@ export function generateLocalHeuristicSchedule(
     energyDemand: 'low',
     durationMinutes: 15,
     executiveRationale: 'Unload working memory before evening so your mind feels clear and grounded.',
-    microStarterSteps: ['Check off completed journal tasks', 'Jot any lingering thoughts into Brain Dump', 'Celebrate 1 win'],
+    microStarterSteps: optionalSteps(['Check off completed journal tasks', 'Jot any lingering thoughts into Brain Dump', 'Celebrate 1 win']),
     isBreak: true,
     completed: false,
   });
@@ -1029,70 +1218,79 @@ Rules:
 3. Keep each step under 15 words.
 4. IMPORTANT: Write all 3 starter steps strictly in natural, encouraging ${localeMeta.englishName} (${localeMeta.nativeName}).`;
 
-  try {
-    if (provider === 'custom') {
-      const baseUrl =
-        prefs.customOpenAiBaseUrl?.trim() ||
-        (typeof import.meta !== 'undefined' ? import.meta.env?.VITE_OPENAI_COMPATIBLE_BASE_URL : '') ||
-        DEFAULT_CUSTOM_OPENAI_BASE_URL;
-      const customKey =
-        prefs.customOpenAiApiKey?.trim() ||
-        (typeof import.meta !== 'undefined' ? import.meta.env?.VITE_OPENAI_COMPATIBLE_API_KEY : '') ||
-        '';
-      const customModel =
-        prefs.customOpenAiModel?.trim() ||
-        (typeof import.meta !== 'undefined' ? import.meta.env?.VITE_OPENAI_COMPATIBLE_MODEL : '') ||
-        DEFAULT_CUSTOM_OPENAI_MODEL;
-      const apiVersion =
-        prefs.customOpenAiApiVersion?.trim() ||
-        (typeof import.meta !== 'undefined' ? import.meta.env?.VITE_OPENAI_COMPATIBLE_API_VERSION : '') ||
-        '';
+  let responseText: string;
+  if (provider === 'custom') {
+    const baseUrl =
+      prefs.customOpenAiBaseUrl?.trim() ||
+      (typeof import.meta !== 'undefined' ? import.meta.env?.VITE_OPENAI_COMPATIBLE_BASE_URL : '') ||
+      DEFAULT_CUSTOM_OPENAI_BASE_URL;
+    const customKey =
+      prefs.customOpenAiApiKey?.trim() ||
+      (typeof import.meta !== 'undefined' ? import.meta.env?.VITE_OPENAI_COMPATIBLE_API_KEY : '') ||
+      '';
+    const customModel =
+      prefs.customOpenAiModel?.trim() ||
+      (typeof import.meta !== 'undefined' ? import.meta.env?.VITE_OPENAI_COMPATIBLE_MODEL : '') ||
+      DEFAULT_CUSTOM_OPENAI_MODEL;
+    const apiVersion =
+      prefs.customOpenAiApiVersion?.trim() ||
+      (typeof import.meta !== 'undefined' ? import.meta.env?.VITE_OPENAI_COMPATIBLE_API_VERSION : '') ||
+      '';
 
-      const responseText = await callOpenAiCompatible({
-        baseUrl,
-        apiKey: customKey,
-        model: customModel,
-        apiVersion,
-        systemInstruction:
-          'Return ONLY a valid JSON object with key "steps" containing an array of 3 strings: {"steps": ["step 1", "step 2", "step 3"]}.',
-        userPrompt: prompt,
-        expectJson: true,
-      });
-
-      const parsed = stripDangerousKeys(JSON.parse(responseText));
-      if (Array.isArray(parsed.steps) && parsed.steps.length > 0) {
-        return parsed.steps.slice(0, 6).map((s: any) => String(s).slice(0, 240)).filter(Boolean);
-      }
-    } else {
-      const orKey = prefs.openRouterApiKey?.trim() || '';
-      if (!orKey) {
-        throw new Error('No OpenRouter API key available.');
-      }
-
-      const responseText = await callOpenRouter({
-        apiKey: orKey,
-        model: prefs.openRouterModel?.trim() || DEFAULT_OPENROUTER_MODEL,
-        systemInstruction: 'Return ONLY a valid JSON object with key "steps" containing an array of 3 strings: {"steps": ["step 1", "step 2", "step 3"]}.',
-        userPrompt: prompt,
-        expectJson: true,
-      });
-
-      const parsed = stripDangerousKeys(JSON.parse(responseText));
-      if (Array.isArray(parsed.steps) && parsed.steps.length > 0) {
-        return parsed.steps.slice(0, 6).map((s: any) => String(s).slice(0, 240)).filter(Boolean);
-      }
+    if (!isLocalEndpoint(baseUrl) && !customKey) {
+      throw new Error(
+        'No API key provided for your custom OpenAI-compatible endpoint. Please enter your API key in Settings.'
+      );
     }
-  } catch (err) {
-    console.warn('Network/API issue generating starter steps, using heuristic steps:', err);
+
+    responseText = await callOpenAiCompatible({
+      baseUrl,
+      apiKey: customKey,
+      model: customModel,
+      apiVersion,
+      systemInstruction:
+        'Return ONLY a valid JSON object with key "steps" containing an array of 3 strings: {"steps": ["step 1", "step 2", "step 3"]}.',
+      userPrompt: prompt,
+      expectJson: true,
+    });
+  } else {
+    const orKey = prefs.openRouterApiKey?.trim() || '';
+    if (!orKey) {
+      throw new Error('No OpenRouter API key available. Please enter your OpenRouter API key in Settings.');
+    }
+
+    responseText = await callOpenRouter({
+      apiKey: orKey,
+      model: prefs.openRouterModel?.trim() || DEFAULT_OPENROUTER_MODEL,
+      systemInstruction:
+        'Return ONLY a valid JSON object with key "steps" containing an array of 3 strings: {"steps": ["step 1", "step 2", "step 3"]}.',
+      userPrompt: prompt,
+      expectJson: true,
+    });
   }
 
-  // Graceful ADHD initiation heuristic fallback
-  const shortTask = taskTitle.slice(0, 24);
-  return [
-    translate(prefs.language, 'planner.fallbackStep1', 'Open the workspace or notes for "{task}".').replace('{task}', shortTask),
-    translate(prefs.language, 'planner.fallbackStep2', 'Set a 2-minute timer and write just one line or sentence.'),
-    translate(prefs.language, 'planner.fallbackStep3', 'Give yourself permission to pause or continue gently.'),
-  ];
+  let parsed: any;
+  try {
+    parsed = stripDangerousKeys(JSON.parse(responseText));
+  } catch {
+    throw new AiResponseError(
+      'CORRUPTED_RESPONSE',
+      'Received an invalid or corrupted response while generating starter steps.'
+    );
+  }
+
+  const steps = Array.isArray(parsed?.steps)
+    ? parsed.steps.slice(0, 6).map((s: any) => String(s).trim().slice(0, 240)).filter(Boolean)
+    : [];
+
+  if (steps.length === 0) {
+    throw new AiResponseError(
+      'CORRUPTED_RESPONSE',
+      'AI model returned no valid starter steps.'
+    );
+  }
+
+  return steps;
 }
 
 // Generate a low-barrier 10-second "unstick" fallback micro-action for a habit using AI
@@ -1191,6 +1389,7 @@ export function buildChatbotPlanningPrompt(params: GenerateScheduleParams, lang:
     dayStartTime = '09:00',
     dayEndTime = '18:00',
     includeBacklog = true,
+    includeStarterSteps = false,
   } = params;
 
   const targetDayEntries = entries.filter((e) => e.date === targetDate);
@@ -1254,7 +1453,7 @@ ${habitsList}
 
 === اصول حیاتی برنامه‌ریزی عصبی-شناختی (ADHD-Friendly) ===
 1. تطابق انرژی: کارهای با بار شناختی سنگین را در زمان‌های اوج انرژی قرار دهید. هرگز دو کار سنگین را پشت سر هم بدون وقفه نگذارید.
-2. گام‌های شروع ۲ دقیقه‌ای: برای هر بلوک کاری، ۲ تا ۳ گام فوق‌العاده کوچک و عینی برای شکستن مقاومت شروع کار (task initiation paralysis) ارائه دهید.
+${includeStarterSteps ? '2. گام‌های شروع ۲ دقیقه‌ای: برای هر بلوک کاری، ۲ تا ۳ گام فوق‌العاده کوچک و عینی برای شکستن مقاومت شروع کار (task initiation paralysis) ارائه دهید.' : '2. اختصار بلوک‌ها: فیلد microStarterSteps را تولید نکنید (کاربر در صورت نیاز هنگام شروع کار آن را تولید می‌کند).'}
 3. وقت‌های تنفس و استراحت حسی: بین جلسات تمرکز، وقت استراحت، نوشیدن آب و ریکاوری قرار دهید.
 4. تثبیت ساعت‌های مشخص: تسک‌ها یا عادت‌هایی که ساعت مشخص دارند (Fixed time) را در ساعت دقیق خود قفل کنید و بقیه را حول آن بچینید.
 
@@ -1281,8 +1480,7 @@ ${habitsList}
       "type": "task | event | break | habit | micro_reset",
       "energyDemand": "low | medium | high",
       "durationMinutes": 45,
-      "executiveRationale": "علت انتخاب این زمان",
-      "microStarterSteps": ["گام اول شروع", "گام دوم شروع"],
+      "executiveRationale": "علت انتخاب این زمان",${includeStarterSteps ? '\n      "microStarterSteps": ["گام اول شروع", "گام دوم شروع"],' : ''}
       "isBreak": false
     }
   ],
@@ -1315,7 +1513,7 @@ ${habitsList}
 
 === CRITICAL SCHEDULING PRINCIPLES ===
 1. ENERGY MATCHING: Match demanding / high-cognitive load tasks with peak energy periods. Never place two high-demand tasks back-to-back without a restorative buffer.
-2. 2-MINUTE MICRO STARTER STEPS: For every task block, provide 2-3 tiny, concrete starter steps (<2 min each) to defeat task initiation paralysis.
+${includeStarterSteps ? '2. 2-MINUTE MICRO STARTER STEPS: For every task block, provide 2-3 tiny, concrete starter steps (<2 min each) to defeat task initiation paralysis.' : '2. CONCISE BLOCKS: Do NOT include microStarterSteps during planning; the user generates them on demand in Lerni when starting a task.'}
 3. RESTORATIVE BUFFERS: Include somatic resets, hydration breaks, and transitions.
 4. RESPECT ANCHORED TIMES: Keep fixed-time tasks or habits anchored at their designated times.
 
@@ -1342,8 +1540,7 @@ Section 2: A strictly valid JSON object inside a \`\`\`json code block matching 
       "type": "task | event | break | habit | micro_reset",
       "energyDemand": "low | medium | high",
       "durationMinutes": 45,
-      "executiveRationale": "Encouraging explanation for why it is scheduled here",
-      "microStarterSteps": ["Tiny step 1 (<2m)", "Tiny step 2 (<2m)"],
+      "executiveRationale": "Encouraging explanation for why it is scheduled here",${includeStarterSteps ? '\n      "microStarterSteps": ["Tiny step 1 (<2m)", "Tiny step 2 (<2m)"],' : ''}
       "isBreak": false
     }
   ],
@@ -1372,11 +1569,10 @@ export function parseScheduleFromAiResponse(rawInput: string, fallbackDate: stri
   if (codeBlockMatch && codeBlockMatch[1]) {
     text = codeBlockMatch[1].trim();
   } else {
-    // 2. Look for outer curly braces
-    const firstBrace = text.indexOf('{');
-    const lastBrace = text.lastIndexOf('}');
-    if (firstBrace !== -1 && lastBrace !== -1 && lastBrace > firstBrace) {
-      text = text.slice(firstBrace, lastBrace + 1);
+    // 2. Scan for a valid balanced JSON object (preferring one containing scheduleBlocks)
+    const extracted = extractFirstValidJsonObject(text, 'scheduleBlocks');
+    if (extracted) {
+      text = extracted;
     }
   }
 

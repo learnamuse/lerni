@@ -77,6 +77,7 @@ import { storage, getTodayDateString } from '../utils/storage';
 import type { AuthController, SyncController } from '../types/sync';
 import { getSyncDisplayStatus } from '../sync/status';
 import { soundEngine } from '../utils/audioSynth';
+import { copyTextToClipboard } from '../utils/clipboard';
 import { LerniMascot } from './Mascot/LerniMascot';
 import {
   useI18n,
@@ -250,6 +251,8 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
         prevPrefsRef.current.reduceMotion !== prefs.reduceMotion ||
         prevPrefsRef.current.hideExtraInfo !== prefs.hideExtraInfo ||
         prevPrefsRef.current.sensoryTier !== prefs.sensoryTier ||
+        prevPrefsRef.current.soundEffectsEnabled !== prefs.soundEffectsEnabled ||
+        prevPrefsRef.current.soundAlerts !== prefs.soundAlerts ||
         prevPrefsRef.current.aiProvider !== prefs.aiProvider ||
         prevPrefsRef.current.openRouterApiKey !== prefs.openRouterApiKey ||
         prevPrefsRef.current.openRouterModel !== prefs.openRouterModel ||
@@ -308,6 +311,28 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
   const [cleanSuccessMessage, setCleanSuccessMessage] = useState<string | null>(null);
   const [showResetConfirm, setShowResetConfirm] = useState(false);
   const [resetSuccessMessage, setResetSuccessMessage] = useState<string | null>(null);
+  const [saveValidationError, setSaveValidationError] = useState<string | null>(null);
+  const feedbackTimersRef = useRef<Record<string, number>>({});
+
+  const scheduleFeedbackClear = (key: string, fn: () => void, ms: number) => {
+    const prev = feedbackTimersRef.current[key];
+    if (prev !== undefined) {
+      window.clearTimeout(prev);
+    }
+    feedbackTimersRef.current[key] = window.setTimeout(() => {
+      delete feedbackTimersRef.current[key];
+      fn();
+    }, ms);
+  };
+
+  useEffect(() => {
+    return () => {
+      Object.values(feedbackTimersRef.current).forEach((timerId: number) => {
+        window.clearTimeout(timerId);
+      });
+      feedbackTimersRef.current = {};
+    };
+  }, []);
 
   // AI Provider & API Key state
   const [openRouterKeyInput, setOpenRouterKeyInput] = useState(prefs.openRouterApiKey || '');
@@ -468,7 +493,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
     setInstructionsSavedMessage(
       t('settings.stagedInstructions', 'Planner custom instructions staged (click Save to apply)!')
     );
-    setTimeout(() => setInstructionsSavedMessage(null), 3500);
+    scheduleFeedbackClear('instructions', () => setInstructionsSavedMessage(null), 3500);
   };
 
   const handleClearPlannerInstructions = () => {
@@ -476,7 +501,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
     setPlannerInstructionsInput('');
     setDraftPrefs((prev) => ({ ...prev, plannerCustomInstructions: '' }));
     setInstructionsSavedMessage(t('settings.clearedInstructions', 'Instructions cleared.'));
-    setTimeout(() => setInstructionsSavedMessage(null), 3000);
+    scheduleFeedbackClear('instructions', () => setInstructionsSavedMessage(null), 3000);
   };
 
   const handleSaveCustomKey = (e?: React.FormEvent) => {
@@ -532,7 +557,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
         setKeySavedMessage(t('settings.clearedOpenRouterKey', 'OpenRouter key cleared.'));
       }
     }
-    setTimeout(() => setKeySavedMessage(null), 3500);
+    scheduleFeedbackClear('key', () => setKeySavedMessage(null), 3500);
   };
 
   const handleClearKey = () => {
@@ -568,7 +593,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
       setDraftPrefs((prev) => ({ ...prev, openRouterApiKey: '' }));
       setKeySavedMessage(t('settings.clearedOpenRouterKey', 'OpenRouter key cleared.'));
     }
-    setTimeout(() => setKeySavedMessage(null), 3000);
+    scheduleFeedbackClear('key', () => setKeySavedMessage(null), 3000);
   };
 
   const handleTestConnection = async () => {
@@ -765,13 +790,14 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
 
   const handleCopyTestResponse = async () => {
     if (!promptTestResult?.response) return;
-    try {
-      await navigator.clipboard.writeText(promptTestResult.response);
+    const copied = await copyTextToClipboard(promptTestResult.response);
+    if (copied) {
       soundEngine.playGentleChime();
       setCopiedResponse(true);
-      setTimeout(() => setCopiedResponse(false), 2000);
-    } catch {
-      // Fallback
+      scheduleFeedbackClear('copyResponse', () => setCopiedResponse(false), 2000);
+    } else {
+      soundEngine.playPop();
+      setCopiedResponse(false);
     }
   };
 
@@ -841,14 +867,25 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
 
   // Apply all draft settings and return
   const handleDone = () => {
+    const rawCustomBaseUrl = customBaseUrlInput.trim();
+    if (rawCustomBaseUrl && !isSafeAiEndpointUrl(rawCustomBaseUrl)) {
+      const invalidMsg = t(
+        'settings.invalidEndpointUrl',
+        'Invalid or insecure endpoint URL. Cloud endpoints must use HTTPS; HTTP is only allowed for localhost/local network.'
+      );
+      soundEngine.playPop();
+      setActiveCategory('ai');
+      setMobileShowDetail(true);
+      setTestResult({ success: false, message: invalidMsg });
+      setSaveValidationError(invalidMsg);
+      return;
+    }
+
+    setSaveValidationError(null);
     soundEngine.playGentleChime();
     const cleanOpenRouterKey = openRouterKeyInput.trim();
     const cleanOpenRouterModel = openRouterModelInput.trim() || DEFAULT_OPENROUTER_MODEL;
-    const rawCustomBaseUrl = customBaseUrlInput.trim();
-    const cleanCustomBaseUrl =
-      rawCustomBaseUrl && !isSafeAiEndpointUrl(rawCustomBaseUrl)
-        ? prefs.customOpenAiBaseUrl || ''
-        : rawCustomBaseUrl;
+    const cleanCustomBaseUrl = rawCustomBaseUrl;
     const cleanCustomKey = customKeyInput.trim();
     const cleanCustomModel = customModelInput.trim();
     const cleanCustomApiVersion = customApiVersionInput.trim();
@@ -949,7 +986,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
     soundEngine.playGentleChime();
     setDraftPrefs((prev) => ({ ...prev, customFocusPresets: next }));
     setSettingsPresetSuccess(t('focus.presetSaved', 'Preset saved successfully!'));
-    setTimeout(() => setSettingsPresetSuccess(null), 3000);
+    scheduleFeedbackClear('preset', () => setSettingsPresetSuccess(null), 3000);
     setShowSettingsPresetModal(false);
   };
 
@@ -962,14 +999,14 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
     const next = currentFocusPresets.filter((p) => p.id !== presetId);
     setDraftPrefs((prev) => ({ ...prev, customFocusPresets: next }));
     setSettingsPresetSuccess(t('focus.presetRemoved', 'Preset removed.'));
-    setTimeout(() => setSettingsPresetSuccess(null), 3000);
+    scheduleFeedbackClear('preset', () => setSettingsPresetSuccess(null), 3000);
   };
 
   const handleResetSettingsPresets = () => {
     soundEngine.playPop();
     setDraftPrefs((prev) => ({ ...prev, customFocusPresets: DEFAULT_FOCUS_PRESETS }));
     setSettingsPresetSuccess(t('focus.presetsRestored', 'Presets restored to defaults.'));
-    setTimeout(() => setSettingsPresetSuccess(null), 3000);
+    scheduleFeedbackClear('preset', () => setSettingsPresetSuccess(null), 3000);
     setShowSettingsPresetModal(false);
   };
 
@@ -1065,18 +1102,25 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
   const handleCopyBackupJson = async () => {
     const json = storage.exportAllData();
     setJsonTextValue(json);
-    try {
-      await navigator.clipboard.writeText(json);
+    const copied = await copyTextToClipboard(json);
+    if (copied) {
       soundEngine.playGentleChime();
       setJsonCopySuccess(true);
       setJsonTextStatus({
         type: 'success',
         message: t('settings.copiedJsonBtn', 'JSON Copied!'),
       });
-      setTimeout(() => setJsonCopySuccess(false), 2500);
-    } catch {
+      scheduleFeedbackClear('jsonCopy', () => setJsonCopySuccess(false), 2500);
+    } else {
       soundEngine.playPop();
-      setJsonTextStatus(null);
+      setJsonCopySuccess(false);
+      setJsonTextStatus({
+        type: 'error',
+        message: t(
+          'settings.copyBlockedFallback',
+          'Clipboard access was blocked. Copy the JSON manually from the text box below.'
+        ),
+      });
     }
   };
 
@@ -1118,7 +1162,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
         'Workspace cleaned! All sample data has been cleared and your companion is ready to start fresh.'
       )
     );
-    setTimeout(() => setCleanSuccessMessage(null), 4500);
+    scheduleFeedbackClear('clean', () => setCleanSuccessMessage(null), 4500);
   };
 
   const handleResetDemoData = () => {
@@ -1133,7 +1177,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
         'Demo data restored! Sample tasks, habits, and journal entries are ready to explore.'
       )
     );
-    setTimeout(() => setResetSuccessMessage(null), 4500);
+    scheduleFeedbackClear('reset', () => setResetSuccessMessage(null), 4500);
   };
 
   const syncDisplayStatus = getSyncDisplayStatus(sync.phase, sync.pending);
@@ -1301,6 +1345,27 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
             </button>
           </div>
         </div>
+
+        {saveValidationError && (
+          <div
+            id="settings-save-validation-error"
+            role="alert"
+            className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-danger-soft border border-danger-border text-xs font-semibold text-danger"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <AlertCircle className="w-4 h-4 text-danger shrink-0" />
+              <span>{saveValidationError}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setSaveValidationError(null)}
+              aria-label={t('common.close', 'Close')}
+              className="p-1 rounded-full hover:bg-danger-border/40 text-danger shrink-0 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
 
         {hasChanges && (
           <div

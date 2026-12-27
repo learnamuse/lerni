@@ -89,6 +89,10 @@ export const VoiceEntryModal: React.FC<VoiceEntryModalProps> = ({
   const ignoreResultsRef = useRef<boolean>(false);
   const interimRef = useRef<string>('');
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const aiRequestIdRef = useRef<number>(0);
+  const isOpenRef = useRef<boolean>(isOpen);
+  isOpenRef.current = isOpen;
+  const mountedRef = useRef<boolean>(true);
 
   const appendSpeechChunk = (existing: string, incoming: string): string => {
     const base = existing.trimEnd();
@@ -134,9 +138,18 @@ export const VoiceEntryModal: React.FC<VoiceEntryModalProps> = ({
     setInterimTranscript('');
   };
 
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      aiRequestIdRef.current += 1;
+    };
+  }, []);
+
   // Reset state when modal opens/closes
   useEffect(() => {
     if (!isOpen) {
+      aiRequestIdRef.current += 1;
       stopListeningCleanly(true);
       setTranscript('');
       setInterimTranscript('');
@@ -317,6 +330,10 @@ export const VoiceEntryModal: React.FC<VoiceEntryModalProps> = ({
       setTranscript(combined);
     }
 
+    const requestId = ++aiRequestIdRef.current;
+    const isStale = () =>
+      !mountedRef.current || !isOpenRef.current || aiRequestIdRef.current !== requestId;
+
     setAiError(null);
     setIsMissingKeyError(false);
     setIsProcessing(true);
@@ -330,12 +347,14 @@ export const VoiceEntryModal: React.FC<VoiceEntryModalProps> = ({
           spaceItems,
           prefs,
         });
+        if (isStale()) return;
         setJournalDraft({
           ...parsed,
           linkedItemId: parsed.linkedItemId || defaultLinkedItemId,
         });
       } else {
         const parsed = await parseVoiceToHabit(combined, { spaceItems, prefs });
+        if (isStale()) return;
         setHabitDraft({
           ...parsed,
           linkedItemId: parsed.linkedItemId || defaultLinkedItemId,
@@ -343,6 +362,7 @@ export const VoiceEntryModal: React.FC<VoiceEntryModalProps> = ({
       }
       soundEngine.playGentleChime();
     } catch (err: any) {
+      if (isStale()) return;
       const msg = String(err?.message || '');
       if (msg === 'MISSING_AI_KEY') {
         setIsMissingKeyError(true);
@@ -353,7 +373,9 @@ export const VoiceEntryModal: React.FC<VoiceEntryModalProps> = ({
         );
       }
     } finally {
-      setIsProcessing(false);
+      if (mountedRef.current && aiRequestIdRef.current === requestId) {
+        setIsProcessing(false);
+      }
     }
   };
 
@@ -591,19 +613,15 @@ export const VoiceEntryModal: React.FC<VoiceEntryModalProps> = ({
                     />
 
                     {/* Helper & Clear Action Row Directly Below the Text Box */}
-                    {(isListening || transcript || interimTranscript) && (
+                    {((isListening && !hideExtraInfo) || transcript || interimTranscript) && (
                       <div className="flex items-center justify-between gap-3 pt-1">
-                        <div className="text-xs text-ink-muted dark:text-ink-muted font-medium min-w-0 truncate">
-                          {isListening
-                            ? (!hideExtraInfo
-                                ? t('voiceAdd.listeningHint', 'Speak naturally — your words appear in the box above.')
-                                : null)
-                            : `${localizeDigits(combinedText.split(/\s+/).filter(Boolean).length)} ${
-                                combinedText.split(/\s+/).filter(Boolean).length === 1
-                                  ? t('voiceAdd.wordSingle', 'word')
-                                  : t('voiceAdd.wordPlural', 'words')
-                              }`}
-                        </div>
+                        {isListening && !hideExtraInfo ? (
+                          <div className="text-xs text-ink-muted dark:text-ink-muted font-medium min-w-0 truncate">
+                            {t('voiceAdd.listeningHint', 'Speak naturally — your words appear in the box above.')}
+                          </div>
+                        ) : (
+                          <span aria-hidden="true" />
+                        )}
 
                         {(transcript || interimTranscript) && (
                           <button
@@ -617,7 +635,7 @@ export const VoiceEntryModal: React.FC<VoiceEntryModalProps> = ({
                               setAiError(null);
                               textareaRef.current?.focus();
                             }}
-                            className="min-h-[40px] px-3.5 py-2 rounded-xl bg-surface-raised dark:bg-surface border border-line dark:border-line hover:bg-danger-soft hover:border-danger-border text-xs font-bold text-ink-muted dark:text-ink-muted hover:text-danger flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                            className="ms-auto min-h-[40px] px-3.5 py-2 rounded-xl bg-surface-raised dark:bg-surface border border-line dark:border-line hover:bg-danger-soft hover:border-danger-border text-xs font-bold text-ink-muted dark:text-ink-muted hover:text-danger flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                           >
                             <Eraser className="w-3.5 h-3.5" />
                             <span>{t('voiceAdd.clearText')}</span>
