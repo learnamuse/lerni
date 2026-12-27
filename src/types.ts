@@ -21,7 +21,6 @@ export interface Habit {
   createdAt: string;
   // History is keyed by ISO date YYYY-MM-DD
   completedDates: string[];
-  streakCount: number;
   totalCompletions: number;
   unstickTip?: string; // Low barrier fallback prompt
   linkedItemId?: string; // Links habit to a SpaceItem
@@ -132,6 +131,18 @@ export interface ActiveTimeTrackerState {
   description?: string;
   startTime: number;
   isRunning: boolean;
+}
+
+export interface ActiveFocusTimerState {
+  mode: FocusTimerMode;
+  customMinutes: number;
+  durationSeconds: number;
+  secondsRemaining: number;
+  secondsElapsed: number;
+  isRunning: boolean;
+  /** End timestamp for countdown modes; segment start timestamp for flowmodoro. */
+  runAnchor?: number;
+  taskName: string;
 }
 
 export interface FocusSession {

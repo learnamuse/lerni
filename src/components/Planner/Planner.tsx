@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   Sparkles,
@@ -78,6 +78,16 @@ export const Planner: React.FC<PlannerProps> = ({
   const { hideExtraInfo } = useUiPrefs();
   const [selectedDate, setSelectedDate] = useState<string>(getTodayKey());
   const [dayPlan, setDayPlan] = useState<DayPlan | null>(() => storage.getDayPlan(getTodayKey()));
+  const selectedDateRef = useRef(selectedDate);
+  selectedDateRef.current = selectedDate;
+  const dayPlanRef = useRef<DayPlan | null>(dayPlan);
+  dayPlanRef.current = dayPlan;
+  const planVersionRef = useRef(0);
+  const generateRequestIdRef = useRef(0);
+  const handleSelectDate = (nextDate: string) => {
+    selectedDateRef.current = nextDate;
+    setSelectedDate(nextDate);
+  };
   const [isGenerating, setIsGenerating] = useState(false);
   const [generationStep, setGenerationStep] = useState<string>('');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -157,7 +167,9 @@ export const Planner: React.FC<PlannerProps> = ({
 
   // Sync plan whenever selectedDate changes
   useEffect(() => {
+    planVersionRef.current += 1;
     const saved = storage.getDayPlan(selectedDate);
+    dayPlanRef.current = saved;
     setDayPlan(saved);
     setErrorMessage(null);
     setExpandedBlockIds(new Set());
@@ -200,6 +212,14 @@ export const Planner: React.FC<PlannerProps> = ({
 
   // Generate / Optimize Schedule with AI
   const handleGenerateSchedule = async () => {
+    const requestId = ++generateRequestIdRef.current;
+    const requestDate = selectedDate;
+    const requestPlanVersion = planVersionRef.current;
+    const isStale = () =>
+      generateRequestIdRef.current !== requestId ||
+      selectedDateRef.current !== requestDate ||
+      planVersionRef.current !== requestPlanVersion;
+
     const hasUserApiKey = hasActiveAiKey(prefs);
     if (!hasUserApiKey) {
       soundEngine.playPop();
@@ -229,6 +249,8 @@ export const Planner: React.FC<PlannerProps> = ({
     setGenerationStep(step3);
 
     try {
+      if (isStale()) return;
+
       const activeChronotype = prefs.chronotype || 'balanced';
       const assumedPace = derivePaceFromSensoryState(prefs.sensoryState, prefs.currentEnergy);
       const combinedInstructions = [
@@ -237,7 +259,7 @@ export const Planner: React.FC<PlannerProps> = ({
       ].filter(Boolean).join('\n');
 
       const result: OptimizationResult = await optimizeDailySchedule({
-        targetDate: selectedDate,
+        targetDate: requestDate,
         entries,
         habits,
         focusSessions,
@@ -251,6 +273,10 @@ export const Planner: React.FC<PlannerProps> = ({
         includeBacklog,
       });
 
+      if (isStale()) return;
+
+      planVersionRef.current += 1;
+      dayPlanRef.current = result.plan;
       storage.saveDayPlan(result.plan);
       setDayPlan(result.plan);
       soundEngine.playGentleChime();
@@ -259,12 +285,15 @@ export const Planner: React.FC<PlannerProps> = ({
         setErrorMessage(`${t('planner.notePrefix', 'Note:')} ${result.message}`);
       }
     } catch (err: any) {
+      if (isStale()) return;
       console.error(err);
       setErrorMessage(err.message || t('planner.genError', 'Could not generate schedule.'));
     } finally {
-      setIsGenerating(false);
-      onGeneratingChange?.(false);
-      setGenerationStep('');
+      if (generateRequestIdRef.current === requestId) {
+        setIsGenerating(false);
+        onGeneratingChange?.(false);
+        setGenerationStep('');
+      }
     }
   };
 
@@ -290,24 +319,32 @@ export const Planner: React.FC<PlannerProps> = ({
       return;
     }
 
+    const requestDate = selectedDate;
+    const requestPlanVersion = planVersionRef.current;
+    const isStale = () =>
+      selectedDateRef.current !== requestDate || planVersionRef.current !== requestPlanVersion;
+
     // Generate steps on-demand
     setGeneratingStepsBlockId(block.id);
     soundEngine.playPop();
 
     try {
       const steps = await generateStarterStepsForBlock(block.title, (block.energyDemand as any) || 'medium', prefs);
-      
-      if (dayPlan) {
-        const updatedBlocks = dayPlan.scheduleBlocks.map((b) =>
-          b.id === block.id ? { ...b, microStarterSteps: steps } : b
-        );
-        const updatedPlan: DayPlan = {
-          ...dayPlan,
-          scheduleBlocks: updatedBlocks,
-        };
-        storage.saveDayPlan(updatedPlan);
-        setDayPlan(updatedPlan);
-      }
+
+      if (isStale()) return;
+      const currentPlan = dayPlanRef.current;
+      if (!currentPlan) return;
+
+      const updatedBlocks = currentPlan.scheduleBlocks.map((b) =>
+        b.id === block.id ? { ...b, microStarterSteps: steps } : b
+      );
+      const updatedPlan: DayPlan = {
+        ...currentPlan,
+        scheduleBlocks: updatedBlocks,
+      };
+      dayPlanRef.current = updatedPlan;
+      storage.saveDayPlan(updatedPlan);
+      setDayPlan(updatedPlan);
 
       setExpandedSteps((prev) => ({
         ...prev,
@@ -316,6 +353,10 @@ export const Planner: React.FC<PlannerProps> = ({
       soundEngine.playGentleChime();
     } catch (err) {
       console.error('Error generating starter steps:', err);
+      if (isStale()) return;
+      const currentPlan = dayPlanRef.current;
+      if (!currentPlan) return;
+
       // Fallback steps
       const fallbackSteps = [
         t('planner.fallbackStep1', 'Open the workspace or notes for "{task}".').replace('{task}', block.title),
@@ -323,24 +364,23 @@ export const Planner: React.FC<PlannerProps> = ({
         t('planner.fallbackStep3', 'Give yourself permission to pause or continue gently.'),
       ];
 
-      if (dayPlan) {
-        const updatedBlocks = dayPlan.scheduleBlocks.map((b) =>
-          b.id === block.id ? { ...b, microStarterSteps: fallbackSteps } : b
-        );
-        const updatedPlan: DayPlan = {
-          ...dayPlan,
-          scheduleBlocks: updatedBlocks,
-        };
-        storage.saveDayPlan(updatedPlan);
-        setDayPlan(updatedPlan);
-      }
+      const updatedBlocks = currentPlan.scheduleBlocks.map((b) =>
+        b.id === block.id ? { ...b, microStarterSteps: fallbackSteps } : b
+      );
+      const updatedPlan: DayPlan = {
+        ...currentPlan,
+        scheduleBlocks: updatedBlocks,
+      };
+      dayPlanRef.current = updatedPlan;
+      storage.saveDayPlan(updatedPlan);
+      setDayPlan(updatedPlan);
 
       setExpandedSteps((prev) => ({
         ...prev,
         [block.id]: true,
       }));
     } finally {
-      setGeneratingStepsBlockId(null);
+      setGeneratingStepsBlockId((prev) => (prev === block.id ? null : prev));
     }
   };
 
@@ -360,6 +400,8 @@ export const Planner: React.FC<PlannerProps> = ({
   // Clear plan (deletes stored plan directly without blocking modal)
   const handleClearPlan = () => {
     soundEngine.playPop();
+    planVersionRef.current += 1;
+    dayPlanRef.current = null;
     storage.deleteDayPlan(selectedDate);
     setDayPlan(null);
   };
@@ -417,6 +459,8 @@ export const Planner: React.FC<PlannerProps> = ({
     try {
       soundEngine.playGentleChime();
       const plan = parseScheduleFromAiResponse(importText, selectedDate);
+      planVersionRef.current += 1;
+      dayPlanRef.current = plan;
       storage.saveDayPlan(plan);
       setDayPlan(plan);
       setShowImportModal(false);
@@ -456,7 +500,7 @@ export const Planner: React.FC<PlannerProps> = ({
               <button
                 aria-label={t('planner.prevDay', 'Previous Day')}
                 type="button"
-                onClick={() => setSelectedDate((prev) => shiftDate(prev, -1))}
+                onClick={() => handleSelectDate(shiftDate(selectedDate, -1))}
                 className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center p-2 rounded-xl text-ink dark:text-ink hover:bg-surface-raised dark:hover:bg-surface-muted transition-colors cursor-pointer"
                 title={t('planner.prevDay', 'Previous Day')}
               >
@@ -475,7 +519,7 @@ export const Planner: React.FC<PlannerProps> = ({
               <button
                 aria-label={t('planner.nextDay', 'Next Day')}
                 type="button"
-                onClick={() => setSelectedDate((prev) => shiftDate(prev, 1))}
+                onClick={() => handleSelectDate(shiftDate(selectedDate, 1))}
                 className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center p-2 rounded-xl text-ink dark:text-ink hover:bg-surface-raised dark:hover:bg-surface-muted transition-colors cursor-pointer"
                 title={t('planner.nextDay', 'Next Day')}
               >
@@ -486,7 +530,7 @@ export const Planner: React.FC<PlannerProps> = ({
             {!isToday && (
               <button
                 type="button"
-                onClick={() => setSelectedDate(getTodayKey())}
+                onClick={() => handleSelectDate(getTodayKey())}
                 className="px-3 py-2 rounded-xl bg-canvas dark:bg-canvas text-xs font-bold text-accent-text dark:text-accent border border-line dark:border-line-strong hover:bg-accent-tint-hover transition-colors cursor-pointer"
               >
                 {t('planner.jumpToday', 'Jump to Today')}

@@ -166,18 +166,53 @@ storage.saveHabits([
     energyCost: 'low',
     createdAt: '2026-01-01',
     completedDates: [],
-    streakCount: 0,
     totalCompletions: 0,
   },
 ]);
 
+const legacyHabitWithStreak = { ...storage.getHabits()[0], totalCompletions: 7, streakCount: 3 };
+localStorage.setItem(STORAGE_KEYS.HABITS, JSON.stringify([legacyHabitWithStreak]));
+const syncHabitSnapshot = readLocalSnapshot('habits')['habit-a'] as Record<string, unknown>;
+check(!('streakCount' in syncHabitSnapshot), 'sync snapshot strips legacy streak fields');
+check(syncHabitSnapshot.totalCompletions === 7, 'sync snapshot keeps total wins');
+storage.saveHabits([legacyHabitWithStreak]);
+const cleanedHabit = storage.getHabits()[0];
+check(!('streakCount' in cleanedHabit), 'legacy streak field is stripped from stored habits');
+check(cleanedHabit.totalCompletions === 7, 'total wins survive streak removal');
+
+storage.saveActiveFocusTimer({
+  mode: 'pomodoro_25',
+  customMinutes: 20,
+  durationSeconds: 1500,
+  secondsRemaining: 1200,
+  secondsElapsed: 300,
+  isRunning: true,
+  runAnchor: Date.now() + 1200 * 1000,
+  taskName: 'Deep work',
+});
+const restoredFocusTimer = storage.getActiveFocusTimer();
+check(restoredFocusTimer?.mode === 'pomodoro_25', 'active focus timer restores its mode');
+check(restoredFocusTimer?.secondsRemaining === 1200, 'active focus timer restores remaining seconds');
+storage.saveActiveFocusTimer(null);
+check(storage.getActiveFocusTimer() === null, 'clearing active focus timer persists');
+
 const claimA = await prepareCacheForUser('user-a');
 check(!claimA.cacheReplaced && getCacheOwner() === 'user-a', 'anonymous cache claimed by first user');
 check(storage.getHabits().length === 1, 'first claim keeps local rows');
+storage.saveActiveFocusTimer({
+  mode: 'sprint_5',
+  customMinutes: 20,
+  durationSeconds: 300,
+  secondsRemaining: 180,
+  secondsElapsed: 120,
+  isRunning: false,
+  taskName: 'Warm up',
+});
 
 const switchB = await prepareCacheForUser('user-b');
 check(switchB.cacheReplaced && getCacheOwner() === 'user-b', 'second user replaces cache');
 check(storage.getHabits().length === 0, 'previous user rows cleared');
+check(storage.getActiveFocusTimer() === null, 'active focus timer cleared with the cache');
 check(memory.get(STORAGE_KEYS.PLANS) === '{}', 'day plans cleared');
 const prefsB = storage.getPreferences();
 check(prefsB.userName !== 'Alice', 'synced prefs reset');

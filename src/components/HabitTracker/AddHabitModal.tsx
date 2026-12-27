@@ -188,7 +188,6 @@ export const AddHabitModal: React.FC<AddHabitModalProps> = ({
       color: '#80D141',
       createdAt: getTodayDateString(),
       completedDates: [],
-      streakCount: 0,
       totalCompletions: 0,
     };
 

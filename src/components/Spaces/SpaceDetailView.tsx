@@ -12,7 +12,6 @@ import {
   Play,
   Check,
   Unlink,
-  Flame,
   Star,
   Clock,
   CalendarDays,
@@ -447,9 +446,6 @@ export const SpaceDetailView: React.FC<SpaceDetailViewProps> = ({
         totalCompletions: isCompletedToday
           ? Math.max(0, h.totalCompletions - 1)
           : h.totalCompletions + 1,
-        streakCount: isCompletedToday
-          ? Math.max(0, h.streakCount - 1)
-          : h.streakCount + 1,
       };
     });
     onUpdateHabits(updated);
@@ -1300,12 +1296,6 @@ export const SpaceDetailView: React.FC<SpaceDetailViewProps> = ({
                               <span className="inline-flex items-center gap-1">
                                 <span aria-hidden="true">{energyMeta.icon}</span>
                                 <span>{getEnergyLabel(habit.energyCost, language)}</span>
-                              </span>
-
-                              <span aria-hidden="true">·</span>
-                              <span className="inline-flex items-center gap-1 font-semibold text-accent-ink-badge dark:text-accent-soft-bright">
-                                <Flame className="w-3 h-3 text-orange-500 fill-orange-500" />
-                                <span>{formatNum(habit.streakCount)}</span>
                               </span>
 
                               {isCompletedToday && (

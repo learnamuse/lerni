@@ -105,11 +105,13 @@ interface SettingsSectionProps {
   onUpdatePrefs: (updated: Partial<UserPreferences>) => void;
   onReloadAllData: () => void;
   onBack: () => void;
+  initialCategory?: SettingsCategoryId;
+  categoryRequestId?: number;
   auth: AuthController;
   sync: SyncController & { remoteVersion: number };
 }
 
-type SettingsCategoryId = 'general' | 'ai' | 'workflow' | 'audio' | 'account' | 'data';
+export type SettingsCategoryId = 'general' | 'ai' | 'workflow' | 'audio' | 'account' | 'data';
 type AiSetupMode = 'basic' | 'advanced';
 type BasicAiProviderId =
   | 'openrouter'
@@ -135,6 +137,8 @@ interface BasicAiPreset {
   keySourceName: string;
   persianOnly?: boolean;
 }
+
+const OPENROUTER_BASE_URL = 'https://openrouter.ai/api/v1';
 
 const BASIC_AI_PRESETS: BasicAiPreset[] = [
   {
@@ -274,6 +278,8 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
   onUpdatePrefs,
   onReloadAllData,
   onBack,
+  initialCategory,
+  categoryRequestId,
   auth,
   sync,
 }) => {
@@ -281,8 +287,14 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
   const osPrefersReducedMotion = usePrefersReducedMotion();
 
   // Active settings category & mobile drill-down view state
-  const [activeCategory, setActiveCategory] = useState<SettingsCategoryId>('general');
-  const [mobileShowDetail, setMobileShowDetail] = useState<boolean>(false);
+  const [activeCategory, setActiveCategory] = useState<SettingsCategoryId>(initialCategory ?? 'general');
+  const [mobileShowDetail, setMobileShowDetail] = useState<boolean>(Boolean(initialCategory));
+
+  useEffect(() => {
+    if (!initialCategory) return;
+    setActiveCategory(initialCategory);
+    setMobileShowDetail(true);
+  }, [initialCategory, categoryRequestId]);
 
   // Local draft state of user preferences (changes are only applied when user clicks Save)
   const [draftPrefs, setDraftPrefs] = useState<UserPreferences>(() => ({ ...prefs }));
@@ -468,6 +480,19 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
     soundEngine.playPop();
     setTestResult(null);
     setKeySavedMessage(null);
+    if (mode === 'advanced' && activeBasicPreset) {
+      // Carry the Basic provider/model/key into Advanced so the same connection can be edited there.
+      if (activeBasicPreset.aiProvider === 'openrouter') {
+        setCustomBaseUrlInput(OPENROUTER_BASE_URL);
+        setCustomKeyInput(openRouterKeyInput);
+        setCustomModelInput(openRouterModelInput.trim() || activeBasicPreset.defaultModel);
+        setCustomApiVersionInput('');
+      } else {
+        setCustomBaseUrlInput(activeBasicPreset.baseUrl || '');
+        setCustomModelInput(activeBasicPreset.defaultModel);
+        setCustomApiVersionInput('');
+      }
+    }
     setAiSetupMode(mode);
   };
 
@@ -984,7 +1009,6 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
 
     soundEngine.playGentleChime();
     setDraftPrefs((prev) => ({ ...prev, customFocusPresets: next }));
-    onUpdatePrefs({ customFocusPresets: next });
     setSettingsPresetSuccess(t('focus.presetSaved', 'Preset saved successfully!'));
     setTimeout(() => setSettingsPresetSuccess(null), 3000);
     setShowSettingsPresetModal(false);
@@ -998,7 +1022,6 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
     soundEngine.playPop();
     const next = currentFocusPresets.filter((p) => p.id !== presetId);
     setDraftPrefs((prev) => ({ ...prev, customFocusPresets: next }));
-    onUpdatePrefs({ customFocusPresets: next });
     setSettingsPresetSuccess(t('focus.presetRemoved', 'Preset removed.'));
     setTimeout(() => setSettingsPresetSuccess(null), 3000);
   };
@@ -1006,7 +1029,6 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
   const handleResetSettingsPresets = () => {
     soundEngine.playPop();
     setDraftPrefs((prev) => ({ ...prev, customFocusPresets: DEFAULT_FOCUS_PRESETS }));
-    onUpdatePrefs({ customFocusPresets: DEFAULT_FOCUS_PRESETS });
     setSettingsPresetSuccess(t('focus.presetsRestored', 'Presets restored to defaults.'));
     setTimeout(() => setSettingsPresetSuccess(null), 3000);
     setShowSettingsPresetModal(false);
@@ -1549,7 +1571,6 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                       type="button"
                       onClick={() => {
                         setDraftPrefs((prev) => ({ ...prev, theme: 'dark' }));
-                        onUpdatePrefs({ theme: 'dark' });
                         soundEngine.playPop();
                       }}
                       className={`min-h-[48px] py-3 px-4 rounded-2xl text-xs font-bold flex items-center justify-center gap-2 border transition cursor-pointer ${
@@ -1566,7 +1587,6 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                       type="button"
                       onClick={() => {
                         setDraftPrefs((prev) => ({ ...prev, theme: 'light' }));
-                        onUpdatePrefs({ theme: 'light' });
                         soundEngine.playPop();
                       }}
                       className={`min-h-[48px] py-3 px-4 rounded-2xl text-xs font-bold flex items-center justify-center gap-2 border transition cursor-pointer ${
@@ -2934,7 +2954,6 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                       onChange={(e) => {
                         const nextVal = e.target.checked;
                         setDraftPrefs((prev) => ({ ...prev, reduceMotion: nextVal }));
-                        onUpdatePrefs({ reduceMotion: nextVal });
                         soundEngine.playPop();
                       }}
                     />
@@ -2987,7 +3006,6 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                             type="button"
                             onClick={() => {
                               setDraftPrefs((prev) => ({ ...prev, sensoryTier: tier.id }));
-                              onUpdatePrefs({ sensoryTier: tier.id });
                               soundEngine.playPop();
                             }}
                             className={`p-3.5 rounded-2xl border text-start flex flex-col justify-between gap-2 transition-colors duration-150 ease-out cursor-pointer ${

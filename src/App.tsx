@@ -19,6 +19,7 @@ import { isLocaleLoaded, loadLocale } from './locales';
 import { UiPrefsProvider } from './utils/uiPrefs';
 import { usePrefersReducedMotion, setRuntimeMotionState, getMotionPresets, presence, TRANSITION } from './utils/motion';
 import { Navigation } from './components/Navigation';
+import type { SettingsCategoryId } from './components/SettingsSection';
 
 // Code-split sections & modals: each view (and its heavy deps such as aiScheduler)
 // is fetched on demand so the initial bundle only carries the app shell.
@@ -98,6 +99,10 @@ export default function App() {
   viewPhaseRef.current = viewPhase;
 
   const [previousSection, setPreviousSection] = useState<ActiveSection>('planner');
+  const [settingsCategoryRequest, setSettingsCategoryRequest] = useState<{
+    category: SettingsCategoryId | null;
+    id: number;
+  }>({ category: null, id: 0 });
   const [activeTaskAnchor, setActiveTaskAnchor] = useState<string>('');
   const [activeTaskDuration, setActiveTaskDuration] = useState<number | undefined>(undefined);
   const [timeTrackerLaunchRequest, setTimeTrackerLaunchRequest] = useState<TimeTrackerLaunchRequest | null>(null);
@@ -382,10 +387,11 @@ export default function App() {
     navigateToSection('focus');
   };
 
-  const handleOpenSettings = () => {
+  const handleOpenSettings = (category?: SettingsCategoryId) => {
     if (activeSection !== 'settings') {
       setPreviousSection(activeSection);
     }
+    setSettingsCategoryRequest((prev) => ({ category: category ?? null, id: prev.id + 1 }));
     navigateToSection('settings');
   };
 
@@ -630,6 +636,8 @@ export default function App() {
                     prefs={prefs}
                     onUpdatePrefs={handleUpdatePrefs}
                     onReloadAllData={handleReloadAllData}
+                    initialCategory={settingsCategoryRequest.category ?? undefined}
+                    categoryRequestId={settingsCategoryRequest.id}
                     auth={auth}
                     sync={sync}
                     onBack={() => {

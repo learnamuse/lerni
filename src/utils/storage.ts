@@ -1,4 +1,4 @@
-import { Habit, BujoEntry, FocusSession, UserPreferences, BrainDumpItem, EnergyLevel, DEFAULT_NAV_ORDER, NavSection, DayPlan, Chronotype, TimeTask, TimeLog, ActiveTimeTrackerState, FocusTab, DEFAULT_FOCUS_TAB_ORDER, DEFAULT_JOURNAL_CARD_FIELDS, DEFAULT_HABIT_CARD_FIELDS, DEFAULT_OPENROUTER_MODEL, SpaceItem, SpaceIconId, SensoryTier, SensoryState, AmbientSoundType, FocusTimerPreset, DEFAULT_FOCUS_PRESETS, isSafeAiEndpointUrl } from '../types';
+import { Habit, BujoEntry, FocusSession, UserPreferences, BrainDumpItem, EnergyLevel, DEFAULT_NAV_ORDER, NavSection, DayPlan, Chronotype, TimeTask, TimeLog, ActiveTimeTrackerState, ActiveFocusTimerState, FocusTab, DEFAULT_FOCUS_TAB_ORDER, DEFAULT_JOURNAL_CARD_FIELDS, DEFAULT_HABIT_CARD_FIELDS, DEFAULT_OPENROUTER_MODEL, SpaceItem, SpaceIconId, SensoryTier, SensoryState, AmbientSoundType, FocusTimerPreset, DEFAULT_FOCUS_PRESETS, isSafeAiEndpointUrl } from '../types';
 import { isValidSpaceIconId, DEFAULT_SPACE_COLOR } from '../components/Spaces/spaceIcons';
 import { sanitizeHexColor, DEFAULT_ACCENT_COLOR } from './themeColors';
 import { DEFAULT_LOCALE, isSupportedLocale } from '../locales';
@@ -51,6 +51,11 @@ export const normalizeEnergy = (val: any): EnergyLevel => {
   return 'medium';
 };
 
+const stripLegacyHabitFields = (habit: Habit & { streakCount?: unknown }): Habit => {
+  const { streakCount: _legacyStreak, ...rest } = habit;
+  return rest;
+};
+
 const DEFAULT_HABITS: Habit[] = [
   {
     id: 'habit-1',
@@ -63,7 +68,6 @@ const DEFAULT_HABITS: Habit[] = [
     color: '#80D141', // Lerni Green
     createdAt: getPastDateString(10),
     completedDates: [getPastDateString(3), getPastDateString(2), getPastDateString(1)],
-    streakCount: 3,
     totalCompletions: 8,
     unstickTip: 'Just take 1 single sip. You do not have to finish the whole glass.'
   },
@@ -78,7 +82,6 @@ const DEFAULT_HABITS: Habit[] = [
     color: '#fbbf24', // Amber
     createdAt: getPastDateString(7),
     completedDates: [getPastDateString(2), getPastDateString(1)],
-    streakCount: 2,
     totalCompletions: 5,
     unstickTip: 'Look out any window for just 3 breaths.'
   },
@@ -93,7 +96,6 @@ const DEFAULT_HABITS: Habit[] = [
     color: '#4ade80', // Emerald
     createdAt: getPastDateString(5),
     completedDates: [getPastDateString(1)],
-    streakCount: 1,
     totalCompletions: 4,
     unstickTip: 'Drop shoulders down away from your ears, take 1 deep exhale.'
   },
@@ -108,7 +110,6 @@ const DEFAULT_HABITS: Habit[] = [
     color: '#80D141', // Lerni Green
     createdAt: getPastDateString(6),
     completedDates: [getPastDateString(2), getPastDateString(1)],
-    streakCount: 2,
     totalCompletions: 6,
     unstickTip: 'Pick up only 1 trash wrapper or 1 mug. Stop right after.'
   }
@@ -796,6 +797,7 @@ export const STORAGE_KEYS = {
   PROJECTS_MERGED: 'lerni_projects_merged_v1',
   TIME_LOGS: 'lerni_time_logs_v1',
   ACTIVE_TRACKER: 'lerni_active_tracker_v1',
+  ACTIVE_FOCUS_TIMER: 'lerni_active_focus_timer_v1',
   SPACE_ITEMS: 'lerni_space_items_v1',
   WELCOME_SEEN: 'lerni_welcome_seen_v1',
 };
@@ -863,10 +865,9 @@ export const storage = {
       return parsed
         .filter((h) => h && typeof h === 'object')
         .map((h) => ({
-          ...h,
+          ...stripLegacyHabitFields(h),
           // Guard fields that UI code dereferences directly (e.g. completedDates.includes)
           completedDates: Array.isArray(h.completedDates) ? h.completedDates : [],
-          streakCount: typeof h.streakCount === 'number' ? h.streakCount : 0,
           totalCompletions: typeof h.totalCompletions === 'number' ? h.totalCompletions : 0,
           energyCost: normalizeEnergy(h.energyCost || h.spoonCost),
         }));
@@ -876,7 +877,7 @@ export const storage = {
   },
   saveHabits: (habits: Habit[]) => {
     try {
-      localStorage.setItem(STORAGE_KEYS.HABITS, JSON.stringify(habits));
+      localStorage.setItem(STORAGE_KEYS.HABITS, JSON.stringify(habits.map(stripLegacyHabitFields)));
       notifyStorageChange('habits');
     } catch (e) {
       console.error(e);
@@ -1125,6 +1126,45 @@ export const storage = {
     }
   },
 
+  getActiveFocusTimer: (): ActiveFocusTimerState | null => {
+    try {
+      const data = localStorage.getItem(STORAGE_KEYS.ACTIVE_FOCUS_TIMER);
+      if (!data) return null;
+      const raw = JSON.parse(data);
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+      if (typeof raw.mode !== 'string' || !raw.mode) return null;
+      const toNonNegative = (val: unknown, fallback: number): number =>
+        typeof val === 'number' && Number.isFinite(val) ? Math.max(0, val) : fallback;
+      const durationSeconds = toNonNegative(raw.durationSeconds, 5 * 60);
+      const runAnchor =
+        typeof raw.runAnchor === 'number' && Number.isFinite(raw.runAnchor) ? raw.runAnchor : undefined;
+      return {
+        mode: raw.mode,
+        customMinutes: toNonNegative(raw.customMinutes, 20),
+        durationSeconds,
+        secondsRemaining: Math.min(durationSeconds, toNonNegative(raw.secondsRemaining, durationSeconds)),
+        secondsElapsed: toNonNegative(raw.secondsElapsed, 0),
+        isRunning: Boolean(raw.isRunning) && runAnchor !== undefined,
+        runAnchor,
+        taskName: typeof raw.taskName === 'string' ? raw.taskName : '',
+      };
+    } catch {
+      return null;
+    }
+  },
+
+  saveActiveFocusTimer: (state: ActiveFocusTimerState | null) => {
+    try {
+      if (state) {
+        localStorage.setItem(STORAGE_KEYS.ACTIVE_FOCUS_TIMER, JSON.stringify(state));
+      } else {
+        localStorage.removeItem(STORAGE_KEYS.ACTIVE_FOCUS_TIMER);
+      }
+    } catch (e) {
+      console.error("Failed to save active focus timer:", e);
+    }
+  },
+
   getSpaceItems: (): SpaceItem[] => {
     ensureLegacyProjectsMerged();
     try {
@@ -1200,9 +1240,8 @@ export const storage = {
           .filter((h: any) => h && typeof h === 'object' && typeof h.id === 'string' && typeof h.title === 'string')
           .slice(0, 500)
           .map((h: any) => ({
-            ...h,
+            ...stripLegacyHabitFields(h),
             completedDates: Array.isArray(h.completedDates) ? h.completedDates : [],
-            streakCount: typeof h.streakCount === 'number' ? h.streakCount : 0,
             totalCompletions: typeof h.totalCompletions === 'number' ? h.totalCompletions : 0,
             color: sanitizeHexColor(h.color, DEFAULT_ACCENT_COLOR),
             energyCost: normalizeEnergy(h.energyCost || h.spoonCost),
@@ -1321,6 +1360,7 @@ export const storage = {
     storage.saveTimeLogs([]);
     storage.saveSpaceItems([]);
     storage.saveActiveTimeTracker(null);
+    storage.saveActiveFocusTimer(null);
     try {
       localStorage.setItem(STORAGE_KEYS.PLANS, JSON.stringify({}));
       localStorage.setItem(STORAGE_KEYS.PROJECTS_MERGED, '1');
@@ -1368,6 +1408,7 @@ export const storage = {
     storage.saveTimeTasks(DEFAULT_TIME_TASKS);
     storage.saveTimeLogs(DEFAULT_TIME_LOGS);
     storage.saveActiveTimeTracker(null);
+    storage.saveActiveFocusTimer(null);
 
     try {
       localStorage.setItem(STORAGE_KEYS.PLANS, JSON.stringify({}));

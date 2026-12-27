@@ -19,14 +19,65 @@ import {
   ArrowLeft,
   ArrowRight
 } from 'lucide-react';
-import { FocusTimerMode, FocusSession, AmbientSoundType, UserPreferences, FocusTab, DEFAULT_FOCUS_TAB_ORDER, FocusTimerPreset, DEFAULT_FOCUS_PRESETS, SpaceItem, TimeTask, TimeLog, TimeTrackerLaunchRequest } from '../../types';
-import { getTodayDateString } from '../../utils/storage';
+import { FocusTimerMode, FocusSession, AmbientSoundType, UserPreferences, FocusTab, DEFAULT_FOCUS_TAB_ORDER, FocusTimerPreset, DEFAULT_FOCUS_PRESETS, SpaceItem, TimeTask, TimeLog, TimeTrackerLaunchRequest, ActiveFocusTimerState } from '../../types';
+import { getTodayDateString, storage } from '../../utils/storage';
 import { soundEngine } from '../../utils/audioSynth';
 import { useI18n, getLocalizedFocusPreset } from '../../utils/i18n';
 import { TimeTracker } from './TimeTracker';
 import { FADE_EASE, FADE_TRANSITION, FAST_FADE, triggerCelebration, presetProps, getMotionPresets, TRANSITION } from '../../utils/motion';
 import { useUiPrefs } from '../../utils/uiPrefs';
 import { FloatingInput } from '../common/FloatingField';
+
+const normalizeSavedFocusTimer = (saved: ActiveFocusTimerState | null, fallbackMode: FocusTimerMode) => {
+  const defaultCustomMinutes = 20;
+  const defaultDurationSeconds = 5 * 60;
+  if (!saved) {
+    return {
+      mode: fallbackMode,
+      customMinutes: defaultCustomMinutes,
+      durationSeconds: defaultDurationSeconds,
+      secondsRemaining: defaultDurationSeconds,
+      secondsElapsed: 0,
+      isRunning: false,
+      runAnchor: null as number | null,
+      taskName: '',
+      hasActiveState: false,
+    };
+  }
+
+  const { durationSeconds } = saved;
+  const now = Date.now();
+  const hasAnchor = typeof saved.runAnchor === 'number' && Number.isFinite(saved.runAnchor);
+  const isRunning = saved.isRunning && hasAnchor;
+  const runAnchor = isRunning ? (saved.runAnchor as number) : null;
+  let secondsElapsed = saved.secondsElapsed;
+  let secondsRemaining = saved.secondsRemaining;
+
+  if (isRunning && runAnchor !== null) {
+    if (saved.mode === 'flowmodoro') {
+      secondsElapsed = Math.max(0, Math.floor((now - runAnchor) / 1000));
+      secondsRemaining = 0;
+    } else {
+      secondsRemaining = Math.max(0, Math.ceil((runAnchor - now) / 1000));
+      secondsElapsed = Math.max(0, durationSeconds - secondsRemaining);
+    }
+  }
+
+  return {
+    mode: saved.mode,
+    customMinutes: saved.customMinutes,
+    durationSeconds,
+    secondsRemaining,
+    secondsElapsed,
+    isRunning,
+    runAnchor,
+    taskName: saved.taskName,
+    hasActiveState:
+      isRunning ||
+      secondsElapsed > 0 ||
+      (saved.mode !== 'flowmodoro' && secondsRemaining < durationSeconds),
+  };
+};
 
 interface FocusTrackerProps {
   sessions: FocusSession[];
@@ -125,15 +176,23 @@ export const FocusTracker: React.FC<FocusTrackerProps> = ({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [showPresetManagerModal, isCreatingNewPreset, editingPreset]);
 
-  const [mode, setMode] = useState<FocusTimerMode>(() => {
-    return presetsList[0]?.id || 'sprint_5';
-  });
-  const [customMinutes, setCustomMinutes] = useState(20);
-  const [durationSeconds, setDurationSeconds] = useState(5 * 60);
-  const [secondsRemaining, setSecondsRemaining] = useState(5 * 60);
-  const [secondsElapsed, setSecondsElapsed] = useState(0);
-  const [isRunning, setIsRunning] = useState(false);
-  const [taskName, setTaskName] = useState(activeTaskAnchor || '');
+  const [restoredTimer] = useState(() =>
+    normalizeSavedFocusTimer(storage.getActiveFocusTimer(), presetsList[0]?.id || 'sprint_5')
+  );
+  const [mode, setMode] = useState<FocusTimerMode>(restoredTimer.mode);
+  const [customMinutes, setCustomMinutes] = useState(restoredTimer.customMinutes);
+  const [durationSeconds, setDurationSeconds] = useState(restoredTimer.durationSeconds);
+  const [secondsRemaining, setSecondsRemaining] = useState(restoredTimer.secondsRemaining);
+  const [secondsElapsed, setSecondsElapsed] = useState(restoredTimer.secondsElapsed);
+  const [isRunning, setIsRunning] = useState(restoredTimer.isRunning);
+  const [taskName, setTaskName] = useState(() => restoredTimer.taskName || activeTaskAnchor || '');
+  const runAnchorRef = useRef<number | null>(restoredTimer.runAnchor);
+  const restoredDurationSignalRef = useRef<string | null>(
+    restoredTimer.hasActiveState ? `${activeTaskAnchor}\u0000${activeTaskDuration ?? ''}` : null
+  );
+  const restoredAnchorRef = useRef<string | null>(
+    restoredTimer.hasActiveState ? activeTaskAnchor : null
+  );
 
   // If focusTabOrder changes externally (e.g. from settings) and no timer is running, update default active tab
   useEffect(() => {
@@ -173,8 +232,10 @@ export const FocusTracker: React.FC<FocusTrackerProps> = ({
     { id: 'rain_hum', label: t('focus.soundRain'), icon: '🌿', desc: t('focus.soundRainDesc') },
   ];
 
-  // Update task name if activeTaskAnchor changes
+  // Update task name if activeTaskAnchor changes (skip the initial prop when restoring a timer)
   useEffect(() => {
+    if (restoredAnchorRef.current === activeTaskAnchor) return;
+    restoredAnchorRef.current = null;
     if (activeTaskAnchor) {
       setTaskName(activeTaskAnchor);
       setActiveTab('focus');
@@ -192,6 +253,10 @@ export const FocusTracker: React.FC<FocusTrackerProps> = ({
   // Update timer mode and duration when activeTaskDuration is provided
   useEffect(() => {
     if (activeTaskDuration && activeTaskDuration > 0) {
+      const durationSignal = `${activeTaskAnchor}\u0000${activeTaskDuration}`;
+      if (restoredDurationSignalRef.current === durationSignal) return;
+      restoredDurationSignalRef.current = null;
+      runAnchorRef.current = null;
       const matched = modes.find((m) => m.minutes === activeTaskDuration && m.id !== 'flowmodoro' && m.id !== 'custom');
       if (matched) {
         setMode(matched.id);
@@ -214,6 +279,7 @@ export const FocusTracker: React.FC<FocusTrackerProps> = ({
 
   // Set duration when mode changes
   const handleSelectMode = (newMode: FocusTimerMode) => {
+    runAnchorRef.current = null;
     setMode(newMode);
     setIsRunning(false);
     if (newMode === 'custom') {
@@ -359,20 +425,25 @@ export const FocusTracker: React.FC<FocusTrackerProps> = ({
     }
   };
 
-  // Timer Tick Hook
+  // Timer tick: derive display from absolute wall-clock anchor so throttled tabs don't drift
   useEffect(() => {
-    let interval: any = null;
+    let interval: ReturnType<typeof setInterval> | null = null;
+    const syncFromAnchor = () => {
+      const anchor = runAnchorRef.current;
+      if (anchor === null) return;
+      const now = Date.now();
+      if (mode === 'flowmodoro') {
+        setSecondsElapsed(Math.max(0, Math.floor((now - anchor) / 1000)));
+      } else {
+        const remaining = Math.max(0, Math.ceil((anchor - now) / 1000));
+        setSecondsRemaining(remaining);
+        setSecondsElapsed(Math.max(0, durationSeconds - remaining));
+      }
+    };
+
     if (isRunning) {
-      interval = setInterval(() => {
-        if (mode === 'flowmodoro') {
-          setSecondsElapsed((prev) => prev + 1);
-        } else {
-          // Completion is detected in a separate effect: running side effects inside a
-          // state updater fires twice under StrictMode and uses a stale closure.
-          setSecondsRemaining((prev) => Math.max(0, prev - 1));
-          setSecondsElapsed((prev) => prev + 1);
-        }
-      }, 1000);
+      syncFromAnchor();
+      interval = setInterval(syncFromAnchor, 250);
     }
 
     if (setIsRunningToNav) {
@@ -382,7 +453,29 @@ export const FocusTracker: React.FC<FocusTrackerProps> = ({
     return () => {
       if (interval) clearInterval(interval);
     };
-  }, [isRunning, mode]);
+  }, [isRunning, mode, durationSeconds]);
+
+  // Persist active/paused timer state across remounts and reloads
+  useEffect(() => {
+    const isActive =
+      isRunning ||
+      secondsElapsed > 0 ||
+      (mode !== 'flowmodoro' && secondsRemaining < durationSeconds);
+    if (isActive) {
+      storage.saveActiveFocusTimer({
+        mode,
+        customMinutes,
+        durationSeconds,
+        secondsRemaining,
+        secondsElapsed,
+        isRunning,
+        runAnchor: isRunning ? runAnchorRef.current ?? undefined : undefined,
+        taskName,
+      });
+    } else {
+      storage.saveActiveFocusTimer(null);
+    }
+  }, [mode, customMinutes, durationSeconds, secondsRemaining, secondsElapsed, isRunning, taskName]);
 
   // Countdown completion
   useEffect(() => {
@@ -418,17 +511,34 @@ export const FocusTracker: React.FC<FocusTrackerProps> = ({
   }, [isRunning, ambientSound, ambientVolume]);
 
   const handleTogglePlay = () => {
+    soundEngine.playPop();
+    const now = Date.now();
     if (!isRunning) {
-      soundEngine.playPop();
+      if (mode === 'flowmodoro') {
+        runAnchorRef.current = now - secondsElapsed * 1000;
+      } else {
+        runAnchorRef.current = now + secondsRemaining * 1000;
+      }
       setIsRunning(true);
     } else {
-      soundEngine.playPop();
+      const anchor = runAnchorRef.current;
+      if (anchor !== null) {
+        if (mode === 'flowmodoro') {
+          setSecondsElapsed(Math.max(0, Math.floor((now - anchor) / 1000)));
+        } else {
+          const remaining = Math.max(0, Math.ceil((anchor - now) / 1000));
+          setSecondsRemaining(remaining);
+          setSecondsElapsed(Math.max(0, durationSeconds - remaining));
+        }
+      }
+      runAnchorRef.current = null;
       setIsRunning(false);
     }
   };
 
   const handleReset = () => {
     soundEngine.playPop();
+    runAnchorRef.current = null;
     setIsRunning(false);
     if (mode === 'flowmodoro') {
       setSecondsElapsed(0);
@@ -436,10 +546,12 @@ export const FocusTracker: React.FC<FocusTrackerProps> = ({
       setSecondsRemaining(durationSeconds);
       setSecondsElapsed(0);
     }
+    storage.saveActiveFocusTimer(null);
   };
 
   const handleSessionComplete = () => {
     setIsRunning(false);
+    runAnchorRef.current = null;
     soundEngine.playGentleChime();
     triggerCelebration({
       particleCount: 50,
@@ -450,6 +562,13 @@ export const FocusTracker: React.FC<FocusTrackerProps> = ({
 
     const totalSeconds = mode === 'flowmodoro' ? secondsElapsed : durationSeconds;
     setCompletedSessionDuration(totalSeconds);
+    if (mode === 'flowmodoro') {
+      setSecondsElapsed(0);
+    } else {
+      setSecondsRemaining(durationSeconds);
+      setSecondsElapsed(0);
+    }
+    storage.saveActiveFocusTimer(null);
     setShowReflectionModal(true);
   };
 

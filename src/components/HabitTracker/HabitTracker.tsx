@@ -3,7 +3,6 @@ import { motion, AnimatePresence } from 'motion/react';
 import { 
   Sprout, 
   Check, 
-  Flame, 
   Trash2, 
   Pencil,
   Sun, 
@@ -221,7 +220,6 @@ export const HabitTracker: React.FC<HabitTrackerProps> = ({
         : [...h.completedDates, selectedDate];
 
       const newTotal = isCompletedOnDate ? Math.max(0, h.totalCompletions - 1) : h.totalCompletions + 1;
-      const newStreak = isCompletedOnDate ? Math.max(0, h.streakCount - 1) : h.streakCount + 1;
 
       if (!isCompletedOnDate) {
         soundEngine.playGentleChime();
@@ -239,7 +237,6 @@ export const HabitTracker: React.FC<HabitTrackerProps> = ({
         ...h,
         completedDates: newCompleted,
         totalCompletions: newTotal,
-        streakCount: newStreak,
       };
     });
 
@@ -289,11 +286,14 @@ export const HabitTracker: React.FC<HabitTrackerProps> = ({
         activePrefs
       );
 
-      const updatedHabits = habits.map((h) =>
+      const existing = habitsRef.current.find((h) => h.id === habit.id);
+      if (!existing) return;
+
+      const updatedHabits = habitsRef.current.map((h) =>
         h.id === habit.id ? { ...h, unstickTip: generatedTip } : h
       );
       onUpdateHabits(updatedHabits);
-      setSelectedHabitForUnstick({ ...habit, unstickTip: generatedTip });
+      setSelectedHabitForUnstick({ ...existing, unstickTip: generatedTip });
       soundEngine.playGentleChime();
     } catch (err) {
       console.error('Failed to generate 10-second fallback:', err);
@@ -314,11 +314,14 @@ export const HabitTracker: React.FC<HabitTrackerProps> = ({
         activePrefs
       );
 
-      const updatedHabits = habits.map((h) =>
+      const existing = habitsRef.current.find((h) => h.id === habit.id);
+      if (!existing) return;
+
+      const updatedHabits = habitsRef.current.map((h) =>
         h.id === habit.id ? { ...h, unstickTip: generatedTip } : h
       );
       onUpdateHabits(updatedHabits);
-      setSelectedHabitForUnstick({ ...habit, unstickTip: generatedTip });
+      setSelectedHabitForUnstick({ ...existing, unstickTip: generatedTip });
       soundEngine.playGentleChime();
     } catch (err) {
       console.error('Failed to regenerate 10-second fallback:', err);
@@ -882,22 +885,15 @@ export const HabitTracker: React.FC<HabitTrackerProps> = ({
                                 </span>
                               )}
 
-                              {/* Optional Streak & Wins Summary */}
+                              {/* Optional Total Wins Summary */}
                               {showStatsInSummary && (
-                                <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full inline-flex items-center gap-1.5 shrink-0 tabular-nums ${
+                                <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full inline-flex items-center gap-1 shrink-0 tabular-nums ${
                                   isCompletedOnDate
                                     ? 'bg-accent-tint-done dark:bg-accent-tint-done text-accent-tint-fg dark:text-accent-tint-done-fg'
                                     : 'bg-surface-muted dark:bg-surface-sunk text-accent-ink-badge dark:text-accent-soft-bright border border-line dark:border-line'
                                 }`}>
-                                  <span className="inline-flex items-center gap-0.5">
-                                    <Flame className="w-2.5 h-2.5 text-warning fill-warning-border" aria-hidden="true" />
-                                    {localizeDigits(habit.streakCount)}
-                                  </span>
-                                  <span aria-hidden="true" className="opacity-50">·</span>
-                                  <span className="inline-flex items-center gap-0.5">
-                                    <Award className="w-2.5 h-2.5 text-warning" aria-hidden="true" />
-                                    {localizeDigits(habit.totalCompletions)}
-                                  </span>
+                                  <Award className="w-2.5 h-2.5 text-warning" aria-hidden="true" />
+                                  {localizeDigits(habit.totalCompletions)}
                                 </span>
                               )}
                             </div>
@@ -993,18 +989,13 @@ export const HabitTracker: React.FC<HabitTrackerProps> = ({
                               </div>
                             )}
 
-                            {/* Streak & Lifetime wins (shown here when hidden from summary header) */}
+                            {/* Lifetime wins (shown here when hidden from summary header) */}
                             {hiddenStats && (
                               <div className={`flex items-center gap-3 text-xs font-medium transition-colors tabular-nums ${
                                 isCompletedOnDate
                                   ? 'text-accent-ink-badge dark:text-accent-ink-badge'
                                   : 'text-ink-muted dark:text-ink-muted'
                               }`}>
-                                <span className="flex items-center gap-1 font-bold text-accent-ink-badge dark:text-accent-soft-bright">
-                                  <Flame className="w-3.5 h-3.5 text-warning fill-warning-border" aria-hidden="true" />
-                                  {t('habits.dayStreak').replace('{count}', localizeDigits(habit.streakCount))}
-                                </span>
-                                <span>•</span>
                                 <span className="flex items-center gap-1 font-semibold">
                                   <Award className="w-3.5 h-3.5 text-warning" aria-hidden="true" />
                                   {t('habits.totalWins').replace('{count}', localizeDigits(habit.totalCompletions))}

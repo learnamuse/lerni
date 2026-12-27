@@ -52,6 +52,13 @@ function arrayToSnapshot(value: unknown): SyncSnapshot {
   return snapshot;
 }
 
+function stripLegacyHabitStreak(item: unknown): unknown {
+  if (!item || typeof item !== 'object' || Array.isArray(item)) return item;
+  if (!('streakCount' in item)) return item;
+  const { streakCount: _legacyStreak, ...rest } = item as Record<string, unknown>;
+  return rest;
+}
+
 export function pickSyncablePreferences(raw: Record<string, unknown>): Record<string, unknown> {
   const copy = { ...raw };
   for (const key of LOCAL_ONLY_PREFS_KEYS) delete copy[key];
@@ -93,7 +100,14 @@ export function readLocalSnapshot(table: SyncTable): SyncSnapshot {
     }
 
     const key = ARRAY_TABLE_KEYS[table];
-    return key ? arrayToSnapshot(parseJson(localStorage.getItem(key))) : {};
+    if (!key) return {};
+    const snapshot = arrayToSnapshot(parseJson(localStorage.getItem(key)));
+    if (table === 'habits') {
+      for (const [id, item] of Object.entries(snapshot)) {
+        snapshot[id] = stripLegacyHabitStreak(item);
+      }
+    }
+    return snapshot;
   } catch {
     return {};
   }
@@ -109,6 +123,7 @@ export function resetLocalSyncedData(): void {
     storage.saveTimeLogs([]);
     storage.saveBrainDumpItems([]);
     storage.saveActiveTimeTracker(null);
+    storage.saveActiveFocusTimer(null);
     const localOnly = pickLocalOnlyPreferences(storage.getPreferences());
     try {
       localStorage.setItem(STORAGE_KEYS.PLANS, '{}');

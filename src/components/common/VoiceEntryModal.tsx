@@ -389,7 +389,6 @@ export const VoiceEntryModal: React.FC<VoiceEntryModalProps> = ({
         color: '#80D141',
         createdAt: getTodayDateString(),
         completedDates: [],
-        streakCount: 0,
         totalCompletions: 0,
       };
       onSaveHabit(habit);

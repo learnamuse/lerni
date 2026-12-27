@@ -31,13 +31,14 @@ import { useI18n } from '../utils/i18n';
 import { FADE_TRANSITION, FAST_FADE, presetProps } from '../utils/motion';
 import { getSyncDisplayStatus } from '../sync/status';
 import type { SyncController } from '../types/sync';
+import type { SettingsCategoryId } from './SettingsSection';
 
 export type { ActiveSection };
 
 interface NavigationProps {
   activeSection: ActiveSection;
   onChangeSection: (section: ActiveSection) => void;
-  onOpenSettings?: () => void;
+  onOpenSettings?: (category?: SettingsCategoryId) => void;
   isFocusRunning?: boolean;
   navOrder?: NavSection[];
   currentEnergy?: EnergyLevel;
@@ -143,9 +144,15 @@ export const Navigation: React.FC<NavigationProps> = ({
       ? 'bg-accent-tint text-accent-text-strong dark:text-accent'
       : 'bg-surface-muted dark:bg-surface-hover text-ink-muted dark:text-ink-muted';
 
+  const syncInteractive = syncStatus === 'signed_out' || (canSync && syncStatus !== 'syncing');
   const handleSyncNow = () => {
-    if (!canSync || syncStatus === 'syncing') return;
+    if (!syncInteractive) return;
     soundEngine.playPop();
+    if (syncStatus === 'signed_out') {
+      setIsMoreOpen(false);
+      onOpenSettings?.('account');
+      return;
+    }
     void sync.syncNow();
   };
 
@@ -564,10 +571,10 @@ export const Navigation: React.FC<NavigationProps> = ({
                       id="more-menu-item-sync"
                       type="button"
                       onClick={handleSyncNow}
-                      disabled={!canSync || syncStatus === 'syncing'}
+                      disabled={!syncInteractive}
                       title={syncSubtitle || syncTitle}
                       className={`w-full min-h-[46px] px-3 py-2 rounded-xl flex items-center gap-3 text-start transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
-                        canSync
+                        syncInteractive
                           ? 'hover:bg-surface-sunk dark:hover:bg-surface-hover text-ink dark:text-ink cursor-pointer'
                           : 'text-ink-muted dark:text-ink-muted cursor-default'
                       }`}
@@ -682,10 +689,10 @@ export const Navigation: React.FC<NavigationProps> = ({
                           id="mobile-more-item-sync"
                           type="button"
                           onClick={handleSyncNow}
-                          disabled={!canSync || syncStatus === 'syncing'}
+                          disabled={!syncInteractive}
                           title={syncSubtitle || syncTitle}
                           className={`w-full min-h-[58px] px-4 py-3 rounded-2xl border flex items-center gap-3.5 text-start transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
-                            canSync
+                            syncInteractive
                               ? 'bg-surface-raised dark:bg-surface border-line dark:border-line text-ink dark:text-ink hover:bg-surface-sunk dark:hover:bg-surface-hover active:scale-[0.99] cursor-pointer'
                               : 'bg-surface-raised dark:bg-surface border-line dark:border-line text-ink-muted dark:text-ink-muted cursor-default'
                           }`}
