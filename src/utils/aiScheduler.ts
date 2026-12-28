@@ -73,13 +73,14 @@ export interface OpenAiCompatibleCallOptions {
   systemInstruction?: string;
   userPrompt: string;
   expectJson?: boolean;
+  preferJsonKey?: string;
   extraHeaders?: Record<string, string>;
 }
 
 const MAX_CHATBOT_IMPORT_CHARS = 200_000;
 const DANGEROUS_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
-function extractFirstValidJsonObject(text: string, preferKey?: string): string | null {
+function extractFirstValidJsonObject(text: string, preferKey?: string, pickLast = false): string | null {
   const candidates: string[] = [];
   let inString = false;
   let escapeNext = false;
@@ -116,21 +117,22 @@ function extractFirstValidJsonObject(text: string, preferKey?: string): string |
     }
   }
 
-  let firstValid: string | null = null;
-  for (const candidate of candidates) {
+  const ordered = pickLast ? [...candidates].reverse() : candidates;
+  let fallbackValid: string | null = null;
+  for (const candidate of ordered) {
     try {
       const parsed = JSON.parse(candidate);
       if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
         if (preferKey && Object.prototype.hasOwnProperty.call(parsed, preferKey)) {
           return candidate;
         }
-        if (firstValid === null) firstValid = candidate;
+        if (fallbackValid === null) fallbackValid = candidate;
       }
     } catch {
       // Keep scanning subsequent balanced brace candidates
     }
   }
-  return firstValid;
+  return fallbackValid;
 }
 
 function stripDangerousKeys<T>(input: T): T {
@@ -179,6 +181,7 @@ export async function callOpenAiCompatible({
   systemInstruction,
   userPrompt,
   expectJson = false,
+  preferJsonKey,
   extraHeaders = {},
 }: OpenAiCompatibleCallOptions): Promise<string> {
   const endpoint = normalizeOpenAiEndpoint(baseUrl, apiVersion);
@@ -220,7 +223,8 @@ export async function callOpenAiCompatible({
     }
   }
 
-  if (hostname === 'openrouter.ai' || hostname.endsWith('.openrouter.ai')) {
+  const isOpenRouter = hostname === 'openrouter.ai' || hostname.endsWith('.openrouter.ai');
+  if (isOpenRouter) {
     if (typeof window !== 'undefined' && window.location?.origin) {
       headers['HTTP-Referer'] = window.location.origin;
     }
@@ -236,10 +240,14 @@ export async function callOpenAiCompatible({
     payload.response_format = { type: 'json_object' };
   }
 
-  const createSignal = () =>
-    typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
-      ? AbortSignal.timeout(45_000)
+  const deadlineAt = Date.now() + 60_000;
+  const getRemainingMs = () => Math.max(0, deadlineAt - Date.now());
+  const createSignal = () => {
+    const timeoutMs = Math.min(45_000, Math.max(1_000, getRemainingMs()));
+    return typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+      ? AbortSignal.timeout(timeoutMs)
       : undefined;
+  };
 
   const flattenContentParts = (content: unknown, includeReasoningParts = false): string => {
     if (typeof content === 'string') return content.trim();
@@ -271,54 +279,177 @@ export async function callOpenAiCompatible({
     return chunks.join('\n').trim();
   };
 
-  const extractJsonString = (text: string): string | null => {
-    const fenced = text.match(/```(?:json)?\s*([\s\S]*?)\s*```/i);
-    const candidate = fenced?.[1]?.trim() || text.trim();
-    return extractFirstValidJsonObject(candidate);
-  };
+  const stripThinkBlocks = (text: string): string =>
+    text
+      .replace(/<(think|thought|reasoning)>[\s\S]*?<\/\1>/gi, '')
+      .trim();
 
-  const extractRawText = (data: any): string => {
-    const choice = data?.choices?.[0];
-    const message = choice?.message;
-    const fromMessage = flattenContentParts(message?.content, false);
-    if (fromMessage) return fromMessage;
-
-    const fromDelta = flattenContentParts(choice?.delta?.content, false);
-    if (fromDelta) return fromDelta;
-
-    if (typeof choice?.text === 'string' && choice.text.trim()) {
-      return choice.text.trim();
-    }
-
-    if (typeof data?.output_text === 'string' && data.output_text.trim()) {
-      return data.output_text.trim();
-    }
-
-    if (Array.isArray(data?.output)) {
-      const fromOutput = flattenContentParts(data.output, false);
-      if (fromOutput) return fromOutput;
-    }
-
-    if (Array.isArray(data?.content)) {
-      const fromAnthropic = flattenContentParts(data.content, false);
-      if (fromAnthropic) return fromAnthropic;
-    }
-
-    if (expectJson) {
-      const reasoningFallback = [
-        typeof message?.reasoning === 'string' ? message.reasoning : '',
-        typeof message?.reasoning_content === 'string' ? message.reasoning_content : '',
-        flattenContentParts(message?.content, true),
-      ]
-        .filter(Boolean)
-        .join('\n');
-      if (reasoningFallback) {
-        const extracted = extractJsonString(reasoningFallback);
-        if (extracted) return extracted;
+  const flattenReasoningDetails = (details: unknown): string => {
+    if (!Array.isArray(details)) return '';
+    const chunks: string[] = [];
+    for (const item of details) {
+      if (typeof item === 'string') {
+        if (item.trim()) chunks.push(item);
+        continue;
+      }
+      if (!item || typeof item !== 'object') continue;
+      const record = item as Record<string, unknown>;
+      if (typeof record.text === 'string' && record.text.trim()) {
+        chunks.push(record.text);
+      } else if (typeof record.summary === 'string' && record.summary.trim()) {
+        chunks.push(record.summary);
+      } else if (typeof record.content === 'string' && record.content.trim()) {
+        chunks.push(record.content);
       }
     }
+    return chunks.join('\n').trim();
+  };
 
+  const extractReasoningText = (choice: any, message: any): string =>
+    [
+      typeof message?.reasoning === 'string' ? message.reasoning : '',
+      typeof message?.reasoning_content === 'string' ? message.reasoning_content : '',
+      typeof message?.thinking === 'string' ? message.thinking : '',
+      typeof choice?.reasoning === 'string' ? choice.reasoning : '',
+      typeof choice?.reasoning_content === 'string' ? choice.reasoning_content : '',
+      typeof choice?.thinking === 'string' ? choice.thinking : '',
+      flattenReasoningDetails(message?.reasoning_details),
+    ]
+      .filter(Boolean)
+      .join('\n')
+      .trim();
+
+  const extractJsonString = (text: string, pickLast = false): string | null => {
+    const withoutThink = stripThinkBlocks(text);
+    const orderedSources = withoutThink && withoutThink !== text ? [withoutThink, text] : [text];
+    for (const source of orderedSources) {
+      const fenced = source.match(/```(?:json)?\s*([\s\S]*?)\s*```/i);
+      const candidate = fenced?.[1]?.trim() || source.trim();
+      const extracted = extractFirstValidJsonObject(candidate, preferJsonKey, pickLast);
+      if (extracted) return extracted;
+    }
+    return null;
+  };
+
+  const hasJsonKey = (jsonText: string, key?: string): boolean => {
+    if (!key) return true;
+    try {
+      const parsed = JSON.parse(jsonText);
+      return Boolean(parsed && typeof parsed === 'object' && !Array.isArray(parsed) && Object.prototype.hasOwnProperty.call(parsed, key));
+    } catch {
+      return false;
+    }
+  };
+
+  const extractFinalAnswerText = (data: any): string => {
+    const choice = data?.choices?.[0];
+    const message = choice?.message;
+    const candidates: string[] = [
+      flattenContentParts(message?.content, false),
+      flattenContentParts(choice?.delta?.content, false),
+      typeof choice?.text === 'string' ? choice.text.trim() : '',
+      typeof data?.output_text === 'string' ? data.output_text.trim() : '',
+      Array.isArray(data?.output) ? flattenContentParts(data.output, false) : '',
+      Array.isArray(data?.content) ? flattenContentParts(data.content, false) : '',
+      typeof data?.response === 'string' ? data.response.trim() : '',
+    ];
+
+    for (const raw of candidates) {
+      if (!raw) continue;
+      const cleaned = stripThinkBlocks(raw);
+      if (cleaned) return cleaned;
+      if (!expectJson) return raw;
+    }
     return '';
+  };
+
+  const extractRawText = (data: any): { text: string; hasValidJson: boolean } => {
+    const choice = data?.choices?.[0];
+    const message = choice?.message;
+    const finalAnswer = extractFinalAnswerText(data);
+
+    if (!expectJson) {
+      return { text: finalAnswer, hasValidJson: false };
+    }
+
+    const finalJson = finalAnswer ? extractJsonString(finalAnswer, false) : null;
+    if (finalJson && hasJsonKey(finalJson, preferJsonKey)) {
+      return { text: finalJson, hasValidJson: true };
+    }
+
+    const reasoningFallback = [
+      extractReasoningText(choice, message),
+      flattenContentParts(message?.content, true),
+    ]
+      .filter(Boolean)
+      .join('\n');
+    const reasoningJson = reasoningFallback ? extractJsonString(reasoningFallback, true) : null;
+
+    if (reasoningJson && hasJsonKey(reasoningJson, preferJsonKey)) {
+      return { text: reasoningJson, hasValidJson: true };
+    }
+    if (finalJson) {
+      return { text: finalJson, hasValidJson: true };
+    }
+    if (reasoningJson) {
+      return { text: reasoningJson, hasValidJson: true };
+    }
+    return { text: finalAnswer, hasValidJson: false };
+  };
+
+  const getStopClassification = (data: any): 'refusal' | 'content_filter' | 'token_limit' | null => {
+    const choice = data?.choices?.[0];
+    const refusal = typeof choice?.message?.refusal === 'string' ? choice.message.refusal.trim() : '';
+    const finishReason = typeof choice?.finish_reason === 'string' ? choice.finish_reason.toLowerCase() : '';
+    const stopReason = typeof data?.stop_reason === 'string' ? data.stop_reason.toLowerCase() : '';
+    const status = typeof data?.status === 'string' ? data.status.toLowerCase() : '';
+    const incompleteReason =
+      typeof data?.incomplete_details?.reason === 'string'
+        ? data.incomplete_details.reason.toLowerCase()
+        : '';
+
+    if (refusal || stopReason === 'refusal') return 'refusal';
+    if (
+      finishReason === 'content_filter' ||
+      finishReason === 'safety' ||
+      finishReason === 'recitation' ||
+      finishReason === 'blocklist' ||
+      incompleteReason === 'content_filter'
+    ) {
+      return 'content_filter';
+    }
+    if (
+      finishReason === 'length' ||
+      finishReason === 'max_tokens' ||
+      finishReason === 'max_output_tokens' ||
+      stopReason === 'max_tokens' ||
+      (status === 'incomplete' && incompleteReason === 'max_output_tokens')
+    ) {
+      return 'token_limit';
+    }
+    return null;
+  };
+
+  const hasRefusalOrFilter = (data: any): boolean => {
+    const cls = getStopClassification(data);
+    return cls === 'refusal' || cls === 'content_filter';
+  };
+
+  const hasStrongDiagnostic = (data: any): boolean => getStopClassification(data) !== null;
+
+  const hasReasoningOutput = (data: any): boolean => {
+    const choice = data?.choices?.[0];
+    const usage = data?.usage;
+    const reasoningTokens = Number(
+      usage?.completion_tokens_details?.reasoning_tokens ??
+        usage?.output_tokens_details?.reasoning_tokens ??
+        usage?.reasoning_tokens
+    );
+    return (
+      Boolean(extractReasoningText(choice, choice?.message)) ||
+      (Number.isFinite(reasoningTokens) && reasoningTokens > 0) ||
+      Boolean(flattenContentParts(choice?.message?.content, true))
+    );
   };
 
   const postCompletion = async (bodyPayload: Record<string, unknown>): Promise<Response> => {
@@ -341,10 +472,39 @@ export async function callOpenAiCompatible({
     }
   };
 
+  const needsRetry = (extracted: { text: string; hasValidJson: boolean }, currentData: any): boolean =>
+    !hasRefusalOrFilter(currentData) &&
+    (!extracted.text || (expectJson && !extracted.hasValidJson && hasReasoningOutput(currentData)));
+
+  const getReasoningFallbackPatches = (): Array<Record<string, unknown>> => {
+    if (isOpenRouter) {
+      return [
+        { reasoning: { enabled: false } },
+        { reasoning: { effort: 'low' } },
+      ];
+    }
+    if (isLocalEndpoint(endpoint) || hostname.includes('nvidia.com')) {
+      return [
+        { chat_template_kwargs: { enable_thinking: false } },
+        { reasoning_effort: 'low' },
+      ];
+    }
+    return [
+      { reasoning_effort: 'low' },
+      { chat_template_kwargs: { enable_thinking: false } },
+    ];
+  };
+
   let response = await postCompletion(payload);
 
-  // Some providers/models reject response_format (400/422) or return empty content when json_object mode is active.
-  if (!response.ok && (response.status === 400 || response.status === 422) && expectJson && payload.response_format) {
+  // Some providers/models reject response_format (400/422) when json_object mode is active.
+  if (
+    !response.ok &&
+    (response.status === 400 || response.status === 422) &&
+    expectJson &&
+    payload.response_format &&
+    getRemainingMs() >= 4_000
+  ) {
     delete payload.response_format;
     const retry = await postCompletion(payload).catch(() => null);
     if (retry) {
@@ -358,37 +518,75 @@ export async function callOpenAiCompatible({
     throw new Error(errMsg);
   }
 
-  let rawText = extractRawText(data);
-  if (!rawText && expectJson && payload.response_format) {
+  let extracted = extractRawText(data);
+
+  // Some providers/models accept response_format with HTTP 200 but return empty content.
+  if (needsRetry(extracted, data) && expectJson && payload.response_format && getRemainingMs() >= 4_000) {
     delete payload.response_format;
     const retryRes = await postCompletion(payload).catch(() => null);
     if (retryRes && retryRes.ok) {
       const retryData: any = await retryRes.json().catch(() => ({}));
-      const retryText = extractRawText(retryData);
-      if (retryText) {
+      const retryExtracted = extractRawText(retryData);
+      if (retryExtracted.text && (!expectJson || retryExtracted.hasValidJson || !extracted.text)) {
         data = retryData;
-        rawText = retryText;
+        extracted = retryExtracted;
+      } else if (!hasStrongDiagnostic(data) || hasStrongDiagnostic(retryData)) {
+        data = retryData;
       }
     }
   }
 
+  // Universal fallback for reasoning models across OpenRouter, NVIDIA NIM, local servers,
+  // and other OpenAI-compatible cloud providers when output is empty or spent on reasoning.
+  if (needsRetry(extracted, data) && getRemainingMs() >= 4_000) {
+    for (const patch of getReasoningFallbackPatches()) {
+      if (getRemainingMs() < 4_000) break;
+      const retryPayload: Record<string, unknown> = { ...payload, ...patch };
+      delete retryPayload.response_format;
+      const retryRes = await postCompletion(retryPayload).catch(() => null);
+      if (!retryRes) break;
+      if (!retryRes.ok) {
+        // Only try the alternate parameter name if the endpoint rejected this one.
+        if (retryRes.status === 400 || retryRes.status === 422) continue;
+        break;
+      }
+      const retryData: any = await retryRes.json().catch(() => ({}));
+      const retryExtracted = extractRawText(retryData);
+      if (retryExtracted.text && (!expectJson || retryExtracted.hasValidJson || !extracted.text)) {
+        data = retryData;
+        extracted = retryExtracted;
+      } else if (!extracted.text && (!hasStrongDiagnostic(data) || hasStrongDiagnostic(retryData))) {
+        data = retryData;
+      }
+      // Endpoint accepted the request cleanly; don't issue additional duplicate calls.
+      break;
+    }
+  }
+
+  const rawText = extracted.text;
   if (!rawText) {
     const choice = data?.choices?.[0];
     const refusal = typeof choice?.message?.refusal === 'string' ? choice.message.refusal.trim() : '';
-    if (refusal) {
-      throw new AiResponseError('REFUSAL', refusal);
+    const stopClass = getStopClassification(data);
+    if (stopClass === 'refusal') {
+      throw new AiResponseError('REFUSAL', refusal || 'AI model refused to answer this request.');
     }
-    const finishReason = typeof choice?.finish_reason === 'string' ? choice.finish_reason : '';
-    if (finishReason === 'length') {
+    if (stopClass === 'token_limit') {
       throw new AiResponseError(
         'TOKEN_LIMIT',
         'AI model ran out of output tokens before returning a response. Try a different model or fewer tasks.'
       );
     }
-    if (finishReason === 'content_filter') {
+    if (stopClass === 'content_filter') {
       throw new AiResponseError(
         'CONTENT_FILTER',
         'AI model response was blocked by the provider safety filter.'
+      );
+    }
+    if (hasReasoningOutput(data)) {
+      throw new AiResponseError(
+        'EMPTY_RESPONSE',
+        'AI model used its output on internal reasoning without returning a final answer. Try disabling reasoning or choosing a different model.'
       );
     }
     throw new AiResponseError('EMPTY_RESPONSE', 'Empty response received from AI model.');
@@ -398,16 +596,18 @@ export async function callOpenAiCompatible({
     return rawText;
   }
 
-  const fencedMatch = rawText.match(/```(?:json)?\s*([\s\S]*?)\s*```/i);
+  const withoutThink = stripThinkBlocks(rawText);
+  const jsonSource = withoutThink || rawText;
+  const fencedMatch = jsonSource.match(/```(?:json)?\s*([\s\S]*?)\s*```/i);
   const cleaned = (
     fencedMatch?.[1] ||
-    rawText.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '')
+    jsonSource.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '')
   ).trim();
 
   // Extract a valid balanced JSON object even when conversational braces appear before/after it
-  const extracted = extractFirstValidJsonObject(cleaned);
-  if (extracted) {
-    return extracted;
+  const finalJson = extractFirstValidJsonObject(cleaned, preferJsonKey);
+  if (finalJson) {
+    return finalJson;
   }
 
   return cleaned;
@@ -420,12 +620,14 @@ export async function callOpenRouter({
   systemInstruction,
   userPrompt,
   expectJson = true,
+  preferJsonKey,
 }: {
   apiKey: string;
   model?: string;
   systemInstruction?: string;
   userPrompt: string;
   expectJson?: boolean;
+  preferJsonKey?: string;
 }): Promise<string> {
   return callOpenAiCompatible({
     baseUrl: 'https://openrouter.ai/api/v1',
@@ -434,6 +636,7 @@ export async function callOpenRouter({
     systemInstruction,
     userPrompt,
     expectJson,
+    preferJsonKey,
   });
 }
 
@@ -815,6 +1018,7 @@ Return ONLY a valid JSON object matching this exact structure (no markdown fence
       systemInstruction: `${systemInstruction}\n${jsonSchemaInstruction}`,
       userPrompt: `Analyze these tasks and energy patterns to construct the optimal daily schedule:\n${JSON.stringify(promptPayload, null, 2)}`,
       expectJson: true,
+      preferJsonKey: 'scheduleBlocks',
     });
 
     scheduleData = parseScheduleJson(responseText);
@@ -830,6 +1034,7 @@ Return ONLY a valid JSON object matching this exact structure (no markdown fence
       systemInstruction: `${systemInstruction}\n${jsonSchemaInstruction}`,
       userPrompt: `Analyze these tasks and energy patterns to construct the optimal daily schedule:\n${JSON.stringify(promptPayload, null, 2)}`,
       expectJson: true,
+      preferJsonKey: 'scheduleBlocks',
     });
 
     scheduleData = parseScheduleJson(responseText);
@@ -1252,6 +1457,7 @@ Rules:
         'Return ONLY a valid JSON object with key "steps" containing an array of 3 strings: {"steps": ["step 1", "step 2", "step 3"]}.',
       userPrompt: prompt,
       expectJson: true,
+      preferJsonKey: 'steps',
     });
   } else {
     const orKey = prefs.openRouterApiKey?.trim() || '';
@@ -1266,6 +1472,7 @@ Rules:
         'Return ONLY a valid JSON object with key "steps" containing an array of 3 strings: {"steps": ["step 1", "step 2", "step 3"]}.',
       userPrompt: prompt,
       expectJson: true,
+      preferJsonKey: 'steps',
     });
   }
 
@@ -1704,7 +1911,8 @@ function normalizeDateYYYYMMDD(raw: unknown, fallback: string): string {
 async function callConfiguredAiJson(
   systemInstruction: string,
   userPrompt: string,
-  prefs: UserPreferences
+  prefs: UserPreferences,
+  preferJsonKey?: string
 ): Promise<string> {
   const provider: AiProvider = prefs.aiProvider === 'custom' ? 'custom' : 'openrouter';
 
@@ -1738,6 +1946,7 @@ async function callConfiguredAiJson(
       systemInstruction,
       userPrompt,
       expectJson: true,
+      preferJsonKey,
     });
   }
 
@@ -1752,6 +1961,7 @@ async function callConfiguredAiJson(
     systemInstruction,
     userPrompt,
     expectJson: true,
+    preferJsonKey,
   });
 }
 
@@ -1809,7 +2019,7 @@ Rules:
 
   const userPrompt = `Spoken transcript:\n"""\n${cleanTranscript}\n"""`;
 
-  const rawJson = await callConfiguredAiJson(systemInstruction, userPrompt, prefs);
+  const rawJson = await callConfiguredAiJson(systemInstruction, userPrompt, prefs, 'content');
 
   const parsed = stripDangerousKeys(JSON.parse(rawJson));
   const resolvedType: BujoType = ['task', 'event', 'note'].includes(parsed.type) ? parsed.type : 'task';
@@ -1886,7 +2096,7 @@ Rules:
 
   const userPrompt = `Spoken transcript:\n"""\n${cleanTranscript}\n"""`;
 
-  const rawJson = await callConfiguredAiJson(systemInstruction, userPrompt, prefs);
+  const rawJson = await callConfiguredAiJson(systemInstruction, userPrompt, prefs, 'title');
 
   const parsed = stripDangerousKeys(JSON.parse(rawJson));
   const resolvedBucket: TimeBucket = ['morning', 'midday', 'evening', 'anytime'].includes(parsed.timeBucket)
