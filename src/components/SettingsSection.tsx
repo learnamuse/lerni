@@ -235,6 +235,13 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
     if (!initialCategory) return;
     setActiveCategory(initialCategory);
     setMobileShowDetail(true);
+    window.scrollTo({ top: 0, behavior: 'auto' });
+    if (initialCategory === 'account') {
+      const rafId = window.requestAnimationFrame(() => {
+        document.getElementById('section-settings-account')?.focus({ preventScroll: true });
+      });
+      return () => window.cancelAnimationFrame(rafId);
+    }
   }, [initialCategory, categoryRequestId]);
 
   // Local draft state of user preferences (changes are only applied when user clicks Save)
@@ -3211,7 +3218,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                 ACCOUNT & SYNC
                ============================================================== */}
             {activeCategory === 'account' && (
-              <div id="section-settings-account" className="space-y-4">
+              <div id="section-settings-account" tabIndex={-1} className="space-y-4 focus:outline-none">
                 <div>
                   <h4 className="text-sm font-bold text-ink dark:text-ink">
                     {t('account.title', 'Account & Sync')}

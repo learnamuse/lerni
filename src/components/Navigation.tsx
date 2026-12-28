@@ -617,11 +617,14 @@ export const Navigation: React.FC<NavigationProps> = ({
                       <div className="flex-1 min-w-0">
                         <div className="text-sm font-bold truncate">{syncTitle}</div>
                         {syncSubtitle && (
-                          <div className="text-[11px] font-medium text-ink-muted dark:text-ink-muted truncate mt-0.5">
+                          <div className="text-[11px] font-medium text-ink-muted dark:text-ink-muted leading-snug mt-0.5">
                             {syncSubtitle}
                           </div>
                         )}
                       </div>
+                      {syncStatus === 'signed_out' && (
+                        <ChevronRight className="w-4 h-4 text-ink-soft dark:text-ink-soft shrink-0 rtl:rotate-180" />
+                      )}
                     </button>
 
                     <div className="mt-2 pt-2 border-t border-line dark:border-line">
@@ -736,11 +739,14 @@ export const Navigation: React.FC<NavigationProps> = ({
                           <div className="flex-1 min-w-0">
                             <div className="text-[15px] font-bold truncate">{syncTitle}</div>
                             {syncSubtitle && (
-                              <div className="text-xs font-medium text-ink-muted dark:text-ink-muted truncate mt-0.5">
+                              <div className="text-xs font-medium text-ink-muted dark:text-ink-muted leading-snug mt-0.5">
                                 {syncSubtitle}
                               </div>
                             )}
                           </div>
+                          {syncStatus === 'signed_out' && (
+                            <ChevronRight className="w-4 h-4 text-ink-soft dark:text-ink-soft shrink-0 rtl:rotate-180" />
+                          )}
                         </button>
                       </div>
 
