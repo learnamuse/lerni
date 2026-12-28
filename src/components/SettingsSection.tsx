@@ -2482,7 +2482,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                           {promptTestResult && (
                             <div className="flex items-center gap-3 text-xs font-medium text-ink-muted dark:text-ink-muted">
                               {promptTestResult.latencyMs > 0 && (
-                                <span className="font-mono tabular-nums">{promptTestResult.latencyMs}ms</span>
+                                <span dir="ltr" className="font-mono tabular-nums inline-block">{promptTestResult.latencyMs}ms</span>
                               )}
 
                               {promptTestResult.response && (
@@ -3517,7 +3517,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                             type="button"
                             id="btn-confirm-clean-workspace"
                             onClick={handleCleanPredefinedData}
-                            className="flex-1 min-h-[44px] py-1.5 px-3 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shadow-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                            className="flex-1 min-h-[44px] py-1.5 px-3 rounded-lg bg-warning hover:opacity-90 text-surface-raised dark:text-canvas text-xs font-bold shadow-xs flex items-center justify-center gap-1.5 transition-opacity cursor-pointer"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                             <span>{t('settings.confirmCleanBtn', 'Yes, Clean All')}</span>
@@ -3537,7 +3537,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                   {/* Reset Demo Data */}
                   <div className="p-4 rounded-2xl bg-canvas-soft dark:bg-surface border border-line dark:border-line-strong space-y-3">
                     <div className="flex items-start gap-3">
-                      <div className="w-8 h-8 rounded-xl bg-blue-100 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 flex items-center justify-center shrink-0">
+                      <div className="w-8 h-8 rounded-xl bg-accent-tint text-accent-text-strong dark:text-accent flex items-center justify-center shrink-0">
                         <RotateCcw className="w-4 h-4" />
                       </div>
                       <div className="flex-1 min-w-0">
@@ -3564,14 +3564,14 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                           setShowResetConfirm(true);
                           setShowCleanConfirm(false);
                         }}
-                        className="w-full min-h-[40px] py-2.5 px-3 rounded-xl bg-surface-raised dark:bg-surface-muted hover:bg-blue-50 dark:hover:bg-blue-950/50 text-blue-800 dark:text-blue-300 text-xs font-bold border border-blue-300 dark:border-blue-800/80 shadow-2xs flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                        className="w-full min-h-[40px] py-2.5 px-3 rounded-xl bg-surface-raised dark:bg-surface-muted hover:bg-accent-tint text-accent-text-strong dark:text-accent text-xs font-bold border border-accent/50 shadow-2xs flex items-center justify-center gap-2 transition-colors cursor-pointer"
                       >
                         <RotateCcw className="w-3.5 h-3.5" />
                         <span>{t('settings.resetDemoBtn', 'Reset Demo Data')}</span>
                       </button>
                     ) : (
-                      <div className="p-3 rounded-xl bg-blue-50/90 dark:bg-blue-950/60 border border-blue-300 dark:border-blue-800 space-y-2.5">
-                        <p className="text-xs font-semibold text-blue-950 dark:text-blue-200 leading-relaxed">
+                      <div className="p-3 rounded-xl bg-accent-tint border border-accent/45 space-y-2.5">
+                        <p className="text-xs font-semibold text-accent-text-strong dark:text-ink leading-relaxed">
                           {t(
                             'settings.resetConfirmDesc',
                             'Restore sample habits, tasks, spaces, and journal entries so you can explore all Lerni companion features? Your settings and API keys will remain untouched.'
@@ -3589,7 +3589,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                             type="button"
                             id="btn-confirm-reset-demo"
                             onClick={handleResetDemoData}
-                            className="flex-1 min-h-[44px] py-1.5 px-3 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                            className="flex-1 min-h-[44px] py-1.5 px-3 rounded-lg bg-accent hover:bg-accent-hover text-accent-fg text-xs font-bold shadow-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                           >
                             <RotateCcw className="w-3.5 h-3.5" />
                             <span>{t('settings.confirmResetBtn', 'Yes, Reset Demo Data')}</span>

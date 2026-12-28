@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'motion/react';
+import { useDialog } from '../common/useDialog';
 import {
   Layers,
   Plus,
@@ -208,18 +209,15 @@ export const SpaceItemsView: React.FC<SpaceItemsViewProps> = ({
     if (!isModalOpen) return;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        soundEngine.playPop();
-        setIsModalOpen(false);
-      }
-    };
-    window.addEventListener('keydown', handleKey);
     return () => {
       document.body.style.overflow = prevOverflow;
-      window.removeEventListener('keydown', handleKey);
     };
   }, [isModalOpen]);
+
+  const modalDialogRef = useDialog<HTMLDivElement>(isModalOpen, () => {
+    soundEngine.playPop();
+    setIsModalOpen(false);
+  });
 
   const openCreateModal = () => {
     setEditingItem(null);
@@ -656,6 +654,7 @@ export const SpaceItemsView: React.FC<SpaceItemsViewProps> = ({
           <AnimatePresence>
             {isModalOpen && (
               <motion.div
+                ref={modalDialogRef}
                 id="space-item-modal"
                 dir={isRtl ? 'rtl' : 'ltr'}
                 {...presetProps('fullscreen')}

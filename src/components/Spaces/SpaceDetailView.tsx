@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'motion/react';
+import { useDialog } from '../common/useDialog';
 import {
   ArrowLeft,
   ArrowRight,
@@ -547,20 +548,14 @@ export const SpaceDetailView: React.FC<SpaceDetailViewProps> = ({
     setEditingTimeTask(null);
   };
 
-  useEffect(() => {
-    if (!isAddTimeModalOpen && !editingTimeTask) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        if (editingTimeTask) {
-          setEditingTimeTask(null);
-        } else if (isAddTimeModalOpen) {
-          setIsAddTimeModalOpen(false);
-        }
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isAddTimeModalOpen, editingTimeTask]);
+  const addTimeDialogRef = useDialog<HTMLDivElement>(
+    Boolean(isAddTimeModalOpen && onUpdateTimeTasks),
+    () => setIsAddTimeModalOpen(false)
+  );
+  const editTimeDialogRef = useDialog<HTMLFormElement>(
+    Boolean(editingTimeTask && onUpdateTimeTasks),
+    () => setEditingTimeTask(null)
+  );
 
   const journalCountText =
     linkedEntries.length === 1
@@ -1823,6 +1818,7 @@ export const SpaceDetailView: React.FC<SpaceDetailViewProps> = ({
               >
                 <motion.div aria-hidden="true" {...presetProps('backdrop')} className="absolute inset-0 -z-10 bg-black/45 backdrop-blur-xs" />
                 <motion.div
+                  ref={addTimeDialogRef}
                   {...presetProps('dialog')}
                   className="w-full max-w-lg max-h-[90vh] overflow-y-auto p-5 sm:p-6 rounded-card bg-surface-raised dark:bg-surface border border-line dark:border-line shadow-2xl space-y-5"
                   role="dialog"
@@ -2011,6 +2007,10 @@ export const SpaceDetailView: React.FC<SpaceDetailViewProps> = ({
               >
                 <motion.div aria-hidden="true" {...presetProps('backdrop')} className="absolute inset-0 -z-10 bg-black/45 backdrop-blur-xs" />
                 <motion.form
+                  ref={editTimeDialogRef}
+                  role="dialog"
+                  aria-modal="true"
+                  aria-label={t('tracker.editTask')}
                   onSubmit={(e) => {
                     e.preventDefault();
                     if (editTimeTaskStep === 0 && allSpaces.length > 0) {

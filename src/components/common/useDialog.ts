@@ -63,6 +63,8 @@ export function useDialog<T extends HTMLElement = HTMLDivElement>(isOpen: boolea
         return;
       }
       if (event.key !== 'Tab') return;
+      const dialogs = document.querySelectorAll('[aria-modal="true"]');
+      if (dialogs.length && dialogs[dialogs.length - 1] !== node) return;
       const focusable = getFocusable(node);
       if (focusable.length === 0) {
         event.preventDefault();

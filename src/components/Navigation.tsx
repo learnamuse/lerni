@@ -226,6 +226,35 @@ export const Navigation: React.FC<NavigationProps> = ({
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         closeMoreAndRestoreFocus();
+        return;
+      }
+      if (e.key !== 'Tab') return;
+      const activeContainer =
+        (desktopMenuPos ? document.getElementById('desktop-more-menu') : document.getElementById('mobile-more-sheet')) ||
+        document.getElementById('desktop-more-menu') ||
+        document.getElementById('mobile-more-sheet');
+      if (!activeContainer) return;
+      const focusable = Array.from(
+        activeContainer.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        )
+      ).filter((el) => el.getClientRects().length > 0);
+      if (focusable.length === 0) {
+        e.preventDefault();
+        return;
+      }
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      const active = document.activeElement as HTMLElement | null;
+      if (!active || !activeContainer.contains(active)) {
+        e.preventDefault();
+        (e.shiftKey ? last : first).focus();
+      } else if (e.shiftKey && active === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && active === last) {
+        e.preventDefault();
+        first.focus();
       }
     };
     const handleResize = () => {
@@ -367,7 +396,8 @@ export const Navigation: React.FC<NavigationProps> = ({
             id="rail-nav-tab-more"
             type="button"
             aria-expanded={isMoreOpen}
-                        onClick={() => handleToggleMore(true)}
+            aria-controls={isMoreOpen && desktopMenuPos ? 'desktop-more-menu' : undefined}
+            onClick={() => handleToggleMore(true)}
             className="group relative flex flex-col items-center justify-center w-full min-h-[44px] py-2 px-1 rounded-2xl transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent cursor-pointer"
           >
             <div
@@ -483,7 +513,8 @@ export const Navigation: React.FC<NavigationProps> = ({
             id="mobile-nav-tab-more"
             type="button"
             aria-expanded={isMoreOpen}
-                        onClick={() => handleToggleMore(false)}
+            aria-controls={isMoreOpen && !desktopMenuPos ? 'mobile-more-sheet' : undefined}
+            onClick={() => handleToggleMore(false)}
             className="group relative flex flex-col items-center justify-center flex-1 min-h-12 py-1 px-1 rounded-2xl transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent cursor-pointer"
           >
             <div
@@ -552,7 +583,8 @@ export const Navigation: React.FC<NavigationProps> = ({
                 {desktopMenuPos && (
                   <motion.div
                     id="desktop-more-menu"
-                    role="group"
+                    role="dialog"
+                    aria-modal="true"
                     aria-label={t('nav.moreTitle', 'More')}
                     {...presetProps('popover')}
                     style={{
@@ -670,7 +702,8 @@ export const Navigation: React.FC<NavigationProps> = ({
                 {/* Mobile Full-Screen More View (keeps bottom navigation bar visible) */}
                 <motion.div
                   id="mobile-more-sheet"
-                  role="region"
+                  role="dialog"
+                  aria-modal="true"
                   aria-label={t('nav.moreTitle', 'More')}
                   {...presetProps('fullscreen')}
                   className="pointer-events-auto md:hidden fixed inset-0 z-40 flex flex-col bg-canvas dark:bg-canvas text-ink dark:text-ink overscroll-contain"

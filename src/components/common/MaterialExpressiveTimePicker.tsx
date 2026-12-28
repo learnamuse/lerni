@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'motion/react';
+import { useDialog } from './useDialog';
 import {
   Clock,
   X,
@@ -99,19 +100,10 @@ export const MaterialExpressiveTimePicker: React.FC<MaterialExpressiveTimePicker
     }
   }, [value, isOpen]);
 
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.stopPropagation();
-        e.stopImmediatePropagation();
-        soundEngine.playPop();
-        setIsOpen(false);
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown, true);
-    return () => window.removeEventListener('keydown', handleKeyDown, true);
-  }, [isOpen]);
+  const dialogRef = useDialog<HTMLDivElement>(isOpen, () => {
+    soundEngine.playPop();
+    setIsOpen(false);
+  });
 
   const handleOpen = () => {
     soundEngine.playPop();
@@ -244,6 +236,7 @@ export const MaterialExpressiveTimePicker: React.FC<MaterialExpressiveTimePicker
               >
                 <motion.div aria-hidden="true" {...presetProps('backdrop')} className="absolute inset-0 -z-10 bg-black/40 backdrop-blur-xs" />
                 <motion.div
+                  ref={dialogRef}
                   {...presetProps('dialog')}
                   onClick={(e) => e.stopPropagation()}
                   role="dialog"

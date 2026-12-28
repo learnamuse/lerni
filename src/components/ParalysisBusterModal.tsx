@@ -8,6 +8,7 @@ import { getTodayKey } from '../utils/dateUtils';
 import { useI18n } from '../utils/i18n';
 import { FADE_TRANSITION, FAST_FADE, triggerCelebration, presetProps } from '../utils/motion';
 import { useUiPrefs } from '../utils/uiPrefs';
+import { useDialog } from './common/useDialog';
 
 interface ParalysisBusterModalProps {
   isOpen: boolean;
@@ -57,18 +58,10 @@ export const ParalysisBusterModal: React.FC<ParalysisBusterModalProps> = ({
     };
   }, [isOpen]);
 
-  // Escape key closes modal
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        soundEngine.playPop();
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
+  const dialogRef = useDialog<HTMLDivElement>(isOpen, () => {
+    soundEngine.playPop();
+    onClose();
+  });
 
   const todayKey = getTodayKey();
   const energyMeta = ENERGY_LEVELS.find((l) => l.id === currentEnergy) || ENERGY_LEVELS[1];
@@ -125,6 +118,7 @@ export const ParalysisBusterModal: React.FC<ParalysisBusterModalProps> = ({
     <AnimatePresence>
       {isOpen && (
         <motion.div
+          ref={dialogRef}
           id="paralysis-buster-fullscreen"
           {...presetProps('fullscreen')}
           dir={isRtl ? 'rtl' : 'ltr'}
@@ -150,7 +144,7 @@ export const ParalysisBusterModal: React.FC<ParalysisBusterModalProps> = ({
               </button>
 
               <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-10 h-10 rounded-2xl bg-amber-600 dark:bg-amber-500 text-white flex items-center justify-center shadow-xs shrink-0">
+                <div className="w-10 h-10 rounded-2xl bg-warning-soft border border-warning-border text-warning flex items-center justify-center shadow-xs shrink-0">
                   <Dices className="w-5 h-5" />
                 </div>
                 <div className="min-w-0">
@@ -217,7 +211,11 @@ export const ParalysisBusterModal: React.FC<ParalysisBusterModalProps> = ({
                   type="button"
                   disabled={isSpinning || candidateTasks.length === 0}
                   onClick={handleSpinWheel}
-                  className="w-full min-h-[48px] py-3.5 px-6 rounded-full bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-sm shadow-md flex items-center justify-center gap-2 disabled:opacity-50 transition-colors duration-150 ease-out cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                  className={`w-full min-h-[48px] py-3.5 px-6 rounded-full press font-bold text-sm shadow-md flex items-center justify-center gap-2 disabled:opacity-50 transition-colors duration-150 ease-out cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+                    selectedTask
+                      ? 'bg-accent-tint hover:bg-accent-tint-hover border border-accent/50 text-accent-text-strong dark:text-accent'
+                      : 'bg-accent hover:bg-accent-hover text-accent-fg'
+                  }`}
                 >
                   <Dices className="w-4 h-4" />
                   <span>

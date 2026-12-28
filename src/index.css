@@ -44,6 +44,8 @@
   --app-success-soft: #E3F6DC;
   --app-success-ink: #1F6A12;
   --app-success-border: #A9DD94;
+  --app-calendar-event: #2563EB;
+  --app-calendar-note: #7C3AED;
 }
 
 html.dark {
@@ -88,6 +90,8 @@ html.dark {
   --app-success-soft: #1B3618;
   --app-success-ink: #A6E28C;
   --app-success-border: #3F7A2C;
+  --app-calendar-event: #60A5FA;
+  --app-calendar-note: #A78BFA;
 }
 
 @theme {
@@ -135,6 +139,8 @@ html.dark {
   --color-warning-ink: var(--app-warning-ink);
   --color-danger-ink: var(--app-danger-ink);
   --color-success-ink: var(--app-success-ink);
+  --color-calendar-event: var(--app-calendar-event);
+  --color-calendar-note: var(--app-calendar-note);
 
   --radius-card: 28px;
   --radius-sheet: 24px;

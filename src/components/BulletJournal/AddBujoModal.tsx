@@ -26,6 +26,7 @@ import { MaterialExpressiveTimePicker } from '../common/MaterialExpressiveTimePi
 import { SpaceItemPicker } from '../common/SpaceItemPicker';
 import { getSpaceIconComponent } from '../Spaces/spaceIcons';
 import { FloatingInput } from '../common/FloatingField';
+import { useDialog } from '../common/useDialog';
 
 interface AddBujoModalProps {
   isOpen: boolean;
@@ -123,17 +124,10 @@ export const AddBujoModal: React.FC<AddBujoModalProps> = ({
     }
   }, [isOpen, currentStepId]);
 
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        if (document.querySelector('[data-datepicker-open="true"]')) return;
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKey);
-    return () => window.removeEventListener('keydown', handleKey);
-  }, [isOpen, onClose]);
+  const dialogRef = useDialog<HTMLDivElement>(isOpen, () => {
+    if (document.querySelector('[data-datepicker-open="true"]')) return;
+    onClose();
+  });
 
   useEffect(() => {
     window.dispatchEvent(
@@ -227,6 +221,7 @@ export const AddBujoModal: React.FC<AddBujoModalProps> = ({
     <AnimatePresence>
       {isOpen && (
         <motion.div
+          ref={dialogRef}
           id="bujo-modal-fullscreen"
           dir={isRtl ? 'rtl' : 'ltr'}
           {...presetProps('fullscreen')}

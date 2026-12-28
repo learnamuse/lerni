@@ -52,6 +52,7 @@ import {
   parseScheduleFromAiResponse,
 } from '../../utils/aiScheduler';
 import { MaterialExpressiveTimePicker } from '../common/MaterialExpressiveTimePicker';
+import { useDialog } from '../common/useDialog';
 import { useI18n, formatMinutes } from '../../utils/i18n';
 import { downloadScheduleAsText } from '../../utils/scheduleExport';
 import { FADE_TRANSITION, FAST_FADE, COLLAPSE_TRANSITION, presetProps, collapseProps } from '../../utils/motion';
@@ -106,7 +107,11 @@ export const Planner: React.FC<PlannerProps> = ({
   const [importError, setImportError] = useState<string | null>(null);
   const [copyToast, setCopyToast] = useState<string | null>(null);
   const [isHeaderExpanded, setIsHeaderExpanded] = useState(false);
-  const configModalRef = useRef<HTMLDivElement | null>(null);
+  const configModalRef = useDialog<HTMLDivElement>(showConfigModal, () => setShowConfigModal(false));
+  const importModalRef = useDialog<HTMLDivElement>(showImportModal, () => {
+    setShowImportModal(false);
+    setImportError(null);
+  });
   const importTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const copyFeedbackTimerRef = useRef<number | null>(null);
   const downloadToastTimerRef = useRef<number | null>(null);
@@ -131,22 +136,6 @@ export const Planner: React.FC<PlannerProps> = ({
       new CustomEvent('app:modal-state-change', { detail: { isOpen: showConfigModal } })
     );
   }, [showConfigModal]);
-
-  useEffect(() => {
-    if (!showConfigModal && !showImportModal) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        if (showImportModal) {
-          setShowImportModal(false);
-          setImportError(null);
-        } else if (showConfigModal) {
-          setShowConfigModal(false);
-        }
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [showConfigModal, showImportModal]);
 
   useEffect(() => {
     if (!showImportModal) return;
@@ -723,6 +712,7 @@ export const Planner: React.FC<PlannerProps> = ({
         {errorMessage && (
           <motion.div
             id="planner-api-key-alert"
+            role="alert"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
@@ -733,7 +723,7 @@ export const Planner: React.FC<PlannerProps> = ({
               <AlertCircle className="w-4 h-4 text-warning shrink-0 mt-0.5" />
               <div className="flex-1 leading-relaxed">
                 {errorCode && (
-                  <span className="font-mono font-bold me-1.5 px-1.5 py-0.5 rounded-md bg-warning-border/40 text-warning">
+                  <span dir="ltr" className="font-mono font-bold me-1.5 px-1.5 py-0.5 rounded-md bg-warning-border/40 text-warning inline-block">
                     {errorCode}
                   </span>
                 )}
@@ -893,7 +883,7 @@ export const Planner: React.FC<PlannerProps> = ({
                     transition={FAST_FADE}
                     className={`p-4 sm:p-5 rounded-sheet border transition ${
                       isBreak
-                        ? 'bg-blue-50/70 dark:bg-blue-950/30 border-blue-200 dark:border-blue-900/50'
+                        ? 'bg-accent-tint/60 dark:bg-accent-tint/40 border-accent/35'
                         : block.energyDemand === 'high'
                         ? 'bg-surface-raised dark:bg-surface border-accent/80 shadow-2xs'
                         : 'bg-surface-raised dark:bg-surface border-line dark:border-surface-hover shadow-2xs'
@@ -921,7 +911,7 @@ export const Planner: React.FC<PlannerProps> = ({
                           </span>
 
                           {isBreak && (
-                            <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-blue-100 dark:bg-blue-900 text-blue-800 dark:text-blue-200">
+                            <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-surface-raised/85 dark:bg-surface-sunk border border-accent/40 text-accent-text-strong dark:text-accent">
                               {t('planner.restBreak', 'Restorative Break')}
                             </span>
                           )}
@@ -1022,7 +1012,7 @@ export const Planner: React.FC<PlannerProps> = ({
                                   <AlertCircle className="w-4 h-4 text-warning shrink-0 mt-0.5" />
                                   <div className="leading-relaxed">
                                     {starterStepErrors[block.id].code && starterStepErrors[block.id].code !== 'NO_API_KEY' && (
-                                      <span className="font-mono font-bold me-1.5 px-1.5 py-0.5 rounded-md bg-warning-border/40 text-warning">
+                                      <span dir="ltr" className="font-mono font-bold me-1.5 px-1.5 py-0.5 rounded-md bg-warning-border/40 text-warning inline-block">
                                         {starterStepErrors[block.id].code}
                                       </span>
                                     )}
@@ -1712,6 +1702,7 @@ export const Planner: React.FC<PlannerProps> = ({
           >
             <motion.div aria-hidden="true" {...presetProps('backdrop')} className="absolute inset-0 -z-10 bg-black/45 backdrop-blur-xs" />
             <motion.div
+              ref={importModalRef}
               {...presetProps('dialog')}
               onClick={(e) => e.stopPropagation()}
               className="w-full max-w-xl max-h-[90vh] bg-surface-raised dark:bg-surface border border-line dark:border-line rounded-card shadow-2xl overflow-hidden flex flex-col"
@@ -1748,6 +1739,7 @@ export const Planner: React.FC<PlannerProps> = ({
               <div className="p-5 space-y-3.5 overflow-y-auto">
                 <FloatingTextarea
                   ref={importTextareaRef}
+                  dir="ltr"
                   label={t('planner.importTextareaLabel', 'AI Response or JSON')}
                   value={importText}
                   onChange={(e) => {
@@ -1762,20 +1754,23 @@ export const Planner: React.FC<PlannerProps> = ({
                   }}
                   placeholder={t('planner.importPlaceholder', 'Paste the chatbot response or JSON block here...')}
                   rows={8}
-                  textareaClassName="text-xs font-mono placeholder:font-sans resize-none"
+                  textareaClassName="text-xs font-mono text-left placeholder:font-sans resize-none"
                 />
 
                 {!hideExtraInfo && (
                   <p className="text-xs text-ink-muted dark:text-ink-soft leading-relaxed">
                     {t('planner.importFormatHint', 'Paste the full JSON reply (or markdown code block) from your AI chatbot.')}{' '}
-                    <kbd className="px-1.5 py-0.5 rounded bg-surface-muted dark:bg-line border border-line dark:border-line-strong text-[11px] font-mono">
+                    <kbd dir="ltr" className="inline-block px-1.5 py-0.5 rounded bg-surface-muted dark:bg-line border border-line dark:border-line-strong text-[11px] font-mono">
                       ⌘/Ctrl + Enter
                     </kbd>
                   </p>
                 )}
 
                 {importError && (
-                  <div className="p-3 rounded-xl bg-danger-soft border border-danger-border text-xs text-danger flex items-start gap-2">
+                  <div
+                    role="alert"
+                    className="p-3 rounded-xl bg-danger-soft border border-danger-border text-xs text-danger flex items-start gap-2"
+                  >
                     <AlertCircle className="w-4 h-4 text-danger shrink-0 mt-0.5" />
                     <span>{importError}</span>
                   </div>

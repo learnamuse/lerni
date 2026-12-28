@@ -38,6 +38,7 @@ import { SpaceItemPicker } from './SpaceItemPicker';
 import { FADE_TRANSITION, FAST_FADE, presetProps } from '../../utils/motion';
 import { useUiPrefs } from '../../utils/uiPrefs';
 import { FloatingTextarea } from './FloatingField';
+import { useDialog } from './useDialog';
 
 interface VoiceEntryModalProps {
   isOpen: boolean;
@@ -169,18 +170,10 @@ export const VoiceEntryModal: React.FC<VoiceEntryModalProps> = ({
     }
   }, [transcript, interimTranscript, isListening]);
 
-  // Escape key to dismiss cleanly
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        stopListeningCleanly(true);
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
+  const dialogRef = useDialog<HTMLDivElement>(isOpen, () => {
+    stopListeningCleanly(true);
+    onClose();
+  });
 
   // Web Speech API setup using the deduplicated index tracking pattern
   useEffect(() => {
@@ -500,6 +493,7 @@ export const VoiceEntryModal: React.FC<VoiceEntryModalProps> = ({
     <AnimatePresence>
       {isOpen && (
         <motion.div
+          ref={dialogRef}
           id={`voice-entry-modal-${mode}`}
           dir={isRtl ? 'rtl' : 'ltr'}
           {...presetProps('fullscreen')}
@@ -647,7 +641,10 @@ export const VoiceEntryModal: React.FC<VoiceEntryModalProps> = ({
 
                   {/* Unconfigured AI helper notice or runtime AI error */}
                   {(!aiConfigured || aiError) && (
-                    <div className="p-4 rounded-2xl bg-warning-soft border border-warning-border space-y-2.5 text-xs sm:text-sm text-warning">
+                    <div
+                      role="alert"
+                      className="p-4 rounded-2xl bg-warning-soft border border-warning-border space-y-2.5 text-xs sm:text-sm text-warning"
+                    >
                       <div className="flex items-start gap-2.5">
                         <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-warning" />
                         <div className="space-y-1 flex-1">

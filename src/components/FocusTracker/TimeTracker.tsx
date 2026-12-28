@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
+import { useDialog } from '../common/useDialog';
 import {
   Play,
   Square,
@@ -248,29 +249,23 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
     onConsumeLaunchRequest?.();
   }, [launchRequest, spaceMap, taskMap, onConsumeLaunchRequest]);
 
-  // Escape key handling for modals
+  const taskDialogRef = useDialog<HTMLFormElement>(isTaskModalOpen, () => setIsTaskModalOpen(false));
+  const newSpaceDialogRef = useDialog<HTMLFormElement>(isNewSpaceModalOpen, () => setIsNewSpaceModalOpen(false));
+  const manualDialogRef = useDialog<HTMLFormElement>(isManualModalOpen, () => setIsManualModalOpen(false));
+  const editLogDialogRef = useDialog<HTMLFormElement>(Boolean(editingLog), () => setEditingLog(null));
+
+  // Escape key handling for delete confirm modals
   useEffect(() => {
-    const hasOpenModal =
-      isTaskModalOpen ||
-      isNewSpaceModalOpen ||
-      isManualModalOpen ||
-      Boolean(editingLog) ||
-      Boolean(taskToDelete) ||
-      Boolean(logToDelete);
-    if (!hasOpenModal) return;
+    if (!taskToDelete && !logToDelete) return;
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
       if (logToDelete) setLogToDelete(null);
       else if (taskToDelete) setTaskToDelete(null);
-      else if (editingLog) setEditingLog(null);
-      else if (isManualModalOpen) setIsManualModalOpen(false);
-      else if (isNewSpaceModalOpen) setIsNewSpaceModalOpen(false);
-      else if (isTaskModalOpen) setIsTaskModalOpen(false);
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isTaskModalOpen, isNewSpaceModalOpen, isManualModalOpen, editingLog, taskToDelete, logToDelete]);
+  }, [taskToDelete, logToDelete]);
 
   // Sync modal state with app for FAB animation
   useEffect(() => {
@@ -1593,6 +1588,7 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
                 handleSaveTaskModal(e);
               }}
               {...presetProps('dialog')}
+              ref={taskDialogRef}
               className="w-full max-w-lg max-h-[90vh] overflow-y-auto p-5 sm:p-6 rounded-card bg-surface-raised dark:bg-surface border border-line dark:border-line shadow-2xl space-y-5"
               role="dialog"
               aria-modal="true"
@@ -1742,6 +1738,7 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
                 handleCreateSpace();
               }}
               {...presetProps('dialog')}
+              ref={newSpaceDialogRef}
               className="w-full max-w-lg max-h-[90vh] overflow-y-auto p-5 sm:p-6 rounded-card bg-surface-raised dark:bg-surface border border-line dark:border-line shadow-2xl space-y-5"
               role="dialog"
               aria-modal="true"
@@ -1965,6 +1962,7 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
                 handleSaveManualLog();
               }}
               {...presetProps('dialog')}
+              ref={manualDialogRef}
               className="w-full max-w-md p-6 rounded-card bg-surface-raised dark:bg-surface border border-line dark:border-line shadow-2xl space-y-5 max-h-[92vh] overflow-y-auto"
               role="dialog"
               aria-modal="true"
@@ -2213,6 +2211,7 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({
                 handleSaveEditLog();
               }}
               {...presetProps('dialog')}
+              ref={editLogDialogRef}
               className="w-full max-w-md p-6 rounded-card bg-surface-raised dark:bg-surface border border-line dark:border-line shadow-2xl space-y-5 max-h-[92vh] overflow-y-auto"
               role="dialog"
               aria-modal="true"

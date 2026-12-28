@@ -1,9 +1,10 @@
-import React, { useEffect } from 'react';
+import React from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { PenLine, Mic, ChevronRight } from 'lucide-react';
 import { soundEngine } from '../../utils/audioSynth';
 import { useI18n } from '../../utils/i18n';
 import { presetProps } from '../../utils/motion';
+import { useDialog } from './useDialog';
 
 interface AddEntryModeChooserProps {
   isOpen: boolean;
@@ -21,17 +22,7 @@ export const AddEntryModeChooser: React.FC<AddEntryModeChooserProps> = ({
   onSelectVoice,
 }) => {
   const { t } = useI18n();
-
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
+  const dialogRef = useDialog<HTMLDivElement>(isOpen, onClose);
 
   // Bottom-anchored on phones (slides up), centered dialog from `sm` up.
   const isBottomSheet =
@@ -45,6 +36,7 @@ export const AddEntryModeChooser: React.FC<AddEntryModeChooserProps> = ({
     <AnimatePresence>
       {isOpen && (
         <div
+          ref={dialogRef}
           className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4"
           role="dialog"
           aria-modal="true"

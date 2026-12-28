@@ -33,6 +33,7 @@ import { MaterialExpressiveTimePicker } from '../common/MaterialExpressiveTimePi
 import { SpaceItemPicker } from '../common/SpaceItemPicker';
 import { FADE_TRANSITION, FAST_FADE, presetProps } from '../../utils/motion';
 import { FloatingInput } from '../common/FloatingField';
+import { useDialog } from '../common/useDialog';
 
 interface AddHabitModalProps {
   isOpen: boolean;
@@ -110,16 +111,7 @@ export const AddHabitModal: React.FC<AddHabitModalProps> = ({
     }
   }, [isOpen, currentStepId]);
 
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
+  const dialogRef = useDialog<HTMLDivElement>(isOpen, onClose);
 
   const dayOptions = getWeekDayOptions(language);
   const weekdayPresetDays = getWeekdayPresetDays(language);
@@ -231,6 +223,7 @@ export const AddHabitModal: React.FC<AddHabitModalProps> = ({
     <AnimatePresence>
       {isOpen && (
         <motion.div
+          ref={dialogRef}
           id="habit-modal-fullscreen"
           dir={isRtl ? 'rtl' : 'ltr'}
           {...presetProps('fullscreen')}

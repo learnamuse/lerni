@@ -256,7 +256,7 @@ export const JournalCalendar: React.FC<JournalCalendarProps> = ({
                     {meta.events > 0 && (
                       <span
                         className={`w-1.5 h-1.5 rounded-full ${
-                          isSelected ? 'bg-accent-fg' : 'bg-blue-500'
+                          isSelected ? 'bg-accent-fg' : 'bg-calendar-event'
                         }`}
                         title={t('calendar.eventsCountTooltip', '{count} event(s)').replace(
                           '{count}',
@@ -268,7 +268,7 @@ export const JournalCalendar: React.FC<JournalCalendarProps> = ({
                     {meta.notes > 0 && (
                       <span
                         className={`w-1.5 h-1.5 rounded-full ${
-                          isSelected ? 'bg-accent-fg' : 'bg-purple-500'
+                          isSelected ? 'bg-accent-fg' : 'bg-calendar-note'
                         }`}
                         title={t('calendar.notesCountTooltip', '{count} note(s)').replace(
                           '{count}',
@@ -296,10 +296,10 @@ export const JournalCalendar: React.FC<JournalCalendarProps> = ({
             <span className="w-2 h-2 rounded-full bg-accent-text dark:bg-accent" aria-hidden="true" /> {t('calendar.legendComplete', 'Complete')}
           </span>
           <span className="flex items-center gap-1">
-            <span className="w-2 h-2 rounded-full bg-blue-500" aria-hidden="true" /> {t('calendar.legendEvent', 'Event')}
+            <span className="w-2 h-2 rounded-full bg-calendar-event" aria-hidden="true" /> {t('calendar.legendEvent', 'Event')}
           </span>
           <span className="flex items-center gap-1">
-            <span className="w-2 h-2 rounded-full bg-purple-500" aria-hidden="true" /> {t('calendar.legendNote', 'Note')}
+            <span className="w-2 h-2 rounded-full bg-calendar-note" aria-hidden="true" /> {t('calendar.legendNote', 'Note')}
           </span>
         </div>
 

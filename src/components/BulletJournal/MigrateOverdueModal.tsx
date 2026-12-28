@@ -28,6 +28,7 @@ import {
 import { getLocalizedTaskTitle } from '../UnstickModal';
 import { MaterialExpressiveDatePicker } from '../common/MaterialExpressiveDatePicker';
 import { FADE_TRANSITION, presetProps } from '../../utils/motion';
+import { useDialog } from '../common/useDialog';
 
 interface MigrateOverdueModalProps {
   isOpen: boolean;
@@ -96,19 +97,11 @@ export const MigrateOverdueModal: React.FC<MigrateOverdueModalProps> = ({
     };
   }, [isOpen]);
 
-  // Escape key closes modal (unless a child date picker dialog is open)
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        if (document.querySelector('[data-datepicker-open="true"]')) return;
-        soundEngine.playPop();
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
+  const dialogRef = useDialog<HTMLDivElement>(isOpen, () => {
+    if (document.querySelector('[data-datepicker-open="true"]')) return;
+    soundEngine.playPop();
+    onClose();
+  });
 
   // Lookup map for linked Work/Study items
   const spaceItemMap = useMemo(() => {
@@ -168,6 +161,7 @@ export const MigrateOverdueModal: React.FC<MigrateOverdueModalProps> = ({
     <AnimatePresence>
       {isOpen && (
         <motion.div
+          ref={dialogRef}
           id="migrate-overdue-fullscreen"
           {...presetProps('fullscreen')}
           dir={isRtl ? 'rtl' : 'ltr'}
