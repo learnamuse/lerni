@@ -928,7 +928,7 @@ export async function optimizeDailySchedule(params: GenerateScheduleParams): Pro
   } = params;
 
   // Filter relevant journal entries for target date (plus uncompleted priority backlog if enabled)
-  const targetDayEntries = entries.filter((e) => e.date === targetDate);
+  const targetDayEntries = entries.filter((e) => e.date === targetDate && e.status === 'open');
   const backlogEntries = includeBacklog
     ? entries.filter(
         (e) =>
@@ -1680,7 +1680,7 @@ export function buildChatbotPlanningPrompt(params: GenerateScheduleParams, lang:
     includeStarterSteps = false,
   } = params;
 
-  const targetDayEntries = entries.filter((e) => e.date === targetDate);
+  const targetDayEntries = entries.filter((e) => e.date === targetDate && e.status === 'open');
   const backlogEntries = includeBacklog
     ? entries.filter(
         (e) =>

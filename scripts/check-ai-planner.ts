@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { AiResponseError, optimizeDailySchedule } from '../src/utils/aiScheduler';
+import { AiResponseError, buildChatbotPlanningPrompt, optimizeDailySchedule } from '../src/utils/aiScheduler';
 
 const prefs: any = {
   aiProvider: 'openrouter',
@@ -42,7 +42,8 @@ function jsonResponse(body: unknown, status = 200, headers: Record<string, strin
 
 async function runPlanner(
   responses: Array<Response | (() => Response)>,
-  extraPrefs: Record<string, unknown> = {}
+  extraPrefs: Record<string, unknown> = {},
+  entries: any[] = []
 ) {
   const calls: any[] = [];
   const originalFetch = globalThis.fetch;
@@ -54,7 +55,7 @@ async function runPlanner(
   try {
     const result = await optimizeDailySchedule({
       targetDate: '2026-12-28',
-      entries: [],
+      entries,
       habits: [],
       focusSessions: [],
       prefs: { ...prefs, ...extraPrefs },
@@ -140,6 +141,29 @@ async function main() {
     assert.equal(err.code, 'RATE_LIMIT');
     assert.match(err.message, /OpenRouter rate limit reached \(429\)/);
     assert.match(err.message, /30s/);
+  }
+
+  // Completed or migrated entries on the target day must not be scheduled again.
+  {
+    const entries = [
+      { id: 'open-1', date: '2026-12-28', type: 'task', status: 'open', content: 'Open task', energyCost: 'medium', createdAt: 0 },
+      { id: 'done-1', date: '2026-12-28', type: 'task', status: 'completed', content: 'Finished task', energyCost: 'medium', createdAt: 0 },
+      { id: 'moved-1', date: '2026-12-28', type: 'task', status: 'migrated', content: 'Migrated task', energyCost: 'medium', createdAt: 0 },
+    ];
+    const { calls } = await runPlanner([jsonResponse(validSchedule)], {}, entries);
+    const promptPayload = calls[0].messages[1].content;
+    assert.match(promptPayload, /Open task/);
+    assert.doesNotMatch(promptPayload, /Finished task|Migrated task/);
+
+    const prompt = buildChatbotPlanningPrompt({
+      targetDate: '2026-12-28',
+      entries,
+      habits: [],
+      focusSessions: [],
+      prefs,
+    } as any, 'en');
+    assert.match(prompt, /Open task/);
+    assert.doesNotMatch(prompt, /Finished task|Migrated task/);
   }
 
   console.log('AI planner checks passed');
