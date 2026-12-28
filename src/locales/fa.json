@@ -121,6 +121,7 @@
   "planner.errorCorruptedResponse": "پاسخ مدل هوش مصنوعی نامعتبر یا ناقص بود. هیچ برنامه‌ای تولید نشد.",
   "planner.errorTokenLimit": "مدل پیش از تکمیل پاسخ با محدودیت توکن خروجی روبه‌رو شد. تسک‌های کمتر یا مدل دیگری را امتحان کنید.",
   "planner.errorContentFilter": "پاسخ توسط فیلتر ایمنی سرویس‌دهنده مسدود شد.",
+  "planner.errorRateLimit": "محدودیت نرخ OpenRouter (خطای 429). کمی صبر کنید و دوباره تلاش کنید.",
   "planner.starterStepsEmptyError": "مدل هوش مصنوعی پاسخ خالی برای گام‌های شروع برگرداند. دوباره تلاش کنید.",
   "planner.starterStepsCorruptedError": "خواندن گام‌های شروع از پاسخ هوش مصنوعی ممکن نشد. دوباره تلاش کنید.",
   "planner.starterStepsError": "تولید گام‌های شروع انجام نشد. لطفاً دوباره تلاش کنید.",

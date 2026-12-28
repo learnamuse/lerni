@@ -330,6 +330,8 @@ export const Planner: React.FC<PlannerProps> = ({
             ? t('planner.errorTokenLimit', 'The AI model ran out of output tokens before finishing. Try fewer tasks or another model.')
             : err.code === 'CONTENT_FILTER'
             ? t('planner.errorContentFilter', 'The response was blocked by the provider safety filter.')
+            : err.code === 'RATE_LIMIT'
+            ? t('planner.errorRateLimit', 'OpenRouter rate limit reached (429). Wait a moment and try again.')
             : err.message || t('planner.genError', 'Could not generate schedule.');
         setErrorMessage(briefMessage);
       } else {
@@ -426,6 +428,8 @@ export const Planner: React.FC<PlannerProps> = ({
             ? t('planner.errorTokenLimit', 'The AI model ran out of output tokens before finishing. Try fewer tasks or another model.')
             : err.code === 'CONTENT_FILTER'
             ? t('planner.errorContentFilter', 'The response was blocked by the provider safety filter.')
+            : err.code === 'RATE_LIMIT'
+            ? t('planner.errorRateLimit', 'OpenRouter rate limit reached (429). Wait a moment and try again.')
             : err.message || t('planner.starterStepsError', 'Could not generate starter steps. Please try again.');
         setStarterStepErrors((prev) => ({
           ...prev,

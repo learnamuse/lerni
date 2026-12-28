@@ -46,6 +46,7 @@ export type AiResponseErrorCode =
   | 'CORRUPTED_RESPONSE'
   | 'TOKEN_LIMIT'
   | 'CONTENT_FILTER'
+  | 'RATE_LIMIT'
   | 'REFUSAL';
 
 export class AiResponseError extends Error {
@@ -79,6 +80,14 @@ export interface OpenAiCompatibleCallOptions {
 
 const MAX_CHATBOT_IMPORT_CHARS = 200_000;
 const DANGEROUS_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+function hasUsableJsonKey(parsed: Record<string, unknown>, key: string): boolean {
+  if (!Object.prototype.hasOwnProperty.call(parsed, key)) return false;
+  const value = parsed[key];
+  if (typeof value === 'string') return value.trim().length > 0;
+  if (Array.isArray(value)) return value.length > 0;
+  return value !== null && value !== undefined;
+}
 
 function extractFirstValidJsonObject(text: string, preferKey?: string, pickLast = false): string | null {
   const candidates: string[] = [];
@@ -123,7 +132,7 @@ function extractFirstValidJsonObject(text: string, preferKey?: string, pickLast 
     try {
       const parsed = JSON.parse(candidate);
       if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        if (preferKey && Object.prototype.hasOwnProperty.call(parsed, preferKey)) {
+        if (preferKey && hasUsableJsonKey(parsed as Record<string, unknown>, preferKey)) {
           return candidate;
         }
         if (fallbackValid === null) fallbackValid = candidate;
@@ -239,11 +248,15 @@ export async function callOpenAiCompatible({
   if (expectJson) {
     payload.response_format = { type: 'json_object' };
   }
+  // OpenRouter Nemotron models reason by default; skip that on first try so JSON output stays fast.
+  if (isOpenRouter && cleanModel.startsWith('nvidia/nemotron')) {
+    payload.reasoning = { enabled: false };
+  }
 
   const deadlineAt = Date.now() + 75_000;
   const getRemainingMs = () => Math.max(0, deadlineAt - Date.now());
   const createSignal = () => {
-    const timeoutMs = Math.min(45_000, Math.max(1_000, getRemainingMs()));
+    const timeoutMs = Math.min(60_000, Math.max(1_000, getRemainingMs()));
     return typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
       ? AbortSignal.timeout(timeoutMs)
       : undefined;
@@ -335,7 +348,12 @@ export async function callOpenAiCompatible({
     if (!key) return true;
     try {
       const parsed = JSON.parse(jsonText);
-      return Boolean(parsed && typeof parsed === 'object' && !Array.isArray(parsed) && Object.prototype.hasOwnProperty.call(parsed, key));
+      return Boolean(
+        parsed &&
+          typeof parsed === 'object' &&
+          !Array.isArray(parsed) &&
+          hasUsableJsonKey(parsed as Record<string, unknown>, key)
+      );
     } catch {
       return false;
     }
@@ -388,13 +406,7 @@ export async function callOpenAiCompatible({
     if (reasoningJson && hasJsonKey(reasoningJson, preferJsonKey)) {
       return { text: reasoningJson, hasValidJson: true };
     }
-    if (finalJson) {
-      return { text: finalJson, hasValidJson: true };
-    }
-    if (reasoningJson) {
-      return { text: reasoningJson, hasValidJson: true };
-    }
-    return { text: finalAnswer, hasValidJson: false };
+    return { text: finalAnswer || finalJson || reasoningJson || '', hasValidJson: false };
   };
 
   const getStopClassification = (data: any): 'refusal' | 'content_filter' | 'token_limit' | null => {
@@ -445,36 +457,80 @@ export async function callOpenAiCompatible({
         usage?.output_tokens_details?.reasoning_tokens ??
         usage?.reasoning_tokens
     );
+    const content = choice?.message?.content;
+    const hasReasoningPart =
+      Array.isArray(content) &&
+      content.some((part: any) => {
+        const type = typeof part?.type === 'string' ? part.type.toLowerCase() : '';
+        return type === 'thinking' || type === 'reasoning' || type === 'redacted_thinking';
+      });
     return (
       Boolean(extractReasoningText(choice, choice?.message)) ||
       (Number.isFinite(reasoningTokens) && reasoningTokens > 0) ||
-      Boolean(flattenContentParts(choice?.message?.content, true))
+      hasReasoningPart
     );
   };
 
+  const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+  const parseRetryAfterMs = (response: Response): number | null => {
+    const raw = response.headers.get('retry-after')?.trim();
+    if (!raw) return null;
+    const seconds = Number(raw);
+    if (Number.isFinite(seconds)) return Math.max(0, seconds * 1000);
+    const dateMs = Date.parse(raw);
+    return Number.isFinite(dateMs) ? Math.max(0, dateMs - Date.now()) : null;
+  };
+
   const postCompletion = async (bodyPayload: Record<string, unknown>): Promise<Response> => {
-    try {
-      return await fetch(endpoint, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify(bodyPayload),
-        signal: createSignal(),
-      });
-    } catch (networkErr: any) {
-      if (isLocalEndpoint(endpoint)) {
+    for (let attempt = 0; ; attempt += 1) {
+      let response: Response;
+      try {
+        response = await fetch(endpoint, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify(bodyPayload),
+          signal: createSignal(),
+        });
+      } catch (networkErr: any) {
+        if (isLocalEndpoint(endpoint)) {
+          throw new Error(
+            `Could not connect to local model at ${parsedUrl.origin}. Make sure your local server (Ollama, LM Studio, etc.) is running and CORS allows connections.`
+          );
+        }
         throw new Error(
-          `Could not connect to local model at ${parsedUrl.origin}. Make sure your local server (Ollama, LM Studio, etc.) is running and CORS allows connections.`
+          `Network error calling AI endpoint (${parsedUrl.origin}): ${networkErr?.message || 'Request failed'}`
         );
       }
-      throw new Error(
-        `Network error calling AI endpoint (${parsedUrl.origin}): ${networkErr?.message || 'Request failed'}`
-      );
+
+      if (response.status !== 429) return response;
+
+      const retryAfterMs = parseRetryAfterMs(response);
+      const waitMs = Math.max(500, retryAfterMs ?? 2_000 * (attempt + 1));
+      if (attempt >= 2 || waitMs > 10_000 || waitMs + 4_000 > getRemainingMs()) {
+        const waitHint =
+          retryAfterMs !== null
+            ? ` Try again in about ${Math.max(1, Math.ceil(retryAfterMs / 1000))}s.`
+            : ' Wait a moment and try again.';
+        throw new AiResponseError(
+          'RATE_LIMIT',
+          `${isOpenRouter ? 'OpenRouter' : 'AI provider'} rate limit reached (429).${waitHint}`
+        );
+      }
+      await sleep(waitMs);
+    }
+  };
+
+  const postCompletionSoft = async (bodyPayload: Record<string, unknown>): Promise<Response | null> => {
+    try {
+      return await postCompletion(bodyPayload);
+    } catch (err) {
+      if (err instanceof AiResponseError && err.code === 'RATE_LIMIT') throw err;
+      return null;
     }
   };
 
   const needsRetry = (extracted: { text: string; hasValidJson: boolean }, currentData: any): boolean =>
-    !hasRefusalOrFilter(currentData) &&
-    (!extracted.text || (expectJson && !extracted.hasValidJson && hasReasoningOutput(currentData)));
+    !hasRefusalOrFilter(currentData) && (!extracted.text || (expectJson && !extracted.hasValidJson));
 
   const getReasoningFallbackPatches = (): Array<Record<string, unknown>> => {
     if (isOpenRouter) {
@@ -506,7 +562,7 @@ export async function callOpenAiCompatible({
     getRemainingMs() >= 4_000
   ) {
     delete payload.response_format;
-    const retry = await postCompletion(payload).catch(() => null);
+    const retry = await postCompletionSoft(payload);
     if (retry) {
       response = retry;
     }
@@ -530,7 +586,7 @@ export async function callOpenAiCompatible({
     getRemainingMs() >= 4_000
   ) {
     delete payload.response_format;
-    const retryRes = await postCompletion(payload).catch(() => null);
+    const retryRes = await postCompletionSoft(payload);
     if (retryRes && retryRes.ok) {
       const retryData: any = await retryRes.json().catch(() => ({}));
       const retryExtracted = extractRawText(retryData);
@@ -548,9 +604,16 @@ export async function callOpenAiCompatible({
   if (needsRetry(extracted, data) && getRemainingMs() >= 4_000) {
     for (const patch of getReasoningFallbackPatches()) {
       if (getRemainingMs() < 4_000) break;
+      if (
+        Object.entries(patch).every(
+          ([key, value]) => JSON.stringify(payload[key]) === JSON.stringify(value)
+        )
+      ) {
+        continue;
+      }
       const retryPayload: Record<string, unknown> = { ...payload, ...patch };
       delete retryPayload.response_format;
-      const retryRes = await postCompletion(retryPayload).catch(() => null);
+      const retryRes = await postCompletionSoft(retryPayload);
       if (!retryRes) break;
       if (!retryRes.ok) {
         // Only try the alternate parameter name if the endpoint rejected this one.
@@ -565,8 +628,7 @@ export async function callOpenAiCompatible({
       } else if (!extracted.text && (!hasStrongDiagnostic(data) || hasStrongDiagnostic(retryData))) {
         data = retryData;
       }
-      // Endpoint accepted the request cleanly; don't issue additional duplicate calls.
-      break;
+      if (retryExtracted.text && (!expectJson || retryExtracted.hasValidJson)) break;
     }
   }
 

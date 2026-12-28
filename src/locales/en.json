@@ -121,6 +121,7 @@
   "planner.errorCorruptedResponse": "The AI model returned an invalid or corrupted schedule. No schedule was generated.",
   "planner.errorTokenLimit": "The AI model ran out of output tokens before finishing. Try fewer tasks or another model.",
   "planner.errorContentFilter": "The response was blocked by the provider safety filter.",
+  "planner.errorRateLimit": "OpenRouter rate limit reached (429). Wait a moment and try again.",
   "planner.starterStepsEmptyError": "The AI model returned an empty response for starter steps. Try again.",
   "planner.starterStepsCorruptedError": "Could not read starter steps from the AI model. Try again.",
   "planner.starterStepsError": "Could not generate starter steps. Please try again.",

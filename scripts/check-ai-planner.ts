@@ -1,0 +1,151 @@
+import assert from 'node:assert/strict';
+import { AiResponseError, optimizeDailySchedule } from '../src/utils/aiScheduler';
+
+const prefs: any = {
+  aiProvider: 'openrouter',
+  openRouterApiKey: 'test-key',
+  openRouterModel: 'nvidia/nemotron-3.5-super-vl:free',
+  currentEnergy: 'medium',
+  sensoryState: 'balanced',
+  chronotype: 'balanced',
+};
+
+const validSchedule = {
+  choices: [
+    {
+      finish_reason: 'stop',
+      message: {
+        content: JSON.stringify({
+          scheduleBlocks: [
+            {
+              id: 'block-1',
+              startTime: '09:00',
+              endTime: '09:25',
+              title: 'Test task',
+              type: 'task',
+              energyDemand: 'medium',
+              durationMinutes: 25,
+            },
+          ],
+        }),
+      },
+    },
+  ],
+};
+
+function jsonResponse(body: unknown, status = 200, headers: Record<string, string> = {}) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json', ...headers },
+  });
+}
+
+async function runPlanner(
+  responses: Array<Response | (() => Response)>,
+  extraPrefs: Record<string, unknown> = {}
+) {
+  const calls: any[] = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (async (_url: string, init: any) => {
+    calls.push(JSON.parse(init.body));
+    const next = responses[Math.min(calls.length - 1, responses.length - 1)];
+    return typeof next === 'function' ? next() : next;
+  }) as any;
+  try {
+    const result = await optimizeDailySchedule({
+      targetDate: '2026-12-28',
+      entries: [],
+      habits: [],
+      focusSessions: [],
+      prefs: { ...prefs, ...extraPrefs },
+    } as any);
+    return { result, calls };
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+}
+
+async function expectRateLimit(responses: Array<Response | (() => Response)>, extraPrefs: Record<string, unknown> = {}) {
+  try {
+    await runPlanner(responses, extraPrefs);
+  } catch (err) {
+    return err;
+  }
+  throw new Error('Expected planner to throw');
+}
+
+async function main() {
+  // Empty JSON object is not a usable schedule. Planner must retry, not accept it.
+  {
+    const { result, calls } = await runPlanner([
+      jsonResponse({ choices: [{ finish_reason: 'stop', message: { content: '{}' } }] }),
+      jsonResponse(validSchedule),
+    ]);
+    assert.equal(calls.length, 2);
+    assert.deepEqual(calls[0].reasoning, { enabled: false });
+    assert.equal(result.plan.scheduleBlocks.length, 1);
+  }
+
+  // First reasoning-off retry accepted but still empty: planner must try effort=low next.
+  {
+    const { result, calls } = await runPlanner(
+      [
+        jsonResponse({
+          choices: [{ finish_reason: 'stop', message: { content: '', reasoning: 'thinking' } }],
+        }),
+        jsonResponse({
+          choices: [{ finish_reason: 'stop', message: { content: '', reasoning: 'still thinking' } }],
+        }),
+        jsonResponse(validSchedule),
+      ],
+      { openRouterModel: 'google/gemma-4-26b-a4b-it:free' }
+    );
+    assert.equal(calls.length, 3);
+    assert.equal(calls[0].reasoning, undefined);
+    assert.deepEqual(calls[1].reasoning, { enabled: false });
+    assert.deepEqual(calls[2].reasoning, { effort: 'low' });
+    assert.equal(result.plan.scheduleBlocks.length, 1);
+  }
+
+  // Nemotron already starts with reasoning disabled, so do not burn a duplicate retry with the same patch.
+  {
+    const { result, calls } = await runPlanner([
+      jsonResponse({
+        choices: [{ finish_reason: 'stop', message: { content: '', reasoning: 'thinking' } }],
+      }),
+      jsonResponse(validSchedule),
+    ]);
+    assert.equal(calls.length, 2);
+    assert.deepEqual(calls[0].reasoning, { enabled: false });
+    assert.deepEqual(calls[1].reasoning, { effort: 'low' });
+    assert.equal(result.plan.scheduleBlocks.length, 1);
+  }
+
+  // 429 with short Retry-After is retried.
+  {
+    const { result, calls } = await runPlanner([
+      jsonResponse({ error: { message: 'rate limited' } }, 429, { 'Retry-After': '0' }),
+      jsonResponse(validSchedule),
+    ]);
+    assert.equal(calls.length, 2);
+    assert.equal(result.plan.scheduleBlocks.length, 1);
+  }
+
+  // 429 with long Retry-After stops immediately with a clear rate-limit error.
+  {
+    const err = await expectRateLimit([
+      jsonResponse({ error: { message: 'rate limited' } }, 429, { 'Retry-After': '30' }),
+    ]);
+    assert.ok(err instanceof AiResponseError);
+    assert.equal(err.code, 'RATE_LIMIT');
+    assert.match(err.message, /OpenRouter rate limit reached \(429\)/);
+    assert.match(err.message, /30s/);
+  }
+
+  console.log('AI planner checks passed');
+}
+
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

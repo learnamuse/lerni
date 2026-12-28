@@ -11,7 +11,8 @@
     "clean": "rm -rf dist",
     "lint": "tsc --noEmit",
     "test:sync": "tsx scripts/check-sync.ts",
-    "test:i18n": "tsx scripts/check-i18n.ts"
+    "test:i18n": "tsx scripts/check-i18n.ts",
+    "test:ai": "tsx scripts/check-ai-planner.ts"
   },
   "dependencies": {
     "@fontsource-variable/vazirmatn": "^5.3.1",
