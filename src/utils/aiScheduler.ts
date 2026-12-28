@@ -240,7 +240,7 @@ export async function callOpenAiCompatible({
     payload.response_format = { type: 'json_object' };
   }
 
-  const deadlineAt = Date.now() + 60_000;
+  const deadlineAt = Date.now() + 75_000;
   const getRemainingMs = () => Math.max(0, deadlineAt - Date.now());
   const createSignal = () => {
     const timeoutMs = Math.min(45_000, Math.max(1_000, getRemainingMs()));
@@ -520,8 +520,15 @@ export async function callOpenAiCompatible({
 
   let extracted = extractRawText(data);
 
-  // Some providers/models accept response_format with HTTP 200 but return empty content.
-  if (needsRetry(extracted, data) && expectJson && payload.response_format && getRemainingMs() >= 4_000) {
+  // If the response already showed reasoning activity, skip the standalone drop-response_format retry
+  // and go straight to disabling reasoning (without response_format) so we don't burn the time budget thinking twice.
+  if (
+    needsRetry(extracted, data) &&
+    expectJson &&
+    payload.response_format &&
+    !hasReasoningOutput(data) &&
+    getRemainingMs() >= 4_000
+  ) {
     delete payload.response_format;
     const retryRes = await postCompletion(payload).catch(() => null);
     if (retryRes && retryRes.ok) {
@@ -568,6 +575,21 @@ export async function callOpenAiCompatible({
     const choice = data?.choices?.[0];
     const refusal = typeof choice?.message?.refusal === 'string' ? choice.message.refusal.trim() : '';
     const stopClass = getStopClassification(data);
+    console.warn('AI empty response diagnostics:', {
+      provider: parsedUrl.hostname,
+      model: cleanModel,
+      expectJson,
+      finishReason: choice?.finish_reason ?? null,
+      stopReason: data?.stop_reason ?? null,
+      status: data?.status ?? null,
+      hasReasoning: hasReasoningOutput(data),
+      reasoningTokens:
+        data?.usage?.completion_tokens_details?.reasoning_tokens ??
+        data?.usage?.output_tokens_details?.reasoning_tokens ??
+        data?.usage?.reasoning_tokens ??
+        null,
+      completionTokens: data?.usage?.completion_tokens ?? data?.usage?.output_tokens ?? null,
+    });
     if (stopClass === 'refusal') {
       throw new AiResponseError('REFUSAL', refusal || 'AI model refused to answer this request.');
     }
@@ -879,34 +901,25 @@ export async function optimizeDailySchedule(params: GenerateScheduleParams): Pro
     : '';
 
   const starterStepsPrinciple = includeStarterSteps
-    ? '2. LOW INITIATION FRICTION: For EVERY non-break task or habit block, break down the initiation barrier with 2-3 extremely small, ultra-clear micro starter steps (<2 minutes each, e.g., "Open tab and log in", "Write first bullet point").'
-    : '2. CONCISE BLOCKS: Do NOT generate microStarterSteps during planning; the user generates them on demand when ready to start a task.';
+    ? 'Include 2-3 microStarterSteps (<2m each) for each non-break block.'
+    : 'Omit microStarterSteps.';
 
-  const systemInstruction = `You are Lerni's Intelligent Executive Function & Energy-Aware Schedule Planner.
-Your purpose is to synthesize a user's Bullet Journal tasks, recurring habits, and real-time neurodivergent energy patterns to create an empowering, realistic daily time-blocked schedule.
+  const systemInstruction = `You are a daily schedule builder API for an executive-function app (ADHD-friendly).
+Output ONLY a raw valid JSON object. No prose, no markdown fences, no commentary.
 
-CRITICAL NEURODIVERGENT (ADHD / EXECUTIVE FUNCTION) PRINCIPLES:
-1. ENERGY MATCHING: Match demanding/high cognitive load tasks (high energy) with peak predicted energy periods. Never stack two high-energy tasks back-to-back without a buffer or restorative break.
-${starterStepsPrinciple}
-3. REALISTIC PACING: Respect the user's current sensory state (${sensoryState}) and current energy (${currentEnergy}). If the user is overwhelmed or low energy, schedule generous transitions, gentle warm-ups, and keep task durations shorter (15-25m).
-4. CHRONOTYPE & DAY BOUNDS: Align with chronotype '${chronotype}' between ${dayStartTime} and ${dayEndTime}.
-5. BUFFER & RESTORATIVE BLOCKS: Include sensory rest / somatic resets / hydration pauses between focused blocks.
-6. PRESERVE FIXED TIMES & HABITS: If a Journal entry or Habit has a designated 'time' (e.g. 08:00 for morning routine or 14:00 for doctor appointment), anchor it at that exact time and schedule other tasks around it. Respect each Habit's designated 'durationMinutes' and time bucket (morning, midday, evening, anytime) when creating schedule blocks.
-7. ${constraintNote}${customInstructionNote}`;
+Rules:
+- Stay between ${dayStartTime} and ${dayEndTime}; match chronotype '${chronotype}', pace '${pace}', energy '${currentEnergy}', sensory '${sensoryState}'.
+- Never stack two high-energy tasks back-to-back without a short break or micro_reset.
+- Keep fixed 'time' entries and habits anchored; respect habit 'durationMinutes' and 'timeBucket'.
+- Keep 'executiveRationale' very brief (<=12 words).
+- ${starterStepsPrinciple}
+- ${constraintNote}${customInstructionNote}`;
 
   const starterStepsSchemaField = includeStarterSteps
-    ? `\n      "microStarterSteps": ["Tiny step 1 (<2m)", "Tiny step 2 (<2m)"],`
+    ? '\n      "microStarterSteps": ["step 1", "step 2"],'
     : '';
-  const jsonSchemaInstruction = `
-Return ONLY a valid JSON object matching this exact structure (no markdown fences, no commentary):
+  const jsonSchemaInstruction = `Schema:
 {
-  "summary": "string (1-2 sentence overview)",
-  "predictedEnergyRhythm": {
-    "morning": "low | medium | high",
-    "afternoon": "low | medium | high",
-    "evening": "low | medium | high",
-    "rhythmNote": "string"
-  },
   "scheduleBlocks": [
     {
       "id": "block-1",
@@ -917,13 +930,10 @@ Return ONLY a valid JSON object matching this exact structure (no markdown fence
       "energyDemand": "low | medium | high",
       "durationMinutes": 25,
       "bujoEntryId": "string or empty",
-      "executiveRationale": "string",${starterStepsSchemaField}
+      "executiveRationale": "short reason",${starterStepsSchemaField}
       "isBreak": false
     }
-  ],
-  "pacingAdvice": ["tip 1", "tip 2", "tip 3"],
-  "totalFocusMinutes": 120,
-  "totalBreakMinutes": 45
+  ]
 }`;
 
   const promptPayload = {
@@ -1016,7 +1026,7 @@ Return ONLY a valid JSON object matching this exact structure (no markdown fence
       model: customModel,
       apiVersion,
       systemInstruction: `${systemInstruction}\n${jsonSchemaInstruction}`,
-      userPrompt: `Analyze these tasks and energy patterns to construct the optimal daily schedule:\n${JSON.stringify(promptPayload, null, 2)}`,
+      userPrompt: JSON.stringify(promptPayload),
       expectJson: true,
       preferJsonKey: 'scheduleBlocks',
     });
@@ -1032,7 +1042,7 @@ Return ONLY a valid JSON object matching this exact structure (no markdown fence
       apiKey: orKey,
       model: prefs.openRouterModel?.trim() || DEFAULT_OPENROUTER_MODEL,
       systemInstruction: `${systemInstruction}\n${jsonSchemaInstruction}`,
-      userPrompt: `Analyze these tasks and energy patterns to construct the optimal daily schedule:\n${JSON.stringify(promptPayload, null, 2)}`,
+      userPrompt: JSON.stringify(promptPayload),
       expectJson: true,
       preferJsonKey: 'scheduleBlocks',
     });
@@ -1054,6 +1064,36 @@ Return ONLY a valid JSON object matching this exact structure (no markdown fence
     );
   }
 
+  const normalizedBlocks: ScheduleBlock[] = validBlocks.map((b: any, idx: number) => {
+    const isBreak = Boolean(b.isBreak || b.type === 'break' || b.type === 'micro_reset');
+    const rawDur = Number(b.durationMinutes);
+    const duration = Number.isFinite(rawDur) ? Math.max(5, Math.min(720, Math.round(rawDur))) : 25;
+    return {
+      id: String(b.id || `block-${idx + 1}`).slice(0, 100),
+      startTime: normalizeTimeHHmm(b.startTime) || '09:00',
+      endTime: normalizeTimeHHmm(b.endTime) || '09:30',
+      title: String(b.title).trim().slice(0, 240),
+      type: validBlockTypes.includes(b.type) ? b.type : (isBreak ? 'break' : 'task'),
+      energyDemand: (validEnergy.includes(b.energyDemand) ? b.energyDemand : 'medium') as EnergyLevel,
+      durationMinutes: duration,
+      bujoEntryId: typeof b.bujoEntryId === 'string' && b.bujoEntryId.trim() ? b.bujoEntryId.trim().slice(0, 100) : undefined,
+      executiveRationale: String(b.executiveRationale || 'Strategically scheduled for your cognitive flow.').slice(0, 600),
+      microStarterSteps:
+        includeStarterSteps && Array.isArray(b.microStarterSteps) && b.microStarterSteps.length > 0
+          ? b.microStarterSteps.slice(0, 10).map((s: any) => String(s).slice(0, 240)).filter(Boolean)
+          : [],
+      isBreak,
+      completed: false,
+    };
+  });
+
+  const computedFocusMinutes = normalizedBlocks
+    .filter((b) => !b.isBreak)
+    .reduce((sum, b) => sum + b.durationMinutes, 0);
+  const computedBreakMinutes = normalizedBlocks
+    .filter((b) => b.isBreak)
+    .reduce((sum, b) => sum + b.durationMinutes, 0);
+
   const plan: DayPlan = {
     date: normalizeDateYYYYMMDD(targetDate, getTodayKey()),
     summary: String(scheduleData?.summary || 'Optimized energy-aware daily schedule created.').slice(0, 1000),
@@ -1063,33 +1103,12 @@ Return ONLY a valid JSON object matching this exact structure (no markdown fence
       evening: validEnergy.includes(scheduleData?.predictedEnergyRhythm?.evening) ? scheduleData.predictedEnergyRhythm.evening : 'low',
       rhythmNote: String(scheduleData?.predictedEnergyRhythm?.rhythmNote || 'Standard executive distribution curve.').slice(0, 600),
     },
-    scheduleBlocks: validBlocks.map((b: any, idx: number) => {
-      const isBreak = Boolean(b.isBreak || b.type === 'break' || b.type === 'micro_reset');
-      const rawDur = Number(b.durationMinutes);
-      const duration = Number.isFinite(rawDur) ? Math.max(5, Math.min(720, Math.round(rawDur))) : 25;
-      return {
-        id: String(b.id || `block-${idx + 1}`).slice(0, 100),
-        startTime: normalizeTimeHHmm(b.startTime) || '09:00',
-        endTime: normalizeTimeHHmm(b.endTime) || '09:30',
-        title: String(b.title).trim().slice(0, 240),
-        type: validBlockTypes.includes(b.type) ? b.type : (isBreak ? 'break' : 'task'),
-        energyDemand: (validEnergy.includes(b.energyDemand) ? b.energyDemand : 'medium') as EnergyLevel,
-        durationMinutes: duration,
-        bujoEntryId: typeof b.bujoEntryId === 'string' && b.bujoEntryId.trim() ? b.bujoEntryId.trim().slice(0, 100) : undefined,
-        executiveRationale: String(b.executiveRationale || 'Strategically scheduled for your cognitive flow.').slice(0, 600),
-        microStarterSteps:
-          includeStarterSteps && Array.isArray(b.microStarterSteps) && b.microStarterSteps.length > 0
-            ? b.microStarterSteps.slice(0, 10).map((s: any) => String(s).slice(0, 240)).filter(Boolean)
-            : [],
-        isBreak,
-        completed: false,
-      };
-    }),
+    scheduleBlocks: normalizedBlocks,
     pacingAdvice: Array.isArray(scheduleData?.pacingAdvice)
       ? scheduleData.pacingAdvice.slice(0, 15).map((a: any) => String(a).slice(0, 300)).filter(Boolean)
       : ['Pace yourself and take sensory resets between deep focus blocks.'],
-    totalFocusMinutes: Number(scheduleData?.totalFocusMinutes) || 120,
-    totalBreakMinutes: Number(scheduleData?.totalBreakMinutes) || 45,
+    totalFocusMinutes: Number(scheduleData?.totalFocusMinutes) || computedFocusMinutes,
+    totalBreakMinutes: Number(scheduleData?.totalBreakMinutes) || computedBreakMinutes,
     createdAt: Date.now(),
   };
 

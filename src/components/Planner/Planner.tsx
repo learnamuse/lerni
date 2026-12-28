@@ -321,7 +321,9 @@ export const Planner: React.FC<PlannerProps> = ({
         setErrorCode(err.code);
         const briefMessage =
           err.code === 'EMPTY_RESPONSE'
-            ? t('planner.errorEmptyResponse', 'The AI model returned an empty response. No schedule was generated.')
+            ? err.message && err.message !== 'Empty response received from AI model.'
+              ? err.message
+              : t('planner.errorEmptyResponse', 'The AI model returned an empty response. No schedule was generated.')
             : err.code === 'CORRUPTED_RESPONSE'
             ? t('planner.errorCorruptedResponse', 'The AI model returned an invalid or corrupted schedule. No schedule was generated.')
             : err.code === 'TOKEN_LIMIT'
@@ -415,7 +417,9 @@ export const Planner: React.FC<PlannerProps> = ({
       if (err instanceof AiResponseError) {
         const briefMessage =
           err.code === 'EMPTY_RESPONSE'
-            ? t('planner.starterStepsEmptyError', 'The AI model returned an empty response for starter steps. Try again.')
+            ? err.message && err.message !== 'Empty response received from AI model.'
+              ? err.message
+              : t('planner.starterStepsEmptyError', 'The AI model returned an empty response for starter steps. Try again.')
             : err.code === 'CORRUPTED_RESPONSE'
             ? t('planner.starterStepsCorruptedError', 'Could not read starter steps from the AI model. Try again.')
             : err.code === 'TOKEN_LIMIT'
