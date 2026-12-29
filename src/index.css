@@ -3,6 +3,8 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
+  --vv-top: 0px;
+  --vv-bottom: 0px;
   --app-accent: #80D141;
   --app-accent-hover: #72BF36;
   --app-accent-edge: #6EBD32;

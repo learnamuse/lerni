@@ -225,7 +225,7 @@ export const AddBujoModal: React.FC<AddBujoModalProps> = ({
           id="bujo-modal-fullscreen"
           dir={isRtl ? 'rtl' : 'ltr'}
           {...presetProps('fullscreen')}
-          className="fixed inset-0 z-50 w-full h-full bg-canvas-soft dark:bg-canvas text-ink dark:text-ink flex flex-col overflow-hidden text-start"
+          className="fixed inset-x-0 top-[var(--vv-top,0px)] bottom-[var(--vv-bottom,0px)] z-50 w-full bg-canvas-soft dark:bg-canvas text-ink dark:text-ink flex flex-col overflow-hidden text-start"
           role="dialog"
           aria-modal="true"
           aria-label={t('journal.newEntryModalTitle')}
@@ -272,9 +272,9 @@ export const AddBujoModal: React.FC<AddBujoModalProps> = ({
           <form
             id="add-bujo-form"
             onSubmit={handleFormSubmit}
-            className="flex-1 overflow-y-auto overscroll-contain px-4 sm:px-8 py-6 sm:py-10 flex items-center justify-center"
+            className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 sm:px-8 py-4 sm:py-10 flex flex-col items-center"
           >
-            <div className="w-full max-w-lg">
+            <div className="w-full max-w-lg my-auto">
               <AnimatePresence mode="wait">
                 {currentStepId === 'type' && (
                   <motion.div

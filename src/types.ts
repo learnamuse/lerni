@@ -220,6 +220,13 @@ export interface HabitCardFields {
   linkedItem?: boolean;
 }
 
+export interface PlannerCardFields {
+  time: boolean;
+  duration: boolean;
+  energy: boolean;
+  blockType: boolean;
+}
+
 export const DEFAULT_JOURNAL_CARD_FIELDS: JournalCardFields = {
   energy: true,
   time: true,
@@ -234,6 +241,13 @@ export const DEFAULT_HABIT_CARD_FIELDS: HabitCardFields = {
   schedule: true,
   stats: false,
   linkedItem: true,
+};
+
+export const DEFAULT_PLANNER_CARD_FIELDS: PlannerCardFields = {
+  time: true,
+  duration: true,
+  energy: true,
+  blockType: true,
 };
 
 export type SensoryTier = 'calm' | 'playful' | 'minimal';
@@ -253,6 +267,7 @@ export interface UserPreferences {
   soundEffectsEnabled: boolean; // Master toggle for all UI audio effects & clicks
   journalCardFields?: JournalCardFields; // Which fields appear collapsed on Journal cards
   habitCardFields?: HabitCardFields; // Which fields appear collapsed on Habit cards
+  plannerCardFields?: PlannerCardFields; // Which fields appear collapsed on Planner cards
   navOrder?: NavSection[]; // Custom ordered list of navigation sections
   focusTabOrder?: FocusTab[]; // Custom ordered list of Timer tabs ('focus' and 'tracker')
   theme: 'light' | 'dark';

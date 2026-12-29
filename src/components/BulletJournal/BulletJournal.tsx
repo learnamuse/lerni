@@ -10,10 +10,7 @@ import {
   Trash2, 
   Pencil,
   Play, 
-  Filter, 
   Clock,
-  ChevronLeft,
-  ChevronRight,
   CalendarDays,
   CalendarRange,
   ChevronDown,
@@ -42,6 +39,7 @@ import { EditBujoModal } from './EditBujoModal';
 import { MigrateOverdueModal } from './MigrateOverdueModal';
 import { UnstickModal, getLocalizedTaskTitle } from '../UnstickModal';
 import { MaterialExpressiveDatePicker } from '../common/MaterialExpressiveDatePicker';
+import { CompactDateStepper } from '../common/CompactDateStepper';
 import { AddEntryModeChooser } from '../common/AddEntryModeChooser';
 import { VoiceEntryModal } from '../common/VoiceEntryModal';
 import { FADE_TRANSITION, FAST_FADE, COLLAPSE_TRANSITION, triggerCelebration, listItemProps, collapseProps } from '../../utils/motion';
@@ -175,7 +173,7 @@ export const BulletJournal: React.FC<BulletJournalProps> = ({
   // Filter state
   const [activeFilter, setActiveFilter] = useState<'all' | 'task' | 'note' | 'event' | 'priority'>('all');
   const [filterEnergy, setFilterEnergy] = useState<EnergyLevel | null>(null);
-  const [filterSpaceItemId, setFilterSpaceItemId] = useState<string | null>(null);
+  const [filterSpaceItemIds, setFilterSpaceItemIds] = useState<string[]>([]);
   const [isFilterExpanded, setIsFilterExpanded] = useState(false);
 
   const spaceItemMap = useMemo(() => {
@@ -187,10 +185,11 @@ export const BulletJournal: React.FC<BulletJournalProps> = ({
   }, [spaceItems]);
 
   useEffect(() => {
-    if (filterSpaceItemId && !spaceItemMap.has(filterSpaceItemId)) {
-      setFilterSpaceItemId(null);
-    }
-  }, [filterSpaceItemId, spaceItemMap]);
+    setFilterSpaceItemIds((prev) => {
+      const next = prev.filter((id) => spaceItemMap.has(id));
+      return next.length === prev.length ? prev : next;
+    });
+  }, [spaceItemMap]);
 
   const handleSelectDate = (dateStr: string) => {
     setSelectedDate(dateStr);
@@ -326,22 +325,6 @@ export const BulletJournal: React.FC<BulletJournalProps> = ({
 
   const tomorrowStr = shiftDate(todayStr, 1);
 
-  // Quick navigation helpers
-  const handlePrevDay = () => {
-    soundEngine.playPop();
-    handleSelectDate(shiftDate(selectedDate, -1));
-  };
-
-  const handleNextDay = () => {
-    soundEngine.playPop();
-    handleSelectDate(shiftDate(selectedDate, 1));
-  };
-
-  const handleJumpToToday = () => {
-    soundEngine.playPop();
-    handleSelectDate(todayStr);
-  };
-
   // Filter entries based on viewMode and active filters
   const dateFilteredEntries = entries.filter((e) => {
     if (journalView === 'day' || journalView === 'calendar') {
@@ -356,7 +339,7 @@ export const BulletJournal: React.FC<BulletJournalProps> = ({
     if (activeFilter === 'event' && e.type !== 'event') return false;
     if (activeFilter === 'priority' && !e.isPriority) return false;
     if (filterEnergy !== null && e.energyCost !== filterEnergy) return false;
-    if (filterSpaceItemId !== null && e.linkedItemId !== filterSpaceItemId) return false;
+    if (filterSpaceItemIds.length > 0 && (!e.linkedItemId || !filterSpaceItemIds.includes(e.linkedItemId))) return false;
     return true;
   });
 
@@ -377,84 +360,41 @@ export const BulletJournal: React.FC<BulletJournalProps> = ({
       {/* Expandable Journal Navigation & Filters Top Panel */}
       <div className="bg-surface-raised dark:bg-surface p-4 sm:p-5 rounded-card border border-line dark:border-line shadow-xs space-y-3">
         {/* Header Summary Row & Expand Toggle */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center justify-between gap-2 sm:gap-3">
+          <CompactDateStepper
+            value={selectedDate}
+            onChange={(newDate) => handleSelectDate(newDate)}
+            showSteppers={journalView === 'day'}
+            subtitle={journalView === 'day' ? undefined : journalView === 'calendar' ? t('journal.calendarView') : t('journal.allDates')}
+            pickerLabel={t('journal.targetDate')}
+            prevAriaLabel={t('journal.prevDay')}
+            nextAriaLabel={t('journal.nextDay')}
+            jumpTodayLabel={t('journal.jumpToday')}
+            datePickerId="input-bujo-selected-date"
+            prevButtonId="btn-bujo-prev-day"
+            nextButtonId="btn-bujo-next-day"
+            jumpTodayId="btn-bujo-jump-today"
+          />
+
           <button
             id="btn-toggle-bujo-filters"
+            type="button"
             onClick={() => {
               soundEngine.playPop();
               setIsFilterExpanded((prev) => !prev);
             }}
-            className="flex items-center gap-2.5 group text-start cursor-pointer"
             aria-expanded={isFilterExpanded}
+            className={`min-w-11 min-h-11 justify-center p-2.5 sm:px-3 sm:py-2.5 rounded-2xl border text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 ${
+              isFilterExpanded
+                ? 'bg-accent-tint dark:bg-accent-tint border-accent text-accent-text-strong dark:text-accent shadow-2xs'
+                : 'bg-surface-muted dark:bg-surface-sunk hover:bg-accent-tint-hover dark:hover:bg-surface-hover text-ink dark:text-ink border-line-strong dark:border-line-strong'
+            }`}
+            title={isFilterExpanded ? t('journal.hideFilters') : t('journal.filters')}
+            aria-label={isFilterExpanded ? t('journal.hideFilters') : t('journal.filters')}
           >
-            <div className="w-8 h-8 rounded-xl bg-surface-muted dark:bg-surface-sunk text-accent-text dark:text-accent flex items-center justify-center border border-line dark:border-line transition-colors duration-150 ease-out shrink-0">
-              <Filter className="w-4 h-4" />
-            </div>
-
-            <div>
-              <div className="flex items-center gap-1.5 flex-wrap">
-                <span className="text-xs sm:text-sm font-bold text-ink dark:text-ink">
-                  {formatDateDisplay(selectedDate, { showDayOfWeek: true, includeYear: true, lang: language })}
-                </span>
-              </div>
-              <p className="text-xs text-ink-muted dark:text-ink-muted">
-                {journalView === 'day' ? getRelativeDayLabel(selectedDate, language) : journalView === 'calendar' ? t('journal.calendarView') : t('journal.allDates')}
-              </p>
-            </div>
+            <span className="hidden sm:inline text-xs font-bold">{isFilterExpanded ? t('journal.hideFilters') : t('journal.filters')}</span>
+            <ChevronDown className={`w-5 h-5 transition-transform duration-150 ease-out ${isFilterExpanded ? 'rotate-180' : ''}`} aria-hidden="true" />
           </button>
-
-          {/* Quick Day Stepper & Expand Toggle */}
-          <div className="flex items-center gap-2">
-            {journalView === 'day' && (
-              <div className="flex items-center gap-1">
-                <button
-                  id="btn-bujo-prev-day"
-                  type="button"
-                  onClick={handlePrevDay}
-                  aria-label={t('journal.prevDay')}
-                  className="min-w-11 min-h-11 inline-flex items-center justify-center p-2 rounded-xl bg-surface-muted dark:bg-surface-sunk hover:bg-accent-tint-hover dark:hover:bg-surface-hover text-ink dark:text-ink border border-line-strong dark:border-line-strong transition-colors cursor-pointer"
-                  title={t('journal.prevDay')}
-                >
-                  <ChevronLeft className="w-4 h-4 rtl:rotate-180" aria-hidden="true" />
-                </button>
-                {selectedDate !== todayStr && (
-                  <button
-                    id="btn-bujo-jump-today"
-                    type="button"
-                    onClick={handleJumpToToday}
-                    className="min-h-11 px-3 py-1.5 rounded-xl press bg-accent hover:bg-accent-hover text-accent-fg text-xs font-bold shadow-xs transition-colors duration-150 ease-out cursor-pointer"
-                  >
-                    {t('journal.jumpToday')}
-                  </button>
-                )}
-                <button
-                  id="btn-bujo-next-day"
-                  type="button"
-                  onClick={handleNextDay}
-                  aria-label={t('journal.nextDay')}
-                  className="min-w-11 min-h-11 inline-flex items-center justify-center p-2 rounded-xl bg-surface-muted dark:bg-surface-sunk hover:bg-accent-tint-hover dark:hover:bg-surface-hover text-ink dark:text-ink border border-line-strong dark:border-line-strong transition-colors cursor-pointer"
-                  title={t('journal.nextDay')}
-                >
-                  <ChevronRight className="w-4 h-4 rtl:rotate-180" aria-hidden="true" />
-                </button>
-              </div>
-            )}
-
-            <button
-              onClick={() => {
-                soundEngine.playPop();
-                setIsFilterExpanded((prev) => !prev);
-              }}
-              type="button"
-              aria-expanded={isFilterExpanded}
-              className="min-w-11 min-h-11 justify-center p-1.5 sm:px-2.5 sm:py-1.5 rounded-xl bg-surface-muted dark:bg-surface-sunk hover:bg-surface-hover dark:hover:bg-surface-hover text-ink dark:text-ink border border-line-strong dark:border-line-strong text-xs font-semibold flex items-center gap-1 transition-colors cursor-pointer"
-              title={isFilterExpanded ? t('journal.hideFilters') : t('journal.filters')}
-              aria-label={isFilterExpanded ? t('journal.hideFilters') : t('journal.filters')}
-            >
-              <span className="hidden sm:inline text-xs font-bold">{isFilterExpanded ? t('journal.hideFilters') : t('journal.filters')}</span>
-              <ChevronDown className={`w-4 h-4 transition-transform duration-200 ${isFilterExpanded ? 'rotate-180' : ''}`} />
-            </button>
-          </div>
         </div>
 
         {/* Expandable Navigation & Filter Controls */}
@@ -465,18 +405,8 @@ export const BulletJournal: React.FC<BulletJournalProps> = ({
               className="overflow-hidden"
             >
               <div className="pt-3 border-t border-line dark:border-line space-y-3">
-                {/* Row 1: Date Selector & View Mode Switcher */}
-                <div className="flex flex-col sm:flex-row items-center justify-center sm:justify-between gap-3">
-                  {/* Date Selector (day stepper lives in the compact header) */}
-                  <div className="flex items-center justify-center gap-1.5 flex-wrap w-full sm:w-auto">
-                    {/* Material Expressive Date Picker Pill */}
-                    <MaterialExpressiveDatePicker
-                      id="input-bujo-selected-date"
-                      value={selectedDate}
-                      onChange={(newDate) => handleSelectDate(newDate)}
-                      label={t('journal.targetDate')}
-                    />
-                  </div>
+                {/* Row 1: View Mode Switcher */}
+                <div className="flex items-center justify-center sm:justify-start">
 
                   {/* View Mode Switcher: Daily Log / Calendar / All Dates */}
                   <div className="flex rounded-2xl bg-surface-muted dark:bg-surface-sunk p-1 gap-1 border border-line dark:border-line shrink-0 justify-center w-full sm:w-auto overflow-x-auto no-scrollbar">
@@ -604,11 +534,11 @@ export const BulletJournal: React.FC<BulletJournalProps> = ({
                         type="button"
                         onClick={() => {
                           soundEngine.playPop();
-                          setFilterSpaceItemId(null);
+                          setFilterSpaceItemIds([]);
                         }}
-                        aria-pressed={filterSpaceItemId === null}
+                        aria-pressed={filterSpaceItemIds.length === 0}
                         className={`px-3 py-1 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors duration-150 ease-out cursor-pointer ${
-                          filterSpaceItemId === null
+                          filterSpaceItemIds.length === 0
                             ? 'bg-accent text-accent-fg shadow-xs'
                             : 'bg-surface-muted dark:bg-surface-sunk text-ink-muted dark:text-ink-muted hover:bg-accent-tint dark:hover:bg-surface-hover hover:text-ink dark:hover:text-ink'
                         }`}
@@ -618,7 +548,7 @@ export const BulletJournal: React.FC<BulletJournalProps> = ({
                       </button>
 
                       {spaceItems.map((item) => {
-                        const isSelected = filterSpaceItemId === item.id;
+                        const isSelected = filterSpaceItemIds.includes(item.id);
                         const ItemIcon = getSpaceIconComponent(item.icon);
                         return (
                           <button
@@ -626,7 +556,11 @@ export const BulletJournal: React.FC<BulletJournalProps> = ({
                             type="button"
                             onClick={() => {
                               soundEngine.playPop();
-                              setFilterSpaceItemId(isSelected ? null : item.id);
+                              setFilterSpaceItemIds((prev) =>
+                                prev.includes(item.id)
+                                  ? prev.filter((id) => id !== item.id)
+                                  : [...prev, item.id]
+                              );
                             }}
                             aria-pressed={isSelected}
                             className={`px-2.5 py-1 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors duration-150 ease-out cursor-pointer ${

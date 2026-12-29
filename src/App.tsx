@@ -453,7 +453,14 @@ export default function App() {
           iconKey: 'plus',
         };
       case 'spaces':
-        if (isSpaceDetailOpen) return null;
+        if (isSpaceDetailOpen) {
+          return {
+            id: 'fab-add-space-entry',
+            label: translate(lang, 'fab.addSpaceEntry', 'Add Entry'),
+            icon: <Plus className="w-6 h-6 stroke-[2.5]" />,
+            iconKey: 'plus',
+          };
+        }
         return {
           id: 'fab-add-space',
           label: translate(lang, 'fab.addSpace', 'New Space'),
@@ -474,8 +481,10 @@ export default function App() {
 
   const handleFabClick = () => {
     soundEngine.playPop();
+    const target =
+      activeSection === 'spaces' && isSpaceDetailOpen ? 'space-detail' : activeSection;
     window.dispatchEvent(
-      new CustomEvent('app:fab-clicked', { detail: { section: activeSection } })
+      new CustomEvent('app:fab-clicked', { detail: { section: activeSection, target } })
     );
   };
 
@@ -533,6 +542,8 @@ export default function App() {
                     onSendToFocusTimer={handleSendToFocusTimer}
                     onOpenSettings={handleOpenSettings}
                     onGeneratingChange={setIsPlannerGenerating}
+                    cardFields={prefs.plannerCardFields}
+                    onUpdateCardFields={(plannerCardFields) => handleUpdatePrefs({ plannerCardFields })}
                   />
                   </Suspense>
                 </motion.div>

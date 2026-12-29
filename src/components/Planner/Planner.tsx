@@ -6,8 +6,6 @@ import {
   Zap,
   Play,
   Calendar,
-  ChevronLeft,
-  ChevronRight,
   AlertCircle,
   Hourglass,
   ListTodo,
@@ -26,6 +24,8 @@ import {
   Scale,
   Bot,
   Loader2,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 import {
   BujoEntry,
@@ -35,10 +35,12 @@ import {
   DayPlan,
   ScheduleBlock,
   SchedulingConstraint,
+  PlannerCardFields,
+  DEFAULT_PLANNER_CARD_FIELDS,
   hasActiveAiKey,
 } from '../../types';
 import { storage } from '../../utils/storage';
-import { getTodayKey, shiftDate, formatDateDisplay, getRelativeDayLabel } from '../../utils/dateUtils';
+import { getTodayKey, getRelativeDayLabel } from '../../utils/dateUtils';
 import { soundEngine } from '../../utils/audioSynth';
 import { copyTextToClipboard } from '../../utils/clipboard';
 import { FloatingTextarea } from '../common/FloatingField';
@@ -52,6 +54,7 @@ import {
   parseScheduleFromAiResponse,
 } from '../../utils/aiScheduler';
 import { MaterialExpressiveTimePicker } from '../common/MaterialExpressiveTimePicker';
+import { CompactDateStepper } from '../common/CompactDateStepper';
 import { useDialog } from '../common/useDialog';
 import { useI18n, formatMinutes } from '../../utils/i18n';
 import { downloadScheduleAsText } from '../../utils/scheduleExport';
@@ -66,6 +69,8 @@ interface PlannerProps {
   onSendToFocusTimer: (taskTitle: string, minutes?: number) => void;
   onOpenSettings: () => void;
   onGeneratingChange?: (generating: boolean) => void;
+  cardFields?: PlannerCardFields;
+  onUpdateCardFields?: (fields: PlannerCardFields) => void;
 }
 
 export const Planner: React.FC<PlannerProps> = ({
@@ -76,9 +81,34 @@ export const Planner: React.FC<PlannerProps> = ({
   onSendToFocusTimer,
   onOpenSettings,
   onGeneratingChange,
+  cardFields,
+  onUpdateCardFields,
 }) => {
   const { t, language, isRtl, localizeDigits } = useI18n();
   const { hideExtraInfo } = useUiPrefs();
+  const [localCardFields, setLocalCardFields] = useState<PlannerCardFields>(
+    cardFields || prefs?.plannerCardFields || DEFAULT_PLANNER_CARD_FIELDS
+  );
+  useEffect(() => {
+    const incoming = cardFields || prefs?.plannerCardFields;
+    if (incoming) {
+      setLocalCardFields(incoming);
+    }
+  }, [cardFields, prefs?.plannerCardFields]);
+  const effectiveCardFields = cardFields || prefs?.plannerCardFields || localCardFields;
+  const updateCardFields = (next: PlannerCardFields) => {
+    setLocalCardFields(next);
+    onUpdateCardFields?.(next);
+  };
+  const toggleCardField = (field: keyof PlannerCardFields) => {
+    soundEngine.playPop();
+    updateCardFields({
+      ...effectiveCardFields,
+      [field]: !effectiveCardFields[field],
+    });
+  };
+  const allPlannerFieldsVisible = Object.values(effectiveCardFields).every(Boolean);
+  const allPlannerFieldsHidden = Object.values(effectiveCardFields).every((v) => !v);
   const [selectedDate, setSelectedDate] = useState<string>(getTodayKey());
   const [dayPlan, setDayPlan] = useState<DayPlan | null>(() => storage.getDayPlan(getTodayKey()));
   const selectedDateRef = useRef(selectedDate);
@@ -145,13 +175,41 @@ export const Planner: React.FC<PlannerProps> = ({
     return () => window.cancelAnimationFrame(rafId);
   }, [showImportModal]);
 
-  // Planning Configuration state
-  const [dayStartTime, setDayStartTime] = useState('09:00');
-  const [dayEndTime, setDayEndTime] = useState('18:00');
-  const [includeBacklog, setIncludeBacklog] = useState(true);
-  const [includeStarterSteps, setIncludeStarterSteps] = useState(false);
-  const [schedulingConstraint, setSchedulingConstraint] = useState<SchedulingConstraint>('all_priority');
-  const [oneTimeInstructions, setOneTimeInstructions] = useState('');
+  // Planning Configuration state (persisted locally across sessions/tabs)
+  const [initialPlannerConfig] = useState(() => storage.getPlannerConfig());
+  const [dayStartTime, setDayStartTime] = useState(initialPlannerConfig.dayStartTime);
+  const [dayEndTime, setDayEndTime] = useState(initialPlannerConfig.dayEndTime);
+  const [includeBacklog, setIncludeBacklog] = useState(initialPlannerConfig.includeBacklog);
+  const [includeStarterSteps, setIncludeStarterSteps] = useState(initialPlannerConfig.includeStarterSteps);
+  const [schedulingConstraint, setSchedulingConstraint] = useState<SchedulingConstraint>(
+    initialPlannerConfig.schedulingConstraint
+  );
+  const [oneTimeInstructions, setOneTimeInstructions] = useState(
+    initialPlannerConfig.oneTimeInstructions
+  );
+  const hasMountedPlannerConfigRef = useRef(false);
+
+  useEffect(() => {
+    if (!hasMountedPlannerConfigRef.current) {
+      hasMountedPlannerConfigRef.current = true;
+      return;
+    }
+    storage.savePlannerConfig({
+      dayStartTime,
+      dayEndTime,
+      includeBacklog,
+      includeStarterSteps,
+      schedulingConstraint,
+      oneTimeInstructions,
+    });
+  }, [
+    dayStartTime,
+    dayEndTime,
+    includeBacklog,
+    includeStarterSteps,
+    schedulingConstraint,
+    oneTimeInstructions,
+  ]);
 
   // Micro-steps expansion tracking
   const [expandedSteps, setExpandedSteps] = useState<Record<string, boolean>>({});
@@ -569,8 +627,6 @@ export const Planner: React.FC<PlannerProps> = ({
     }
   };
 
-  const isToday = selectedDate === getTodayKey();
-
   const getEnergyBadgeText = (demand?: string) => {
     if (demand === 'high') {
       return { icon: '💪', label: t('energy.high', 'High') };
@@ -586,51 +642,17 @@ export const Planner: React.FC<PlannerProps> = ({
       
       {/* Top Banner: Date Navigation & Chevron-Style Expandable Area */}
       <section className="p-4 sm:p-5 rounded-card bg-surface-raised dark:bg-surface border border-line dark:border-surface-hover shadow-2xs transition">
-        <div className="flex items-center justify-between gap-3">
-          
-          {/* Date Selector with Next / Prev */}
-          <div className="flex items-center gap-2 flex-wrap">
-            <div className="flex items-center bg-canvas dark:bg-canvas p-1 rounded-2xl border border-line dark:border-line-strong">
-              <button
-                aria-label={t('planner.prevDay', 'Previous Day')}
-                type="button"
-                onClick={() => handleSelectDate(shiftDate(selectedDate, -1))}
-                className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center p-2 rounded-xl text-ink dark:text-ink hover:bg-surface-raised dark:hover:bg-surface-muted transition-colors cursor-pointer"
-                title={t('planner.prevDay', 'Previous Day')}
-              >
-                <ChevronLeft className="w-4 h-4 rtl:rotate-180" />
-              </button>
-
-              <div className="px-3 py-1 text-center min-w-[140px]">
-                <div className="text-xs font-bold uppercase tracking-wider text-ink-muted dark:text-ink-muted">
-                  {getRelativeDayLabel(selectedDate, language)}
-                </div>
-                <div className="font-display font-bold text-sm text-ink dark:text-ink">
-                  {formatDateDisplay(selectedDate, { showDayOfWeek: false, includeYear: true, lang: language })}
-                </div>
-              </div>
-
-              <button
-                aria-label={t('planner.nextDay', 'Next Day')}
-                type="button"
-                onClick={() => handleSelectDate(shiftDate(selectedDate, 1))}
-                className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center p-2 rounded-xl text-ink dark:text-ink hover:bg-surface-raised dark:hover:bg-surface-muted transition-colors cursor-pointer"
-                title={t('planner.nextDay', 'Next Day')}
-              >
-                <ChevronRight className="w-4 h-4 rtl:rotate-180" />
-              </button>
-            </div>
-
-            {!isToday && (
-              <button
-                type="button"
-                onClick={() => handleSelectDate(getTodayKey())}
-                className="px-3 py-2 rounded-xl bg-canvas dark:bg-canvas text-xs font-bold text-accent-text dark:text-accent border border-line dark:border-line-strong hover:bg-accent-tint-hover transition-colors cursor-pointer"
-              >
-                {t('planner.jumpToday', 'Jump to Today')}
-              </button>
-            )}
-          </div>
+        <div className="flex items-center justify-between gap-2 sm:gap-3">
+          {/* Date Selector with Next / Prev & Calendar Picker */}
+          <CompactDateStepper
+            value={selectedDate}
+            onChange={(newDate) => handleSelectDate(newDate)}
+            pickerLabel={t('journal.targetDate', 'Select Date')}
+            prevAriaLabel={t('planner.prevDay', 'Previous Day')}
+            nextAriaLabel={t('planner.nextDay', 'Next Day')}
+            jumpTodayLabel={t('planner.jumpToday', 'Jump to Today')}
+            datePickerId="input-planner-selected-date"
+          />
 
           {/* Chevron Expand Button */}
           <button
@@ -640,7 +662,7 @@ export const Planner: React.FC<PlannerProps> = ({
               soundEngine.playPop();
               setIsHeaderExpanded((prev) => !prev);
             }}
-            className={`p-2.5 rounded-2xl border transition cursor-pointer flex items-center justify-center shrink-0 ${
+            className={`min-w-11 min-h-11 p-2.5 rounded-2xl border transition cursor-pointer flex items-center justify-center shrink-0 ${
               isHeaderExpanded
                 ? 'bg-accent-tint dark:bg-accent-tint border-accent text-accent-text-strong dark:text-accent shadow-2xs'
                 : 'bg-surface-muted dark:bg-surface-sunk border-line-strong dark:border-line-strong text-ink dark:text-ink hover:bg-accent-tint-hover dark:hover:bg-surface-hover'
@@ -668,32 +690,118 @@ export const Planner: React.FC<PlannerProps> = ({
               {...collapseProps()}
               className="overflow-hidden"
             >
-              <div className="pt-4 mt-4 border-t border-line dark:border-surface-hover flex items-center gap-2.5 flex-wrap">
-                {/* Download Plan as Text File Button */}
-                <button
-                  type="button"
-                  id="btn-download-schedule-txt"
-                  onClick={handleDownloadSchedule}
-                  disabled={!dayPlan || dayPlan.scheduleBlocks.length === 0}
-                  className="px-3.5 py-2 rounded-xl bg-accent-tint dark:bg-accent-tint hover:bg-accent-tint-done dark:hover:bg-accent-tint-done text-accent-text-strong dark:text-accent border border-accent/50 text-xs font-bold flex items-center gap-2 transition-colors duration-150 ease-out cursor-pointer shadow-2xs disabled:opacity-40 disabled:cursor-not-allowed"
-                  title={t('planner.downloadTxtTitle', 'Download schedule as a readable text file for sharing or offline use')}
-                >
-                  <Download className="w-4 h-4" />
-                  <span>{t('planner.downloadTxt', 'Download .txt')}</span>
-                </button>
+              <div className="pt-4 mt-4 border-t border-line dark:border-surface-hover space-y-3">
+                <div className="flex items-center gap-2.5 flex-wrap">
+                  {/* Download Plan as Text File Button */}
+                  <button
+                    type="button"
+                    id="btn-download-schedule-txt"
+                    onClick={handleDownloadSchedule}
+                    disabled={!dayPlan || dayPlan.scheduleBlocks.length === 0}
+                    className="px-3.5 py-2 rounded-xl bg-accent-tint dark:bg-accent-tint hover:bg-accent-tint-done dark:hover:bg-accent-tint-done text-accent-text-strong dark:text-accent border border-accent/50 text-xs font-bold flex items-center gap-2 transition-colors duration-150 ease-out cursor-pointer shadow-2xs disabled:opacity-40 disabled:cursor-not-allowed"
+                    title={t('planner.downloadTxtTitle', 'Download schedule as a readable text file for sharing or offline use')}
+                  >
+                    <Download className="w-4 h-4" />
+                    <span>{t('planner.downloadTxt', 'Download .txt')}</span>
+                  </button>
 
-                {/* Clear All Plans / Clear Schedule Button */}
-                <button
-                  type="button"
-                  id="btn-clear-plan"
-                  onClick={handleClearPlan}
-                  disabled={!dayPlan}
-                  className="px-3.5 py-2 rounded-xl bg-danger-soft hover:bg-danger-border/50 text-danger border border-danger-border text-xs font-bold flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-                  title={t('planner.clearPlan', 'Clear Plan')}
-                >
-                  <Trash2 className="w-4 h-4" />
-                  <span>{t('planner.clearPlan', 'Clear Plan')}</span>
-                </button>
+                  {/* Clear All Plans / Clear Schedule Button */}
+                  <button
+                    type="button"
+                    id="btn-clear-plan"
+                    onClick={handleClearPlan}
+                    disabled={!dayPlan}
+                    className="px-3.5 py-2 rounded-xl bg-danger-soft hover:bg-danger-border/50 text-danger border border-danger-border text-xs font-bold flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                    title={t('planner.clearPlan', 'Clear Plan')}
+                  >
+                    <Trash2 className="w-4 h-4" />
+                    <span>{t('planner.clearPlan', 'Clear Plan')}</span>
+                  </button>
+                </div>
+
+                {/* Card Field Visibility Controls */}
+                <div className="pt-2.5 border-t border-line/70 dark:border-line/70 flex flex-wrap items-center justify-between gap-2.5">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="text-xs font-bold text-ink-muted dark:text-ink-muted me-1 inline-flex items-center gap-1">
+                      <Eye className="w-3.5 h-3.5 text-accent-text dark:text-accent" />
+                      <span>{t('cardFields.title')}:</span>
+                    </span>
+
+                    {(
+                      [
+                        { key: 'time', label: t('cardFields.time') },
+                        { key: 'duration', label: t('cardFields.duration', 'Duration') },
+                        { key: 'energy', label: t('cardFields.energy') },
+                        { key: 'blockType', label: t('cardFields.blockType', 'Type') },
+                      ] as { key: keyof PlannerCardFields; label: string }[]
+                    ).map((item) => {
+                      const isShown = effectiveCardFields[item.key] ?? true;
+                      return (
+                        <button
+                          key={item.key}
+                          type="button"
+                          onClick={() => toggleCardField(item.key)}
+                          aria-pressed={isShown}
+                          className={`px-2.5 py-1 rounded-full text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition cursor-pointer ${
+                            isShown
+                              ? 'bg-accent text-accent-fg shadow-2xs'
+                              : 'bg-surface-muted dark:bg-surface-sunk text-ink-muted dark:text-ink-muted border border-line dark:border-line opacity-80 hover:opacity-100'
+                          }`}
+                        >
+                          {isShown ? (
+                            <Eye className="w-3 h-3 shrink-0" />
+                          ) : (
+                            <EyeOff className="w-3 h-3 shrink-0 opacity-65" />
+                          )}
+                          <span>{item.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundEngine.playPop();
+                        updateCardFields({
+                          time: true,
+                          duration: true,
+                          energy: true,
+                          blockType: true,
+                        });
+                      }}
+                      disabled={allPlannerFieldsVisible}
+                      className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                        allPlannerFieldsVisible
+                          ? 'text-accent-text dark:text-accent bg-accent-tint dark:bg-accent-tint'
+                          : 'text-ink-muted dark:text-ink-muted hover:bg-surface-muted dark:hover:bg-surface-sunk'
+                      }`}
+                    >
+                      {t('cardFields.showAll')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundEngine.playPop();
+                        updateCardFields({
+                          time: false,
+                          duration: false,
+                          energy: false,
+                          blockType: false,
+                        });
+                      }}
+                      disabled={allPlannerFieldsHidden}
+                      className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                        allPlannerFieldsHidden
+                          ? 'text-accent-text dark:text-accent bg-accent-tint dark:bg-accent-tint'
+                          : 'text-ink-muted dark:text-ink-muted hover:bg-surface-muted dark:hover:bg-surface-sunk'
+                      }`}
+                    >
+                      {t('cardFields.minimal')}
+                    </button>
+                  </div>
+                </div>
               </div>
             </motion.div>
           )}
@@ -883,6 +991,23 @@ export const Planner: React.FC<PlannerProps> = ({
                 const timeEnd = localizeDigits(block.endTime);
                 const durationFormatted = formatMinutes(block.durationMinutes, language);
 
+                const showTimeInSummary = effectiveCardFields.time;
+                const showDurationInSummary = effectiveCardFields.duration;
+                const showEnergyInSummary = effectiveCardFields.energy;
+                const showTypeInSummary = effectiveCardFields.blockType && isBreak;
+                const hasSummaryMetaRow =
+                  showTimeInSummary ||
+                  showDurationInSummary ||
+                  showEnergyInSummary ||
+                  showTypeInSummary;
+
+                const hiddenTime = !effectiveCardFields.time;
+                const hiddenDuration = !effectiveCardFields.duration;
+                const hiddenEnergy = !effectiveCardFields.energy;
+                const hiddenType = !effectiveCardFields.blockType && isBreak;
+                const hasHiddenExpandedMeta =
+                  hiddenTime || hiddenDuration || hiddenEnergy || hiddenType;
+
                 return (
                   <motion.div
                     key={block.id || idx}
@@ -904,26 +1029,34 @@ export const Planner: React.FC<PlannerProps> = ({
                     >
                       <div className="space-y-1.5 flex-1 min-w-0">
                         {/* Time & Badges */}
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="px-2.5 py-0.5 rounded-lg text-xs font-bold bg-accent-tint dark:bg-accent-tint text-accent-text-strong dark:text-accent">
-                            {timeStart} - {timeEnd}
-                          </span>
-                          <span className="text-xs text-ink-muted dark:text-ink-soft">
-                            ({durationFormatted})
-                          </span>
+                        {hasSummaryMetaRow && (
+                          <div className="flex items-center gap-2 flex-wrap">
+                            {showTimeInSummary && (
+                              <span className="px-2.5 py-0.5 rounded-lg text-xs font-bold bg-accent-tint dark:bg-accent-tint text-accent-text-strong dark:text-accent">
+                                {timeStart} - {timeEnd}
+                              </span>
+                            )}
+                            {showDurationInSummary && (
+                              <span className="text-xs text-ink-muted dark:text-ink-soft">
+                                ({durationFormatted})
+                              </span>
+                            )}
 
-                          {/* Energy Badge - energy emoji followed by Low/Med/High */}
-                          <span className="px-2 py-0.5 rounded-full bg-surface-muted dark:bg-surface-muted text-ink-muted dark:text-accent text-xs font-semibold border border-line dark:border-line flex items-center gap-1">
-                            <span aria-hidden="true">{energyMeta.icon}</span>
-                            <span>{energyMeta.label}</span>
-                          </span>
+                            {/* Energy Badge - energy emoji followed by Low/Med/High */}
+                            {showEnergyInSummary && (
+                              <span className="px-2 py-0.5 rounded-full bg-surface-muted dark:bg-surface-muted text-ink-muted dark:text-accent text-xs font-semibold border border-line dark:border-line flex items-center gap-1">
+                                <span aria-hidden="true">{energyMeta.icon}</span>
+                                <span>{energyMeta.label}</span>
+                              </span>
+                            )}
 
-                          {isBreak && (
-                            <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-surface-raised/85 dark:bg-surface-sunk border border-accent/40 text-accent-text-strong dark:text-accent">
-                              {t('planner.restBreak', 'Restorative Break')}
-                            </span>
-                          )}
-                        </div>
+                            {showTypeInSummary && (
+                              <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-surface-raised/85 dark:bg-surface-sunk border border-accent/40 text-accent-text-strong dark:text-accent">
+                                {t('planner.restBreak', 'Restorative Break')}
+                              </span>
+                            )}
+                          </div>
+                        )}
 
                         {/* Title of that time box / entry */}
                         <div className="font-display text-sm sm:text-base font-bold text-ink dark:text-ink truncate">
@@ -965,6 +1098,33 @@ export const Planner: React.FC<PlannerProps> = ({
                           className="overflow-hidden cursor-default"
                         >
                           <div className="mt-3 pt-3 border-t border-line dark:border-line space-y-3">
+                            {/* Any metadata hidden on the collapsed card still appears when expanded */}
+                            {hasHiddenExpandedMeta && (
+                              <div className="flex items-center gap-2 flex-wrap">
+                                {hiddenTime && (
+                                  <span className="px-2.5 py-0.5 rounded-lg text-xs font-bold bg-accent-tint dark:bg-accent-tint text-accent-text-strong dark:text-accent">
+                                    {timeStart} - {timeEnd}
+                                  </span>
+                                )}
+                                {hiddenDuration && (
+                                  <span className="text-xs text-ink-muted dark:text-ink-soft">
+                                    ({durationFormatted})
+                                  </span>
+                                )}
+                                {hiddenEnergy && (
+                                  <span className="px-2 py-0.5 rounded-full bg-surface-muted dark:bg-surface-muted text-ink-muted dark:text-accent text-xs font-semibold border border-line dark:border-line flex items-center gap-1">
+                                    <span aria-hidden="true">{energyMeta.icon}</span>
+                                    <span>{energyMeta.label}</span>
+                                  </span>
+                                )}
+                                {hiddenType && (
+                                  <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-surface-raised/85 dark:bg-surface-sunk border border-accent/40 text-accent-text-strong dark:text-accent">
+                                    {t('planner.restBreak', 'Restorative Break')}
+                                  </span>
+                                )}
+                              </div>
+                            )}
+
                             {/* Description of the task */}
                             {block.executiveRationale && (
                               <div className="text-xs text-ink-muted dark:text-ink-muted leading-relaxed">
@@ -1171,7 +1331,7 @@ export const Planner: React.FC<PlannerProps> = ({
             id="planner-config-fullscreen"
             {...presetProps('fullscreen')}
             dir={isRtl ? 'rtl' : 'ltr'}
-            className="fixed inset-0 z-50 w-full h-full bg-canvas-soft dark:bg-canvas text-ink dark:text-ink flex flex-col overflow-hidden"
+            className="fixed inset-x-0 top-[var(--vv-top,0px)] bottom-[var(--vv-bottom,0px)] z-50 w-full bg-canvas-soft dark:bg-canvas text-ink dark:text-ink flex flex-col overflow-hidden"
             role="dialog"
             aria-modal="true"
             aria-label={t('planner.modalTitle', 'Step back and hand it over to me')}
@@ -1243,7 +1403,7 @@ export const Planner: React.FC<PlannerProps> = ({
             </div>
 
             {/* Scrollable Form Content */}
-            <div className="flex-1 overflow-y-auto overscroll-contain px-4 sm:px-8 py-6">
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 sm:px-8 py-6">
               <div className="max-w-xl mx-auto">
                 <AnimatePresence mode="wait">
                   {activeConfigStep === 'start' && (

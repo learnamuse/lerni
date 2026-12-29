@@ -181,6 +181,12 @@ export function normalizeOpenAiEndpoint(baseUrl?: string, apiVersion?: string): 
   return parsed.toString();
 }
 
+function stripThinkBlocks(text: string): string {
+  return text
+    .replace(/<(think|thought|reasoning)>[\s\S]*?<\/\1>/gi, '')
+    .trim();
+}
+
 // Unified caller for ANY OpenAI-compatible endpoint (Ollama, LM Studio, Groq, DeepSeek, Together, Mistral, OpenAI, Azure, etc.)
 export async function callOpenAiCompatible({
   baseUrl,
@@ -291,11 +297,6 @@ export async function callOpenAiCompatible({
     }
     return chunks.join('\n').trim();
   };
-
-  const stripThinkBlocks = (text: string): string =>
-    text
-      .replace(/<(think|thought|reasoning)>[\s\S]*?<\/\1>/gi, '')
-      .trim();
 
   const flattenReasoningDetails = (details: unknown): string => {
     if (!Array.isArray(details)) return '';
@@ -1581,6 +1582,24 @@ Rules:
   return steps;
 }
 
+const LEGACY_EN_FALLBACK_TEMPLATE =
+  'Do just 10 seconds of "{habit}". If that is all you do today, it still counts!';
+const LEGACY_FA_FALLBACK_TEMPLATE =
+  'فقط ۱۰ ثانیه از «{habit}» را انجام بده. اگر کل سهم امروزت همین باشد، کاملاً قابل قبول است!';
+
+export function isDefaultHabitFallbackPlaceholder(
+  tip: string | undefined,
+  habitTitle: string
+): boolean {
+  const trimmed = tip?.trim();
+  if (!trimmed) return false;
+  const shortTitle = habitTitle.slice(0, 24);
+  return (
+    trimmed === LEGACY_EN_FALLBACK_TEMPLATE.replace('{habit}', shortTitle) ||
+    trimmed === LEGACY_FA_FALLBACK_TEMPLATE.replace('{habit}', shortTitle)
+  );
+}
+
 // Generate a low-barrier 10-second "unstick" fallback micro-action for a habit using AI
 export async function generateTenSecondHabitFallback(
   habitTitle: string,
@@ -1600,64 +1619,55 @@ Rules:
 
   const prompt = `Habit: "${habitTitle}". Energy cost: ${energyCost}. Generate the 10-second fallback action.`;
 
-  try {
-    if (provider === 'custom') {
-      const baseUrl =
-        prefs.customOpenAiBaseUrl?.trim() ||
-        (typeof import.meta !== 'undefined' ? import.meta.env?.VITE_OPENAI_COMPATIBLE_BASE_URL : '') ||
-        DEFAULT_CUSTOM_OPENAI_BASE_URL;
-      const customKey =
-        prefs.customOpenAiApiKey?.trim() ||
-        (typeof import.meta !== 'undefined' ? import.meta.env?.VITE_OPENAI_COMPATIBLE_API_KEY : '') ||
-        '';
-      const customModel =
-        prefs.customOpenAiModel?.trim() ||
-        (typeof import.meta !== 'undefined' ? import.meta.env?.VITE_OPENAI_COMPATIBLE_MODEL : '') ||
-        DEFAULT_CUSTOM_OPENAI_MODEL;
-      const apiVersion =
-        prefs.customOpenAiApiVersion?.trim() ||
-        (typeof import.meta !== 'undefined' ? import.meta.env?.VITE_OPENAI_COMPATIBLE_API_VERSION : '') ||
-        '';
+  let responseText = '';
+  if (provider === 'custom') {
+    const baseUrl =
+      prefs.customOpenAiBaseUrl?.trim() ||
+      (typeof import.meta !== 'undefined' ? import.meta.env?.VITE_OPENAI_COMPATIBLE_BASE_URL : '') ||
+      DEFAULT_CUSTOM_OPENAI_BASE_URL;
+    const customKey =
+      prefs.customOpenAiApiKey?.trim() ||
+      (typeof import.meta !== 'undefined' ? import.meta.env?.VITE_OPENAI_COMPATIBLE_API_KEY : '') ||
+      '';
+    const customModel =
+      prefs.customOpenAiModel?.trim() ||
+      (typeof import.meta !== 'undefined' ? import.meta.env?.VITE_OPENAI_COMPATIBLE_MODEL : '') ||
+      DEFAULT_CUSTOM_OPENAI_MODEL;
+    const apiVersion =
+      prefs.customOpenAiApiVersion?.trim() ||
+      (typeof import.meta !== 'undefined' ? import.meta.env?.VITE_OPENAI_COMPATIBLE_API_VERSION : '') ||
+      '';
 
-      const responseText = await callOpenAiCompatible({
-        baseUrl,
-        apiKey: customKey,
-        model: customModel,
-        apiVersion,
-        systemInstruction,
-        userPrompt: prompt,
-        expectJson: false,
-      });
-
-      const cleaned = responseText.replace(/^["'`]+|["'`]+$/g, '').trim();
-      if (cleaned) return cleaned;
-    } else {
-      const orKey = prefs.openRouterApiKey?.trim() || '';
-      if (!orKey) {
-        throw new Error('No OpenRouter API key configured');
-      }
-
-      const responseText = await callOpenRouter({
-        apiKey: orKey,
-        model: prefs.openRouterModel?.trim() || DEFAULT_OPENROUTER_MODEL,
-        systemInstruction,
-        userPrompt: prompt,
-        expectJson: false,
-      });
-
-      const cleaned = responseText.replace(/^["'`]+|["'`]+$/g, '').trim();
-      if (cleaned) return cleaned;
+    responseText = await callOpenAiCompatible({
+      baseUrl,
+      apiKey: customKey,
+      model: customModel,
+      apiVersion,
+      systemInstruction,
+      userPrompt: prompt,
+      expectJson: false,
+    });
+  } else {
+    const orKey = prefs.openRouterApiKey?.trim() || '';
+    if (!orKey) {
+      throw new Error('No OpenRouter API key configured');
     }
-  } catch (err) {
-    console.warn('Network/API issue generating 10s fallback, using heuristic fallback:', err);
+
+    responseText = await callOpenRouter({
+      apiKey: orKey,
+      model: prefs.openRouterModel?.trim() || DEFAULT_OPENROUTER_MODEL,
+      systemInstruction,
+      userPrompt: prompt,
+      expectJson: false,
+    });
   }
 
-  // Empathetic heuristic fallback if offline or no key configured
-  return translate(
-    prefs.language,
-    'habits.defaultUnstickFallback',
-    'Do just 10 seconds of "{habit}". If that is all you do today, it still counts!'
-  ).replace('{habit}', habitTitle.slice(0, 24));
+  const withoutThink = stripThinkBlocks(responseText) || responseText;
+  const cleaned = withoutThink.replace(/^["'`]+|["'`]+$/g, '').trim();
+  if (!cleaned) {
+    throw new AiResponseError('EMPTY_RESPONSE', 'Empty response received from AI model.');
+  }
+  return cleaned;
 }
 
 /**

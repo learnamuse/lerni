@@ -17,6 +17,7 @@ import {
   Clock,
   CalendarDays,
   ChevronDown,
+  ChevronRight,
   X,
 } from 'lucide-react';
 import {
@@ -173,11 +174,15 @@ export const SpaceDetailView: React.FC<SpaceDetailViewProps> = ({
     });
   };
 
+  const [isAddChooserOpen, setIsAddChooserOpen] = useState(false);
   const [isBujoChooserOpen, setIsBujoChooserOpen] = useState(false);
   const [isVoiceBujoOpen, setIsVoiceBujoOpen] = useState(false);
   const [manualBujoDraft, setManualBujoDraft] = useState<Partial<BujoEntry> | null>(null);
   const [isAddBujoOpen, setIsAddBujoOpen] = useState(false);
   const [editingEntry, setEditingEntry] = useState<BujoEntry | null>(null);
+  const [isHabitChooserOpen, setIsHabitChooserOpen] = useState(false);
+  const [isVoiceHabitOpen, setIsVoiceHabitOpen] = useState(false);
+  const [manualHabitDraft, setManualHabitDraft] = useState<Partial<Habit> | null>(null);
   const [isAddHabitOpen, setIsAddHabitOpen] = useState(false);
   const [editingHabit, setEditingHabit] = useState<Habit | null>(null);
 
@@ -548,6 +553,9 @@ export const SpaceDetailView: React.FC<SpaceDetailViewProps> = ({
     setEditingTimeTask(null);
   };
 
+  const addChooserDialogRef = useDialog<HTMLDivElement>(isAddChooserOpen, () =>
+    setIsAddChooserOpen(false)
+  );
   const addTimeDialogRef = useDialog<HTMLDivElement>(
     Boolean(isAddTimeModalOpen && onUpdateTimeTasks),
     () => setIsAddTimeModalOpen(false)
@@ -556,6 +564,59 @@ export const SpaceDetailView: React.FC<SpaceDetailViewProps> = ({
     Boolean(editingTimeTask && onUpdateTimeTasks),
     () => setEditingTimeTask(null)
   );
+
+  // Listen for unified FAB click inside Space detail view
+  useEffect(() => {
+    const handleFabClick = (e: Event) => {
+      const customEvent = e as CustomEvent;
+      if (customEvent.detail?.target !== 'space-detail') return;
+      const available = [
+        onUpdateBujoEntries ? 'bujo' : null,
+        onUpdateHabits ? 'habit' : null,
+        onUpdateTimeTasks ? 'time' : null,
+      ].filter(Boolean) as ('bujo' | 'habit' | 'time')[];
+      if (available.length === 0) return;
+      if (available.length === 1) {
+        if (available[0] === 'bujo') setIsBujoChooserOpen(true);
+        else if (available[0] === 'habit') setIsHabitChooserOpen(true);
+        else handleOpenAddTimeModal();
+        return;
+      }
+      setIsAddChooserOpen(true);
+    };
+    window.addEventListener('app:fab-clicked', handleFabClick);
+    return () => window.removeEventListener('app:fab-clicked', handleFabClick);
+  }, [onUpdateBujoEntries, onUpdateHabits, onUpdateTimeTasks]);
+
+  // Hide unified FAB whenever any chooser or modal inside Space detail view is open
+  const anySpaceModalOpen =
+    isAddChooserOpen ||
+    isBujoChooserOpen ||
+    isVoiceBujoOpen ||
+    isAddBujoOpen ||
+    Boolean(editingEntry) ||
+    isHabitChooserOpen ||
+    isVoiceHabitOpen ||
+    isAddHabitOpen ||
+    Boolean(editingHabit) ||
+    isAddTimeModalOpen ||
+    Boolean(editingTimeTask);
+
+  useEffect(() => {
+    window.dispatchEvent(
+      new CustomEvent('app:modal-state-change', { detail: { isOpen: anySpaceModalOpen } })
+    );
+    return () => {
+      window.dispatchEvent(
+        new CustomEvent('app:modal-state-change', { detail: { isOpen: false } })
+      );
+    };
+  }, [anySpaceModalOpen]);
+
+  const isBottomSheet =
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    !window.matchMedia('(min-width: 640px)').matches;
 
   const journalCountText =
     linkedEntries.length === 1
@@ -780,10 +841,10 @@ export const SpaceDetailView: React.FC<SpaceDetailViewProps> = ({
           )}
         </AnimatePresence>
 
-        {/* Filter Tabs & Quick Add Controls */}
-        <div className="pt-3 border-t border-line dark:border-line flex flex-wrap items-center justify-between gap-2.5">
+        {/* Filter Tabs */}
+        <div className="pt-3 border-t border-line dark:border-line">
           {/* Segmented Filter Tabs */}
-          <div className="flex items-center gap-1 p-1 rounded-2xl bg-surface-muted dark:bg-canvas border border-line dark:border-line overflow-x-auto no-scrollbar max-w-full">
+          <div className="inline-flex items-center gap-1 p-1 rounded-2xl bg-surface-muted dark:bg-canvas border border-line dark:border-line overflow-x-auto no-scrollbar max-w-full">
             {(
               [
                 { id: 'all', label: t('spaces.tabAll', 'All'), count: totalLinkedCount },
@@ -816,48 +877,6 @@ export const SpaceDetailView: React.FC<SpaceDetailViewProps> = ({
               );
             })}
           </div>
-
-          {/* Quick Add Linked Entry / Habit / Time Tracker */}
-          {(onUpdateBujoEntries || onUpdateHabits || onUpdateTimeTasks) && (
-            <div className="flex items-center gap-2 flex-wrap">
-              {onUpdateBujoEntries && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    soundEngine.playPop();
-                    setIsBujoChooserOpen(true);
-                  }}
-                  className="min-h-[40px] px-3.5 py-2 rounded-xl bg-surface-muted dark:bg-surface-sunk hover:bg-accent-tint-hover dark:hover:bg-line-strong border border-line dark:border-line-strong text-xs font-bold text-accent-text-strong dark:text-accent-soft-bright inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
-                  <span>{t('spaces.addJournalEntry', 'Journal entry')}</span>
-                </button>
-              )}
-              {onUpdateHabits && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    soundEngine.playPop();
-                    setIsAddHabitOpen(true);
-                  }}
-                  className="min-h-[40px] px-3.5 py-2 rounded-xl bg-surface-muted dark:bg-surface-sunk hover:bg-accent-tint-hover dark:hover:bg-line-strong border border-line dark:border-line-strong text-xs font-bold text-accent-text-strong dark:text-accent-soft-bright inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
-                  <span>{t('spaces.addHabit', 'Habit')}</span>
-                </button>
-              )}
-              {onUpdateTimeTasks && (
-                <button
-                  type="button"
-                  onClick={handleOpenAddTimeModal}
-                  className="min-h-[40px] px-3.5 py-2 rounded-xl bg-surface-muted dark:bg-surface-sunk hover:bg-accent-tint-hover dark:hover:bg-line-strong border border-line dark:border-line-strong text-xs font-bold text-accent-text-strong dark:text-accent-soft-bright inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
-                  <span>{t('spaces.addTimeTracker', 'Time tracker')}</span>
-                </button>
-              )}
-            </div>
-          )}
         </div>
       </div>
 
@@ -1700,6 +1719,103 @@ export const SpaceDetailView: React.FC<SpaceDetailViewProps> = ({
         </div>
       )}
 
+      {/* Space Entry Type Chooser Sheet (opened by unified FAB) */}
+      {typeof document !== 'undefined' &&
+        createPortal(
+          <AnimatePresence>
+            {isAddChooserOpen && (
+              <div
+                ref={addChooserDialogRef}
+                dir={isRtl ? 'rtl' : 'ltr'}
+                className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 text-start"
+                role="dialog"
+                aria-modal="true"
+                aria-label={t('fab.addSpaceEntry', 'Add Entry')}
+              >
+                <motion.div
+                  {...presetProps('backdrop')}
+                  onClick={() => {
+                    soundEngine.playPop();
+                    setIsAddChooserOpen(false);
+                  }}
+                  className="fixed inset-0 bg-black/45 backdrop-blur-xs"
+                />
+
+                <motion.div
+                  id="space-entry-type-chooser"
+                  {...presetProps(isBottomSheet ? 'sheet' : 'dialog')}
+                  className="relative z-10 w-full sm:max-w-md rounded-t-card sm:rounded-card bg-canvas-soft dark:bg-canvas border border-line dark:border-line shadow-2xl p-4 sm:p-5 pb-[max(env(safe-area-inset-bottom),1rem)] sm:pb-5"
+                >
+                  <div className="space-y-2.5">
+                    {onUpdateBujoEntries && (
+                      <button
+                        id="space-chooser-journal"
+                        type="button"
+                        onClick={() => {
+                          soundEngine.playPop();
+                          setIsAddChooserOpen(false);
+                          setIsBujoChooserOpen(true);
+                        }}
+                        className="press w-full min-h-[76px] p-4 rounded-2xl bg-surface-raised dark:bg-surface border border-line dark:border-line hover:border-accent dark:hover:border-accent/70 text-start flex items-center gap-3.5 transition-colors duration-150 ease-out cursor-pointer"
+                      >
+                        <div className="w-12 h-12 rounded-2xl bg-surface-muted dark:bg-surface-muted text-accent-text dark:text-accent flex items-center justify-center shrink-0">
+                          <BookOpenText className="w-5 h-5" />
+                        </div>
+                        <div className="flex-1 min-w-0 font-display text-base font-bold text-ink dark:text-ink">
+                          {t('spaces.addJournalEntry', 'Journal entry')}
+                        </div>
+                        <ChevronRight className="w-5 h-5 text-ink-muted dark:text-ink-muted shrink-0 rtl:rotate-180" />
+                      </button>
+                    )}
+
+                    {onUpdateHabits && (
+                      <button
+                        id="space-chooser-habit"
+                        type="button"
+                        onClick={() => {
+                          soundEngine.playPop();
+                          setIsAddChooserOpen(false);
+                          setIsHabitChooserOpen(true);
+                        }}
+                        className="press w-full min-h-[76px] p-4 rounded-2xl bg-surface-raised dark:bg-surface border border-line dark:border-line hover:border-accent dark:hover:border-accent/70 text-start flex items-center gap-3.5 transition-colors duration-150 ease-out cursor-pointer"
+                      >
+                        <div className="w-12 h-12 rounded-2xl bg-surface-muted dark:bg-surface-muted text-accent-text dark:text-accent flex items-center justify-center shrink-0">
+                          <Sprout className="w-5 h-5" />
+                        </div>
+                        <div className="flex-1 min-w-0 font-display text-base font-bold text-ink dark:text-ink">
+                          {t('spaces.addHabit', 'Habit')}
+                        </div>
+                        <ChevronRight className="w-5 h-5 text-ink-muted dark:text-ink-muted shrink-0 rtl:rotate-180" />
+                      </button>
+                    )}
+
+                    {onUpdateTimeTasks && (
+                      <button
+                        id="space-chooser-time"
+                        type="button"
+                        onClick={() => {
+                          setIsAddChooserOpen(false);
+                          handleOpenAddTimeModal();
+                        }}
+                        className="press w-full min-h-[76px] p-4 rounded-2xl bg-surface-raised dark:bg-surface border border-line dark:border-line hover:border-accent dark:hover:border-accent/70 text-start flex items-center gap-3.5 transition-colors duration-150 ease-out cursor-pointer"
+                      >
+                        <div className="w-12 h-12 rounded-2xl bg-surface-muted dark:bg-surface-muted text-accent-text dark:text-accent flex items-center justify-center shrink-0">
+                          <Clock className="w-5 h-5" />
+                        </div>
+                        <div className="flex-1 min-w-0 font-display text-base font-bold text-ink dark:text-ink">
+                          {t('spaces.addTimeTracker', 'Time tracker')}
+                        </div>
+                        <ChevronRight className="w-5 h-5 text-ink-muted dark:text-ink-muted shrink-0 rtl:rotate-180" />
+                      </button>
+                    )}
+                  </div>
+                </motion.div>
+              </div>
+            )}
+          </AnimatePresence>,
+          document.body
+        )}
+
       {/* Modals for Adding / Editing Linked Journal Entries & Habits */}
       {onUpdateBujoEntries && (
         <>
@@ -1783,13 +1899,52 @@ export const SpaceDetailView: React.FC<SpaceDetailViewProps> = ({
 
       {onUpdateHabits && (
         <>
+          <AddEntryModeChooser
+            isOpen={isHabitChooserOpen}
+            mode="habit"
+            onClose={() => setIsHabitChooserOpen(false)}
+            onSelectManual={() => {
+              setIsHabitChooserOpen(false);
+              setManualHabitDraft({ linkedItemId: space.id });
+              setIsAddHabitOpen(true);
+            }}
+            onSelectVoice={() => {
+              setIsHabitChooserOpen(false);
+              setIsVoiceHabitOpen(true);
+            }}
+          />
+
+          <VoiceEntryModal
+            isOpen={isVoiceHabitOpen}
+            mode="habit"
+            onClose={() => setIsVoiceHabitOpen(false)}
+            prefs={effectivePrefs}
+            defaultLinkedItemId={space.id}
+            spaceItems={allSpaces}
+            onSaveHabit={(newHabit) => {
+              onUpdateHabits([...habits, newHabit]);
+            }}
+            onOpenManualHabit={(draft) => {
+              setIsVoiceHabitOpen(false);
+              setManualHabitDraft({
+                ...draft,
+                linkedItemId: draft.linkedItemId ?? space.id,
+              });
+              setIsAddHabitOpen(true);
+            }}
+            onOpenSettings={onOpenSettings}
+          />
+
           <AddHabitModal
             isOpen={isAddHabitOpen}
-            onClose={() => setIsAddHabitOpen(false)}
+            onClose={() => {
+              setIsAddHabitOpen(false);
+              setManualHabitDraft(null);
+            }}
             onAddHabit={(newHabit) => {
               onUpdateHabits([...habits, newHabit]);
             }}
-            initialDraft={{ linkedItemId: space.id }}
+            initialDraft={manualHabitDraft || { linkedItemId: space.id }}
             spaceItems={allSpaces}
           />
 

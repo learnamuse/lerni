@@ -8,8 +8,10 @@ import {registerServiceWorker} from './registerSW';
 import {ToastProvider} from './components/common/Toast';
 import {storage} from './utils/storage';
 import {loadLocale} from './locales';
+import {initVisualViewportInsets} from './utils/visualViewport';
 
 registerServiceWorker();
+initVisualViewportInsets();
 
 // Non-English dictionaries are separate chunks: load the saved one before the first render so
 // the UI never flashes English. loadLocale never rejects (falls back to English on failure).

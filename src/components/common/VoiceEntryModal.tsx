@@ -497,7 +497,7 @@ export const VoiceEntryModal: React.FC<VoiceEntryModalProps> = ({
           id={`voice-entry-modal-${mode}`}
           dir={isRtl ? 'rtl' : 'ltr'}
           {...presetProps('fullscreen')}
-          className="fixed inset-0 z-50 w-full h-full bg-canvas-soft dark:bg-canvas text-ink dark:text-ink flex flex-col overflow-hidden text-start"
+          className="fixed inset-x-0 top-[var(--vv-top,0px)] bottom-[var(--vv-bottom,0px)] z-50 w-full bg-canvas-soft dark:bg-canvas text-ink dark:text-ink flex flex-col overflow-hidden text-start"
           role="dialog"
           aria-modal="true"
           aria-label={mode === 'journal' ? t('voiceAdd.journalTitle') : t('voiceAdd.habitTitle')}

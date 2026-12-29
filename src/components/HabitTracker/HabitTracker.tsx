@@ -10,10 +10,7 @@ import {
   Clock, 
   Award,
   ChevronDown,
-  Filter,
   ShieldCheck,
-  ChevronLeft,
-  ChevronRight,
   CalendarDays,
   Sparkles,
   Hourglass,
@@ -21,24 +18,19 @@ import {
   EyeOff,
   Layers
 } from 'lucide-react';
-import { Habit, TimeBucket, EnergyLevel, ENERGY_LEVELS, isHabitActiveOnDate, UserPreferences, HabitCardFields, DEFAULT_HABIT_CARD_FIELDS, SpaceItem } from '../../types';
-import { 
-  getTodayKey, 
-  shiftDate, 
-  formatDateDisplay, 
-  getRelativeDayLabel 
-} from '../../utils/dateUtils';
+import { Habit, TimeBucket, EnergyLevel, ENERGY_LEVELS, isHabitActiveOnDate, UserPreferences, HabitCardFields, DEFAULT_HABIT_CARD_FIELDS, SpaceItem, hasActiveAiKey } from '../../types';
+import { getTodayKey } from '../../utils/dateUtils';
 import { soundEngine } from '../../utils/audioSynth';
 import { useI18n, getEnergyLabel, formatHabitDaysLabel } from '../../utils/i18n';
 import { storage } from '../../utils/storage';
-import { generateTenSecondHabitFallback } from '../../utils/aiScheduler';
+import { generateTenSecondHabitFallback, isDefaultHabitFallbackPlaceholder } from '../../utils/aiScheduler';
 import { AddHabitModal } from './AddHabitModal';
 import { EditHabitModal } from './EditHabitModal';
-import { MaterialExpressiveDatePicker } from '../common/MaterialExpressiveDatePicker';
+import { CompactDateStepper } from '../common/CompactDateStepper';
 import { AddEntryModeChooser } from '../common/AddEntryModeChooser';
 import { VoiceEntryModal } from '../common/VoiceEntryModal';
 import { getSpaceIconComponent, DEFAULT_SPACE_COLOR } from '../Spaces/spaceIcons';
-import { FADE_EASE, FAST_FADE, COLLAPSE_TRANSITION, triggerCelebration, listItemProps, TRANSITION, collapseProps } from '../../utils/motion';
+import { FADE_EASE, FAST_FADE, COLLAPSE_TRANSITION, triggerCelebration, listItemProps, collapseProps } from '../../utils/motion';
 import { useToast } from '../common/Toast';
 
 interface HabitTrackerProps {
@@ -104,7 +96,7 @@ export const HabitTracker: React.FC<HabitTrackerProps> = ({
   const [selectedHabitForUnstick, setSelectedHabitForUnstick] = useState<Habit | null>(null);
   const [generatingFallbackHabitId, setGeneratingFallbackHabitId] = useState<string | null>(null);
   const [filterEnergy, setFilterEnergy] = useState<EnergyLevel | null>(null);
-  const [filterSpaceItemId, setFilterSpaceItemId] = useState<string | null>(null);
+  const [filterSpaceItemIds, setFilterSpaceItemIds] = useState<string[]>([]);
   const [isFilterExpanded, setIsFilterExpanded] = useState(false);
   const [expandedHabitIds, setExpandedHabitIds] = useState<Set<string>>(new Set());
 
@@ -116,12 +108,13 @@ export const HabitTracker: React.FC<HabitTrackerProps> = ({
     return map;
   }, [spaceItems]);
 
-  // Clear Space filter if that Space is deleted
+  // Remove any deleted Spaces from the active filter selection
   useEffect(() => {
-    if (filterSpaceItemId && !spaceItemMap.has(filterSpaceItemId)) {
-      setFilterSpaceItemId(null);
-    }
-  }, [filterSpaceItemId, spaceItemMap]);
+    setFilterSpaceItemIds((prev) => {
+      const next = prev.filter((id) => spaceItemMap.has(id));
+      return next.length === prev.length ? prev : next;
+    });
+  }, [spaceItemMap]);
 
   const effectivePrefs: UserPreferences = useMemo(
     () =>
@@ -194,22 +187,6 @@ export const HabitTracker: React.FC<HabitTrackerProps> = ({
     });
   };
 
-  // Date navigation helpers
-  const handlePrevDay = () => {
-    soundEngine.playPop();
-    setSelectedDate((prev) => shiftDate(prev, -1));
-  };
-
-  const handleNextDay = () => {
-    soundEngine.playPop();
-    setSelectedDate((prev) => shiftDate(prev, 1));
-  };
-
-  const handleJumpToToday = () => {
-    soundEngine.playPop();
-    setSelectedDate(todayStr);
-  };
-
   // Toggle Completion for selectedDate
   const handleToggleHabit = (habitId: string) => {
     const updated = habits.map((h) => {
@@ -265,18 +242,24 @@ export const HabitTracker: React.FC<HabitTrackerProps> = ({
   };
 
   // 10-Second Low Barrier Fallback (Unstick) Handler with AI Generation & Persistence
-  const handleTriggerTenSecFallback = async (habit: Habit) => {
-    soundEngine.playPop();
-
-    // If already saved on the habit, simply toggle the drawer open or closed!
-    // This avoids calling AI repeatedly or regenerating every time section expands
-    if (habit.unstickTip && habit.unstickTip.trim()) {
-      setSelectedHabitForUnstick(selectedHabitForUnstick?.id === habit.id ? null : habit);
+  const runFallbackGeneration = async (habit: Habit) => {
+    const activePrefs = prefs || storage.getPreferences();
+    if (!hasActiveAiKey(activePrefs)) {
+      showToast({
+        message: t(
+          'planner.noApiKeyError',
+          'Please add your API key in Settings to generate AI-powered features.'
+        ),
+        action: onOpenSettings
+          ? {
+              label: t('common.settings', 'Settings'),
+              onClick: onOpenSettings,
+            }
+          : undefined,
+      });
       return;
     }
 
-    // If not generated yet, generate with AI and persist immediately to storage
-    const activePrefs = prefs || storage.getPreferences();
     setGeneratingFallbackHabitId(habit.id);
 
     try {
@@ -295,39 +278,38 @@ export const HabitTracker: React.FC<HabitTrackerProps> = ({
       onUpdateHabits(updatedHabits);
       setSelectedHabitForUnstick({ ...existing, unstickTip: generatedTip });
       soundEngine.playGentleChime();
-    } catch (err) {
+    } catch (err: any) {
       console.error('Failed to generate 10-second fallback:', err);
+      showToast(
+        err?.message ||
+          t(
+            'habits.fallbackGenerateError',
+            'Could not generate a 10-second fallback right now. Please try again.'
+          )
+      );
     } finally {
       setGeneratingFallbackHabitId(null);
     }
   };
 
+  const handleTriggerTenSecFallback = async (habit: Habit) => {
+    soundEngine.playPop();
+
+    const savedTip = habit.unstickTip?.trim();
+    const isRealTip = Boolean(savedTip) && !isDefaultHabitFallbackPlaceholder(savedTip, habit.title);
+
+    // If a real tip is already saved on the habit, simply toggle the drawer open or closed.
+    if (isRealTip) {
+      setSelectedHabitForUnstick(selectedHabitForUnstick?.id === habit.id ? null : habit);
+      return;
+    }
+
+    await runFallbackGeneration(habit);
+  };
+
   const handleRegenerateFallback = async (habit: Habit) => {
     soundEngine.playPop();
-    const activePrefs = prefs || storage.getPreferences();
-    setGeneratingFallbackHabitId(habit.id);
-
-    try {
-      const generatedTip = await generateTenSecondHabitFallback(
-        habit.title,
-        habit.energyCost,
-        activePrefs
-      );
-
-      const existing = habitsRef.current.find((h) => h.id === habit.id);
-      if (!existing) return;
-
-      const updatedHabits = habitsRef.current.map((h) =>
-        h.id === habit.id ? { ...h, unstickTip: generatedTip } : h
-      );
-      onUpdateHabits(updatedHabits);
-      setSelectedHabitForUnstick({ ...existing, unstickTip: generatedTip });
-      soundEngine.playGentleChime();
-    } catch (err) {
-      console.error('Failed to regenerate 10-second fallback:', err);
-    } finally {
-      setGeneratingFallbackHabitId(null);
-    }
+    await runFallbackGeneration(habit);
   };
 
   // Habits scheduled for the selected date
@@ -337,109 +319,46 @@ export const HabitTracker: React.FC<HabitTrackerProps> = ({
   // Filter habits by energy & space
   const filteredHabits = baseHabits.filter((h) => {
     if (filterEnergy !== null && h.energyCost !== filterEnergy) return false;
-    if (filterSpaceItemId !== null && h.linkedItemId !== filterSpaceItemId) return false;
+    if (filterSpaceItemIds.length > 0 && (!h.linkedItemId || !filterSpaceItemIds.includes(h.linkedItemId))) return false;
     return true;
   });
-
-  const totalCompletionsOnDate = baseHabits.filter((h) => h.completedDates.includes(selectedDate)).length;
-  const habitCompletionRate = baseHabits.length > 0 ? Math.round((totalCompletionsOnDate / baseHabits.length) * 100) : 0;
 
   return (
     <div className="w-full max-w-5xl mx-auto px-4 pb-20 space-y-6">
       
-      {/* Expandable Habit Date Navigation, Progress & Filters Top Panel */}
+      {/* Expandable Habit Date Navigation & Filters Top Panel */}
       <div className="bg-surface dark:bg-surface p-4 sm:p-5 rounded-card border border-line dark:border-line shadow-xs space-y-3">
-        {/* Header Bar with Date Summary, Progress & Quick Date Stepper */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        {/* Header Bar with Date Summary & Quick Date Stepper */}
+        <div className="flex items-center justify-between gap-2 sm:gap-3">
+          <CompactDateStepper
+            value={selectedDate}
+            onChange={(newDate) => setSelectedDate(newDate)}
+            pickerLabel={t('journal.targetDate')}
+            prevAriaLabel={t('journal.prevDay')}
+            nextAriaLabel={t('journal.nextDay')}
+            jumpTodayLabel={t('journal.jumpToday')}
+            datePickerId="input-habits-selected-date"
+          />
+
           <button
             id="btn-toggle-habit-filters"
+            type="button"
             onClick={() => {
               soundEngine.playPop();
               setIsFilterExpanded((prev) => !prev);
             }}
-            className="flex items-center gap-2.5 group text-start cursor-pointer"
             aria-expanded={isFilterExpanded}
+            className={`min-w-11 min-h-11 justify-center p-2.5 sm:px-3 sm:py-2.5 rounded-2xl border text-xs font-semibold flex items-center gap-1.5 transition-colors shrink-0 cursor-pointer ${
+              isFilterExpanded
+                ? 'bg-accent-tint dark:bg-accent-tint border-accent text-accent-text-strong dark:text-accent shadow-2xs'
+                : 'bg-surface-muted dark:bg-surface-sunk hover:bg-accent-tint-hover dark:hover:bg-surface-hover text-ink dark:text-ink border-line-strong dark:border-line-strong'
+            }`}
+            title={isFilterExpanded ? t('habits.hideFilters') : t('habits.filters')}
+            aria-label={isFilterExpanded ? t('habits.hideFilters') : t('habits.filters')}
           >
-            <div className="w-8 h-8 rounded-xl bg-surface-muted dark:bg-surface-sunk text-accent-text dark:text-accent flex items-center justify-center border border-line dark:border-line transition-colors duration-150 ease-out shrink-0">
-              <Filter className="w-4 h-4" />
-            </div>
-            
-            <div>
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="text-xs sm:text-sm font-bold text-ink dark:text-ink">
-                  {formatDateDisplay(selectedDate, { showDayOfWeek: true, includeYear: true, lang: language })}
-                </span>
-                <span className="text-xs px-2 py-0.5 rounded-full bg-surface-muted dark:bg-surface-sunk text-accent-text dark:text-accent font-bold">
-                  {getRelativeDayLabel(selectedDate, language)}
-                </span>
-              </div>
-
-              <div className="flex items-center gap-2 text-xs text-ink-muted dark:text-ink-muted font-medium mt-0.5">
-                <span>
-                  <strong className="text-ink dark:text-ink">
-                    {localizeDigits(totalCompletionsOnDate)}/{localizeDigits(baseHabits.length)}
-                  </strong>{' '}
-                  {selectedDate === todayStr ? t('habits.nurturedToday') : t('habits.nurturedOnDate', 'nurtured')} ({localizeDigits(habitCompletionRate)}%)
-                </span>
-                <div className="w-16 sm:w-24 h-1.5 rounded-full bg-surface-muted dark:bg-surface-sunk overflow-hidden border border-line dark:border-line">
-                  <motion.div
-                    initial={{ scaleX: 0 }}
-                    animate={{ scaleX: habitCompletionRate / 100 }}
-                    transition={TRANSITION.progress}
-                    className="h-full w-full bg-accent rounded-full ltr:origin-left rtl:origin-right"
-                  />
-                </div>
-              </div>
-            </div>
+            <span className="hidden sm:inline text-xs font-bold">{isFilterExpanded ? t('habits.hideFilters') : t('habits.filters')}</span>
+            <ChevronDown className={`w-5 h-5 transition-transform duration-150 ease-out ${isFilterExpanded ? 'rotate-180' : ''}`} aria-hidden="true" />
           </button>
-
-          {/* Quick Date Stepper & Expand Toggle */}
-          <div className="flex items-center gap-2">
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                onClick={handlePrevDay}
-                className="min-w-11 min-h-11 inline-flex items-center justify-center rounded-xl bg-surface-muted dark:bg-surface-sunk hover:bg-accent-tint-hover dark:hover:bg-surface-hover text-ink dark:text-ink border border-line-strong dark:border-line-strong transition-colors cursor-pointer"
-                title={t('journal.prevDay')}
-                aria-label={t('journal.prevDay')}
-              >
-                <ChevronLeft className="w-4 h-4 rtl:rotate-180" aria-hidden="true" />
-              </button>
-              {selectedDate !== todayStr && (
-                <button
-                  type="button"
-                  onClick={handleJumpToToday}
-                  className="min-h-11 px-3 rounded-xl press bg-accent hover:bg-accent-hover text-accent-fg text-xs font-bold shadow-xs transition-colors duration-150 ease-out cursor-pointer"
-                >
-                  {t('journal.jumpToday')}
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={handleNextDay}
-                className="min-w-11 min-h-11 inline-flex items-center justify-center rounded-xl bg-surface-muted dark:bg-surface-sunk hover:bg-accent-tint-hover dark:hover:bg-surface-hover text-ink dark:text-ink border border-line-strong dark:border-line-strong transition-colors cursor-pointer"
-                title={t('journal.nextDay')}
-                aria-label={t('journal.nextDay')}
-              >
-                <ChevronRight className="w-4 h-4 rtl:rotate-180" aria-hidden="true" />
-              </button>
-            </div>
-
-            {/* Expand Toggle Button */}
-            <button
-              onClick={() => {
-                soundEngine.playPop();
-                setIsFilterExpanded((prev) => !prev);
-              }}
-              aria-expanded={isFilterExpanded}
-              className="min-w-11 min-h-11 justify-center p-1.5 sm:px-2.5 sm:py-1.5 rounded-xl bg-surface-muted dark:bg-surface-sunk hover:bg-surface-hover dark:hover:bg-surface-hover text-ink dark:text-ink border border-line-strong dark:border-line-strong text-xs font-semibold flex items-center gap-1 transition-colors shrink-0 cursor-pointer"
-              title={isFilterExpanded ? t('habits.hideFilters') : t('habits.filters')}
-              aria-label={isFilterExpanded ? t('habits.hideFilters') : t('habits.filters')}
-            >
-              <span className="hidden sm:inline text-xs font-bold">{isFilterExpanded ? t('habits.hideFilters') : t('habits.filters')}</span>
-              <ChevronDown className={`w-4 h-4 transition-transform duration-200 ${isFilterExpanded ? 'rotate-180' : ''}`} />
-            </button>
-          </div>
         </div>
 
         {/* Expandable Date Picker & Energy Filter Controls */}
@@ -450,46 +369,8 @@ export const HabitTracker: React.FC<HabitTrackerProps> = ({
               className="overflow-hidden"
             >
               <div className="pt-3 border-t border-line dark:border-line space-y-3 text-xs">
-                {/* Row 1: Date Picker & Scheduled vs All Habits Switch */}
-                <div className="flex flex-col sm:flex-row items-center justify-between gap-3">
-                  <div className="flex items-center justify-center gap-1.5 flex-wrap w-full sm:w-auto">
-                    <button
-                      type="button"
-                      onClick={handlePrevDay}
-                      aria-label={t('journal.prevDay')}
-                      className="min-w-11 min-h-11 inline-flex items-center justify-center p-2 rounded-xl bg-surface-muted dark:bg-surface-sunk hover:bg-accent-tint-hover dark:hover:bg-surface-hover text-ink dark:text-ink border border-line-strong dark:border-line-strong transition-colors cursor-pointer"
-                      title={t('journal.prevDay')}
-                    >
-                      <ChevronLeft className="w-4 h-4 rtl:rotate-180" />
-                    </button>
-
-                    <MaterialExpressiveDatePicker
-                      id="input-habits-selected-date"
-                      value={selectedDate}
-                      onChange={(newDate) => setSelectedDate(newDate)}
-                      label={t('journal.targetDate')}
-                    />
-
-                    <button
-                      type="button"
-                      onClick={handleNextDay}
-                      aria-label={t('journal.nextDay')}
-                      className="min-w-11 min-h-11 inline-flex items-center justify-center p-2 rounded-xl bg-surface-muted dark:bg-surface-sunk hover:bg-accent-tint-hover dark:hover:bg-surface-hover text-ink dark:text-ink border border-line-strong dark:border-line-strong transition-colors cursor-pointer"
-                      title={t('journal.nextDay')}
-                    >
-                      <ChevronRight className="w-4 h-4 rtl:rotate-180" />
-                    </button>
-
-                    {selectedDate !== todayStr && (
-                      <button
-                        type="button"
-                        onClick={handleJumpToToday}
-                        className="min-h-11 px-3 py-1.5 rounded-xl press bg-accent hover:bg-accent-hover text-accent-fg text-xs font-bold shadow-xs transition-colors duration-150 ease-out cursor-pointer"
-                      >
-                        {t('journal.jumpToday')}
-                      </button>
-                    )}
-                  </div>
+                {/* Row 1: Scheduled vs All Habits Switch */}
+                <div className="flex items-center justify-center sm:justify-start">
 
                   {/* Scheduled for Day vs All Habits Toggle */}
                   <div className="flex rounded-2xl bg-surface-muted dark:bg-surface-sunk p-1 gap-1 border border-line dark:border-line shrink-0">
@@ -572,11 +453,11 @@ export const HabitTracker: React.FC<HabitTrackerProps> = ({
                         type="button"
                         onClick={() => {
                           soundEngine.playPop();
-                          setFilterSpaceItemId(null);
+                          setFilterSpaceItemIds([]);
                         }}
-                        aria-pressed={filterSpaceItemId === null}
+                        aria-pressed={filterSpaceItemIds.length === 0}
                         className={`px-3 py-1 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors duration-150 ease-out cursor-pointer ${
-                          filterSpaceItemId === null
+                          filterSpaceItemIds.length === 0
                             ? 'bg-accent text-accent-fg shadow-xs'
                             : 'bg-surface-muted dark:bg-surface-sunk text-ink-muted dark:text-ink-muted border border-line dark:border-line hover:bg-accent-tint dark:hover:bg-surface-hover hover:text-ink dark:hover:text-ink'
                         }`}
@@ -586,7 +467,7 @@ export const HabitTracker: React.FC<HabitTrackerProps> = ({
                       </button>
 
                       {spaceItems.map((item) => {
-                        const isSelected = filterSpaceItemId === item.id;
+                        const isSelected = filterSpaceItemIds.includes(item.id);
                         const ItemIcon = getSpaceIconComponent(item.icon);
                         return (
                           <button
@@ -594,7 +475,11 @@ export const HabitTracker: React.FC<HabitTrackerProps> = ({
                             type="button"
                             onClick={() => {
                               soundEngine.playPop();
-                              setFilterSpaceItemId(isSelected ? null : item.id);
+                              setFilterSpaceItemIds((prev) =>
+                                prev.includes(item.id)
+                                  ? prev.filter((id) => id !== item.id)
+                                  : [...prev, item.id]
+                              );
                             }}
                             aria-pressed={isSelected}
                             className={`px-2.5 py-1 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors duration-150 ease-out cursor-pointer ${
@@ -1028,7 +913,8 @@ export const HabitTracker: React.FC<HabitTrackerProps> = ({
                                     <>
                                       <ShieldCheck className="w-3.5 h-3.5" />
                                       <span>{t('habits.secFallback')}</span>
-                                      {!habit.unstickTip && (
+                                      {(!habit.unstickTip?.trim() ||
+                                        isDefaultHabitFallbackPlaceholder(habit.unstickTip, habit.title)) && (
                                         <Sparkles className="w-3 h-3 text-accent-text dark:text-accent" />
                                       )}
                                     </>

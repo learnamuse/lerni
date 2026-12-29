@@ -1,4 +1,4 @@
-import { Habit, BujoEntry, FocusSession, UserPreferences, BrainDumpItem, EnergyLevel, DEFAULT_NAV_ORDER, NavSection, DayPlan, Chronotype, TimeTask, TimeLog, ActiveTimeTrackerState, ActiveFocusTimerState, FocusTab, DEFAULT_FOCUS_TAB_ORDER, DEFAULT_JOURNAL_CARD_FIELDS, DEFAULT_HABIT_CARD_FIELDS, DEFAULT_OPENROUTER_MODEL, SpaceItem, SpaceIconId, SensoryTier, SensoryState, AmbientSoundType, FocusTimerPreset, DEFAULT_FOCUS_PRESETS, isSafeAiEndpointUrl } from '../types';
+import { Habit, BujoEntry, FocusSession, UserPreferences, BrainDumpItem, EnergyLevel, DEFAULT_NAV_ORDER, NavSection, DayPlan, Chronotype, TimeTask, TimeLog, ActiveTimeTrackerState, ActiveFocusTimerState, FocusTab, DEFAULT_FOCUS_TAB_ORDER, DEFAULT_JOURNAL_CARD_FIELDS, DEFAULT_HABIT_CARD_FIELDS, DEFAULT_PLANNER_CARD_FIELDS, DEFAULT_OPENROUTER_MODEL, SpaceItem, SpaceIconId, SensoryTier, SensoryState, AmbientSoundType, FocusTimerPreset, DEFAULT_FOCUS_PRESETS, SchedulingConstraint, isSafeAiEndpointUrl } from '../types';
 import { isValidSpaceIconId, DEFAULT_SPACE_COLOR } from '../components/Spaces/spaceIcons';
 import { sanitizeHexColor, DEFAULT_ACCENT_COLOR } from './themeColors';
 import { DEFAULT_LOCALE, isSupportedLocale } from '../locales';
@@ -6,6 +6,72 @@ import { DEFAULT_LOCALE, isSupportedLocale } from '../locales';
 const DANGEROUS_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const MAX_IMPORT_BYTES = 5 * 1024 * 1024;
 const DATE_KEY_REGEX = /^\d{4}-\d{2}-\d{2}$/;
+const TIME_HHMM_REGEX = /^([01]\d|2[0-3]):([0-5]\d)$/;
+const VALID_SCHEDULING_CONSTRAINTS = new Set<SchedulingConstraint>([
+  'all_priority',
+  'all_tasks',
+  'balanced',
+]);
+
+export interface PlannerConfig {
+  dayStartTime: string;
+  dayEndTime: string;
+  includeBacklog: boolean;
+  includeStarterSteps: boolean;
+  schedulingConstraint: SchedulingConstraint;
+  oneTimeInstructions: string;
+}
+
+const DEFAULT_PLANNER_CONFIG: PlannerConfig = {
+  dayStartTime: '09:00',
+  dayEndTime: '18:00',
+  includeBacklog: true,
+  includeStarterSteps: false,
+  schedulingConstraint: 'all_priority',
+  oneTimeInstructions: '',
+};
+
+function sanitizePlannerConfig(raw: unknown): PlannerConfig {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { ...DEFAULT_PLANNER_CONFIG };
+  }
+  const obj = raw as Record<string, unknown>;
+  const dayStartTime =
+    typeof obj.dayStartTime === 'string' && TIME_HHMM_REGEX.test(obj.dayStartTime)
+      ? obj.dayStartTime
+      : DEFAULT_PLANNER_CONFIG.dayStartTime;
+  const dayEndTime =
+    typeof obj.dayEndTime === 'string' && TIME_HHMM_REGEX.test(obj.dayEndTime)
+      ? obj.dayEndTime
+      : DEFAULT_PLANNER_CONFIG.dayEndTime;
+  const includeBacklog =
+    typeof obj.includeBacklog === 'boolean'
+      ? obj.includeBacklog
+      : DEFAULT_PLANNER_CONFIG.includeBacklog;
+  const includeStarterSteps =
+    typeof obj.includeStarterSteps === 'boolean'
+      ? obj.includeStarterSteps
+      : DEFAULT_PLANNER_CONFIG.includeStarterSteps;
+  const schedulingConstraint =
+    typeof obj.schedulingConstraint === 'string' &&
+    VALID_SCHEDULING_CONSTRAINTS.has(obj.schedulingConstraint as SchedulingConstraint)
+      ? (obj.schedulingConstraint as SchedulingConstraint)
+      : DEFAULT_PLANNER_CONFIG.schedulingConstraint;
+
+  const oneTimeInstructions =
+    typeof obj.oneTimeInstructions === 'string'
+      ? obj.oneTimeInstructions
+      : DEFAULT_PLANNER_CONFIG.oneTimeInstructions;
+
+  return {
+    dayStartTime,
+    dayEndTime,
+    includeBacklog,
+    includeStarterSteps,
+    schedulingConstraint,
+    oneTimeInstructions,
+  };
+}
 
 function stripDangerousKeys<T>(input: T): T {
   if (Array.isArray(input)) {
@@ -578,6 +644,7 @@ const DEFAULT_PREFERENCES: UserPreferences = {
   soundEffectsEnabled: true,
   journalCardFields: DEFAULT_JOURNAL_CARD_FIELDS,
   habitCardFields: DEFAULT_HABIT_CARD_FIELDS,
+  plannerCardFields: DEFAULT_PLANNER_CARD_FIELDS,
   navOrder: DEFAULT_NAV_ORDER,
   focusTabOrder: DEFAULT_FOCUS_TAB_ORDER,
   theme: 'dark',
@@ -653,6 +720,8 @@ function sanitizePreferences(rawInput: unknown): UserPreferences {
     parsed.journalCardFields && typeof parsed.journalCardFields === 'object' ? parsed.journalCardFields : {};
   const rawHabitFields =
     parsed.habitCardFields && typeof parsed.habitCardFields === 'object' ? parsed.habitCardFields : {};
+  const rawPlannerFields =
+    parsed.plannerCardFields && typeof parsed.plannerCardFields === 'object' ? parsed.plannerCardFields : {};
 
   let customFocusPresets: FocusTimerPreset[] | undefined;
   if (Array.isArray(parsed.customFocusPresets)) {
@@ -713,6 +782,12 @@ function sanitizePreferences(rawInput: unknown): UserPreferences {
       schedule: typeof rawHabitFields.schedule === 'boolean' ? rawHabitFields.schedule : DEFAULT_HABIT_CARD_FIELDS.schedule,
       stats: typeof rawHabitFields.stats === 'boolean' ? rawHabitFields.stats : DEFAULT_HABIT_CARD_FIELDS.stats,
       linkedItem: typeof rawHabitFields.linkedItem === 'boolean' ? rawHabitFields.linkedItem : DEFAULT_HABIT_CARD_FIELDS.linkedItem,
+    },
+    plannerCardFields: {
+      time: typeof rawPlannerFields.time === 'boolean' ? rawPlannerFields.time : DEFAULT_PLANNER_CARD_FIELDS.time,
+      duration: typeof rawPlannerFields.duration === 'boolean' ? rawPlannerFields.duration : DEFAULT_PLANNER_CARD_FIELDS.duration,
+      energy: typeof rawPlannerFields.energy === 'boolean' ? rawPlannerFields.energy : DEFAULT_PLANNER_CARD_FIELDS.energy,
+      blockType: typeof rawPlannerFields.blockType === 'boolean' ? rawPlannerFields.blockType : DEFAULT_PLANNER_CARD_FIELDS.blockType,
     },
     navOrder,
     focusTabOrder,
@@ -798,6 +873,7 @@ export const STORAGE_KEYS = {
   TIME_LOGS: 'lerni_time_logs_v1',
   ACTIVE_TRACKER: 'lerni_active_tracker_v1',
   ACTIVE_FOCUS_TIMER: 'lerni_active_focus_timer_v1',
+  PLANNER_CONFIG: 'lerni_planner_config_v1',
   SPACE_ITEMS: 'lerni_space_items_v1',
   WELCOME_SEEN: 'lerni_welcome_seen_v1',
 };
@@ -1162,6 +1238,25 @@ export const storage = {
       }
     } catch (e) {
       console.error("Failed to save active focus timer:", e);
+    }
+  },
+
+  getPlannerConfig: (): PlannerConfig => {
+    try {
+      const data = localStorage.getItem(STORAGE_KEYS.PLANNER_CONFIG);
+      if (!data) return { ...DEFAULT_PLANNER_CONFIG };
+      return sanitizePlannerConfig(JSON.parse(data));
+    } catch {
+      return { ...DEFAULT_PLANNER_CONFIG };
+    }
+  },
+
+  savePlannerConfig: (config: PlannerConfig) => {
+    try {
+      const clean = sanitizePlannerConfig(config);
+      localStorage.setItem(STORAGE_KEYS.PLANNER_CONFIG, JSON.stringify(clean));
+    } catch (e) {
+      console.error("Failed to save planner config:", e);
     }
   },
 

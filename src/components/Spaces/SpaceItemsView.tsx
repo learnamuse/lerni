@@ -172,7 +172,7 @@ export const SpaceItemsView: React.FC<SpaceItemsViewProps> = ({
     }
   }, [selectedSpaceId, selectedSpace]);
 
-  // Notify parent when detail view opens/closes so New Space FAB hides inside a Space
+  // Notify parent when detail view opens/closes so the FAB switches to Add Entry inside a Space
   useEffect(() => {
     onDetailViewChange?.(Boolean(selectedSpace));
     return () => {
@@ -189,11 +189,14 @@ export const SpaceItemsView: React.FC<SpaceItemsViewProps> = ({
     });
   }, [sortedSpaces, searchQuery, filterIcon]);
 
-  // Open modal when FAB is clicked on Spaces section
+  // Open modal when FAB is clicked on Spaces list view
   useEffect(() => {
     const handleFabClick = (e: Event) => {
       const customEvent = e as CustomEvent;
-      if (customEvent.detail?.section === 'spaces') {
+      if (
+        customEvent.detail?.section === 'spaces' &&
+        customEvent.detail?.target !== 'space-detail'
+      ) {
         openCreateModal();
       }
     };
@@ -658,7 +661,7 @@ export const SpaceItemsView: React.FC<SpaceItemsViewProps> = ({
                 id="space-item-modal"
                 dir={isRtl ? 'rtl' : 'ltr'}
                 {...presetProps('fullscreen')}
-                className="fixed inset-0 z-50 w-full h-full bg-canvas-soft dark:bg-canvas text-ink dark:text-ink flex flex-col overflow-hidden text-start"
+                className="fixed inset-x-0 top-[var(--vv-top,0px)] bottom-[var(--vv-bottom,0px)] z-50 w-full bg-canvas-soft dark:bg-canvas text-ink dark:text-ink flex flex-col overflow-hidden text-start"
                 role="dialog"
                 aria-modal="true"
                 aria-label={

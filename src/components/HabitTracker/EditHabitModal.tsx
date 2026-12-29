@@ -178,7 +178,7 @@ const EditHabitModalInner: React.FC<EditHabitModalProps> = ({
     <motion.div
       {...presence(m.backdrop)}
       dir={isRtl ? 'rtl' : 'ltr'}
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-xs"
+      className="fixed inset-x-0 top-[var(--vv-top,0px)] bottom-[var(--vv-bottom,0px)] z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-xs"
     >
       <motion.div
         {...presence(m.dialog)}
@@ -186,7 +186,7 @@ const EditHabitModalInner: React.FC<EditHabitModalProps> = ({
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className="w-full max-w-md p-5 sm:p-6 rounded-card bg-surface dark:bg-surface border border-line dark:border-line shadow-2xl space-y-5 max-h-[92vh] overflow-y-auto text-start"
+        className="w-full max-w-md p-5 sm:p-6 rounded-card bg-surface dark:bg-surface border border-line dark:border-line shadow-2xl space-y-5 max-h-full overflow-y-auto text-start"
       >
         {/* Modal Header */}
         <div className="flex items-center justify-between pb-3 border-b border-line dark:border-line">

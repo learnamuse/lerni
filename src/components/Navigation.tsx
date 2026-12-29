@@ -451,7 +451,7 @@ export const Navigation: React.FC<NavigationProps> = ({
          ========================================================================= */}
       <div
         id="mobile-navigation-wrapper"
-        className={`md:hidden fixed bottom-0 inset-x-0 w-full ${isMoreOpen ? 'z-[45]' : 'z-20'}`}
+        className="md:hidden fixed bottom-0 inset-x-0 w-full z-[45]"
       >
         <nav
           id="m3-mobile-navigation-bar"
