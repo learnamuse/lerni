@@ -30,13 +30,14 @@ import { useUiPrefs } from '../../utils/uiPrefs';
 import { FloatingInput, FloatingTextarea } from '../common/FloatingField';
 import { useToast } from '../common/Toast';
 import { useDialog } from '../common/useDialog';
+import type { SettingsCategoryId } from '../SettingsSection';
 
 interface BrainDumpProps {
   items: BrainDumpItem[];
   onUpdateItems: (items: BrainDumpItem[]) => void;
   onSendToJournal: (entry: Partial<BujoEntry>) => void;
   currentEnergy?: EnergyLevel;
-  onOpenSettings?: () => void;
+  onOpenSettings?: (category?: SettingsCategoryId) => void;
   hasApiKey?: boolean;
   spaceItems?: SpaceItem[];
 }
@@ -744,7 +745,7 @@ export const BrainDump: React.FC<BrainDumpProps> = ({
                 {onOpenSettings && (
                   <button
                     type="button"
-                    onClick={onOpenSettings}
+                    onClick={() => onOpenSettings('ai')}
                     className="mx-2 font-bold underline text-accent-text dark:text-accent hover:opacity-80 transition-opacity cursor-pointer"
                   >
                     {t('planner.openSettingsLink', 'Go to Settings')}

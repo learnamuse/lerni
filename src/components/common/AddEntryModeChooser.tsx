@@ -12,6 +12,7 @@ interface AddEntryModeChooserProps {
   onClose: () => void;
   onSelectManual: () => void;
   onSelectVoice: () => void;
+  aiConfigured?: boolean;
 }
 
 export const AddEntryModeChooser: React.FC<AddEntryModeChooserProps> = ({
@@ -20,6 +21,7 @@ export const AddEntryModeChooser: React.FC<AddEntryModeChooserProps> = ({
   onClose,
   onSelectManual,
   onSelectVoice,
+  aiConfigured = true,
 }) => {
   const { t } = useI18n();
   const dialogRef = useDialog<HTMLDivElement>(isOpen, onClose);
@@ -91,8 +93,15 @@ export const AddEntryModeChooser: React.FC<AddEntryModeChooserProps> = ({
                 <div className="w-14 h-14 rounded-2xl bg-accent text-accent-fg flex items-center justify-center shrink-0">
                   <Mic className="w-6 h-6" />
                 </div>
-                <div className="flex-1 min-w-0 font-display text-base font-bold text-ink dark:text-ink">
-                  {t('addChooser.voiceTitle')}
+                <div className="flex-1 min-w-0 space-y-0.5">
+                  <div className="font-display text-base font-bold text-ink dark:text-ink">
+                    {t('addChooser.voiceTitle')}
+                  </div>
+                  {!aiConfigured && (
+                    <div className="text-xs font-medium text-ink-muted dark:text-ink-muted leading-snug">
+                      {t('addChooser.voiceNoKeyHint', 'Dictation only — add an AI key in Settings for auto-fill.')}
+                    </div>
+                  )}
                 </div>
                 <ChevronRight className="w-5 h-5 text-accent-text dark:text-accent shrink-0 rtl:rotate-180" />
               </button>

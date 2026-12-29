@@ -39,6 +39,7 @@ import { FADE_TRANSITION, FAST_FADE, presetProps } from '../../utils/motion';
 import { useUiPrefs } from '../../utils/uiPrefs';
 import { FloatingTextarea } from './FloatingField';
 import { useDialog } from './useDialog';
+import type { SettingsCategoryId } from '../SettingsSection';
 
 interface VoiceEntryModalProps {
   isOpen: boolean;
@@ -52,7 +53,7 @@ interface VoiceEntryModalProps {
   onOpenManualJournal?: (draft: Partial<BujoEntry>) => void;
   onSaveHabit?: (habit: Habit) => void;
   onOpenManualHabit?: (draft: Partial<Habit>) => void;
-  onOpenSettings?: () => void;
+  onOpenSettings?: (category?: SettingsCategoryId) => void;
 }
 
 export const VoiceEntryModal: React.FC<VoiceEntryModalProps> = ({
@@ -667,7 +668,7 @@ export const VoiceEntryModal: React.FC<VoiceEntryModalProps> = ({
                               soundEngine.playPop();
                               stopListeningCleanly();
                               onClose();
-                              onOpenSettings();
+                              onOpenSettings('ai');
                             }}
                             className="min-h-[44px] px-3.5 py-2 rounded-xl bg-surface-raised dark:bg-surface-sunk border border-warning-border text-xs font-bold text-ink dark:text-ink flex items-center gap-1.5 cursor-pointer hover:bg-surface-muted"
                           >
@@ -937,7 +938,7 @@ export const VoiceEntryModal: React.FC<VoiceEntryModalProps> = ({
                       soundEngine.playPop();
                       stopListeningCleanly();
                       onClose();
-                      onOpenSettings();
+                      onOpenSettings('ai');
                     }}
                     className="flex-1 sm:flex-none min-h-[48px] px-4 sm:px-5 py-2.5 rounded-xl bg-surface-raised dark:bg-surface-sunk border border-warning-border hover:bg-surface-muted text-ink dark:text-ink font-bold text-xs sm:text-sm flex items-center justify-center gap-2 transition-colors duration-150 ease-out cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                   >

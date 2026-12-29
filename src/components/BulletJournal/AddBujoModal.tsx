@@ -84,8 +84,8 @@ export const AddBujoModal: React.FC<AddBujoModalProps> = ({
   const inputRef = useRef<HTMLInputElement>(null);
   const wasOpenRef = useRef(false);
 
-  const stepIds = useMemo<BujoStepId[]>(
-    () => [
+  const stepIds = useMemo<BujoStepId[]>(() => {
+    const ids: BujoStepId[] = [
       'type',
       'content',
       'priority',
@@ -93,10 +93,10 @@ export const AddBujoModal: React.FC<AddBujoModalProps> = ({
       'time',
       'duration',
       'energy',
-      'space',
-    ],
-    []
-  );
+    ];
+    if (spaceItems.length > 0) ids.push('space');
+    return ids;
+  }, [spaceItems.length]);
 
   const currentStepId = stepIds[Math.min(step, stepIds.length - 1)];
 

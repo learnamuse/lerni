@@ -15,7 +15,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ auth, onContinueOf
   const { t, isRtl } = useI18n();
   const titleId = useId();
   const ready = !auth.loading;
-  const dialogRef = useDialog<HTMLDivElement>(ready, onContinueOffline);
+  const dialogRef = useDialog<HTMLDivElement>(ready, onContinueOffline, { closeOnEscape: false });
 
   useEffect(() => {
     const previousOverflow = document.body.style.overflow;

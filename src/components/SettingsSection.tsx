@@ -110,6 +110,9 @@ interface SettingsSectionProps {
   categoryRequestId?: number;
   auth: AuthController;
   sync: SyncController & { remoteVersion: number };
+  onDirtyChange?: (dirty: boolean) => void;
+  discardRequestId?: number;
+  onCancelDiscard?: () => void;
 }
 
 export type SettingsCategoryId = 'general' | 'ai' | 'workflow' | 'audio' | 'account' | 'data';
@@ -223,6 +226,9 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
   categoryRequestId,
   auth,
   sync,
+  onDirtyChange,
+  discardRequestId,
+  onCancelDiscard,
 }) => {
   const { language, setLanguage, isRtl } = useI18n();
   const osPrefersReducedMotion = usePrefersReducedMotion();
@@ -318,11 +324,13 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
   const [cleanSuccessMessage, setCleanSuccessMessage] = useState<string | null>(null);
   const [showResetConfirm, setShowResetConfirm] = useState(false);
   const [resetSuccessMessage, setResetSuccessMessage] = useState<string | null>(null);
+  const [showSignOutConfirm, setShowSignOutConfirm] = useState(false);
   const [saveValidationError, setSaveValidationError] = useState<string | null>(null);
   const [showDiscardConfirm, setShowDiscardConfirm] = useState(false);
   const validationErrorRef = useRef<HTMLDivElement | null>(null);
   const discardConfirmRef = useRef<HTMLDivElement | null>(null);
   const feedbackTimersRef = useRef<Record<string, number>>({});
+  const lastDiscardRequestIdRef = useRef(discardRequestId ?? 0);
 
   useEffect(() => {
     if (!saveValidationError) return;
@@ -892,6 +900,23 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
     JSON.stringify(currentFocusTabOrder) !== JSON.stringify(initialFocusTabOrder) ||
     JSON.stringify(currentFocusPresets) !== JSON.stringify(initialFocusPresets);
 
+  useEffect(() => {
+    onDirtyChange?.(hasChanges);
+    return () => {
+      onDirtyChange?.(false);
+    };
+  }, [hasChanges, onDirtyChange]);
+
+  useEffect(() => {
+    const nextId = discardRequestId ?? 0;
+    if (nextId > lastDiscardRequestIdRef.current) {
+      lastDiscardRequestIdRef.current = nextId;
+      if (hasChanges) {
+        setShowDiscardConfirm(true);
+      }
+    }
+  }, [discardRequestId, hasChanges]);
+
   // Apply all draft settings and return
   const handleDone = () => {
     const rawCustomBaseUrl = customBaseUrlInput.trim();
@@ -1191,7 +1216,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
     setCleanSuccessMessage(
       t(
         'settings.cleanSuccess',
-        'Workspace cleaned! All sample data has been cleared and your companion is ready to start fresh.'
+        'Workspace cleared. All tasks, habits, spaces, entries, timers, and plans have been removed.'
       )
     );
     scheduleFeedbackClear('clean', () => setCleanSuccessMessage(null), 4500);
@@ -1206,7 +1231,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
     setResetSuccessMessage(
       t(
         'settings.resetSuccess',
-        'Demo data restored! Sample tasks, habits, and journal entries are ready to explore.'
+        'Demo data restored! Your previous workspace data has been replaced with sample items.'
       )
     );
     scheduleFeedbackClear('reset', () => setResetSuccessMessage(null), 4500);
@@ -1359,10 +1384,14 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
               type="button"
               onClick={handleBack}
               className="min-h-[40px] flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-surface-muted dark:bg-surface-sunk hover:bg-surface-hover dark:hover:bg-surface-hover text-ink dark:text-ink text-xs font-bold border border-line-strong dark:border-line-strong transition-colors cursor-pointer whitespace-nowrap shrink-0"
-              title={t('common.cancel', 'Cancel')}
+              title={hasChanges ? t('common.cancel', 'Cancel') : t('common.back', 'Back')}
             >
-              <ArrowLeft className="w-4 h-4 rtl:rotate-180" />
-              <span>{t('common.cancel', 'Cancel')}</span>
+              {hasChanges ? (
+                <X className="w-4 h-4" />
+              ) : (
+                <ArrowLeft className="w-4 h-4 rtl:rotate-180" />
+              )}
+              <span>{hasChanges ? t('common.cancel', 'Cancel') : t('common.back', 'Back')}</span>
             </button>
 
             <button
@@ -1422,6 +1451,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                 onClick={() => {
                   soundEngine.playPop();
                   setShowDiscardConfirm(false);
+                  onCancelDiscard?.();
                 }}
                 className="min-h-[40px] px-3.5 py-1.5 rounded-xl bg-surface-raised dark:bg-surface border border-line dark:border-line-strong text-xs font-bold text-ink dark:text-ink hover:bg-surface-muted transition-colors cursor-pointer"
               >
@@ -3281,6 +3311,11 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                         <button
                           type="button"
                           onClick={() => {
+                            soundEngine.playPop();
+                            if (sync.pending) {
+                              setShowSignOutConfirm(true);
+                              return;
+                            }
                             void auth.signOut();
                           }}
                           className="min-h-[40px] px-4 py-2 rounded-xl bg-surface-raised dark:bg-surface-muted hover:bg-surface-hover disabled:opacity-50 text-ink dark:text-ink text-xs font-bold border border-line-strong dark:border-line-strong flex items-center gap-2 transition-colors cursor-pointer"
@@ -3290,6 +3325,40 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                           <span>{t('account.signOut', 'Sign out')}</span>
                         </button>
                       </div>
+                      {showSignOutConfirm && sync.pending && (
+                        <div
+                          role="alertdialog"
+                          aria-label={t('account.signOut', 'Sign out')}
+                          className="p-3 rounded-xl bg-warning-soft border border-warning-border space-y-2.5 text-xs text-warning"
+                        >
+                          <p className="font-semibold leading-relaxed">
+                            {t(
+                              'account.signOutPendingConfirm',
+                              'You have unsynced changes. They will stay saved on this device for this account until you sign back in and sync.'
+                            )}
+                          </p>
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setShowSignOutConfirm(false)}
+                              className="min-h-[38px] px-3 py-1.5 rounded-lg bg-surface-raised dark:bg-surface border border-line dark:border-line-strong text-xs font-bold text-ink dark:text-ink hover:bg-surface-muted cursor-pointer"
+                            >
+                              {t('common.cancel', 'Cancel')}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setShowSignOutConfirm(false);
+                                void auth.signOut();
+                              }}
+                              disabled={auth.busy}
+                              className="min-h-[38px] px-3 py-1.5 rounded-lg bg-warning text-surface-raised dark:text-canvas text-xs font-bold hover:opacity-90 disabled:opacity-50 cursor-pointer"
+                            >
+                              {t('account.signOutConfirmBtn', 'Sign out anyway')}
+                            </button>
+                          </div>
+                        </div>
+                      )}
                     </>
                   ) : (
                     <>
@@ -3502,14 +3571,14 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                         className="w-full min-h-[40px] py-2.5 px-3 rounded-xl bg-surface-raised dark:bg-surface-muted hover:bg-warning-soft text-warning text-xs font-bold border border-warning-border shadow-2xs flex items-center justify-center gap-2 transition-colors cursor-pointer"
                       >
                         <Eraser className="w-3.5 h-3.5" />
-                        <span>{t('settings.cleanWorkspaceBtn', 'Clean All Predefined Tasks & Habits')}</span>
+                        <span>{t('settings.cleanWorkspaceBtn', 'Clear All Workspace Data')}</span>
                       </button>
                     ) : (
                       <div className="p-3 rounded-xl bg-warning-soft border border-warning-border space-y-2.5">
                         <p className="text-xs font-semibold text-warning leading-relaxed">
                           {t(
                             'settings.cleanConfirmDesc',
-                            'This will remove all sample habits, journal entries, brain dump thoughts, and schedules. Your settings and API keys will remain untouched.'
+                            'This will permanently remove ALL your habits, journal entries, brain dumps, spaces, focus sessions, time logs, and plans — not just sample data. Export a JSON backup first if you want to keep anything. Your settings and API keys will remain untouched.'
                           )}
                         </p>
                         <div className="flex items-center gap-2">
@@ -3555,7 +3624,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                           <p className="text-xs text-ink-muted dark:text-ink-muted leading-relaxed mt-0.5">
                             {t(
                               'settings.resetConfirmDesc',
-                              'Restore sample habits, tasks, spaces, and journal entries so you can explore all Lerni companion features? Your settings and API keys will remain untouched.'
+                              'This will replace ALL your current habits, tasks, spaces, journal entries, timers, and plans with sample demo data. Export a JSON backup first if you want to keep your data. Your settings and API keys will remain untouched.'
                             )}
                           </p>
                         )}
@@ -3571,17 +3640,17 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                           setShowResetConfirm(true);
                           setShowCleanConfirm(false);
                         }}
-                        className="w-full min-h-[40px] py-2.5 px-3 rounded-xl bg-surface-raised dark:bg-surface-muted hover:bg-accent-tint text-accent-text-strong dark:text-accent text-xs font-bold border border-accent/50 shadow-2xs flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                        className="w-full min-h-[40px] py-2.5 px-3 rounded-xl bg-surface-raised dark:bg-surface-muted hover:bg-warning-soft text-warning text-xs font-bold border border-warning-border shadow-2xs flex items-center justify-center gap-2 transition-colors cursor-pointer"
                       >
                         <RotateCcw className="w-3.5 h-3.5" />
                         <span>{t('settings.resetDemoBtn', 'Reset Demo Data')}</span>
                       </button>
                     ) : (
-                      <div className="p-3 rounded-xl bg-accent-tint border border-accent/45 space-y-2.5">
-                        <p className="text-xs font-semibold text-accent-text-strong dark:text-ink leading-relaxed">
+                      <div className="p-3 rounded-xl bg-danger-soft border border-danger-border space-y-2.5">
+                        <p className="text-xs font-semibold text-danger leading-relaxed">
                           {t(
                             'settings.resetConfirmDesc',
-                            'Restore sample habits, tasks, spaces, and journal entries so you can explore all Lerni companion features? Your settings and API keys will remain untouched.'
+                            'This will replace ALL your current habits, tasks, spaces, journal entries, timers, and plans with sample demo data. Export a JSON backup first if you want to keep your data. Your settings and API keys will remain untouched.'
                           )}
                         </p>
                         <div className="flex items-center gap-2">
@@ -3596,7 +3665,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                             type="button"
                             id="btn-confirm-reset-demo"
                             onClick={handleResetDemoData}
-                            className="flex-1 min-h-[44px] py-1.5 px-3 rounded-lg bg-accent hover:bg-accent-hover text-accent-fg text-xs font-bold shadow-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                            className="flex-1 min-h-[44px] py-1.5 px-3 rounded-lg bg-danger hover:opacity-90 text-white text-xs font-bold shadow-xs flex items-center justify-center gap-1.5 transition-opacity cursor-pointer"
                           >
                             <RotateCcw className="w-3.5 h-3.5" />
                             <span>{t('settings.confirmResetBtn', 'Yes, Reset Demo Data')}</span>

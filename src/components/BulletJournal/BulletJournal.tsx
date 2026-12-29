@@ -45,13 +45,14 @@ import { VoiceEntryModal } from '../common/VoiceEntryModal';
 import { FADE_TRANSITION, FAST_FADE, COLLAPSE_TRANSITION, triggerCelebration, listItemProps, collapseProps } from '../../utils/motion';
 import { useUiPrefs } from '../../utils/uiPrefs';
 import { useToast } from '../common/Toast';
+import type { SettingsCategoryId } from '../SettingsSection';
 
 interface BulletJournalProps {
   entries: BujoEntry[];
   onUpdateEntries: (entries: BujoEntry[]) => void;
   onSendToFocusTimer: (taskTitle: string, minutes: number) => void;
   currentEnergy: EnergyLevel;
-  onOpenSettings?: () => void;
+  onOpenSettings?: (category?: SettingsCategoryId) => void;
   hasApiKey?: boolean;
   cardFields?: JournalCardFields;
   onUpdateCardFields?: (fields: JournalCardFields) => void;
@@ -899,6 +900,7 @@ export const BulletJournal: React.FC<BulletJournalProps> = ({
       <AddEntryModeChooser
         isOpen={isAddChooserOpen}
         mode="journal"
+        aiConfigured={hasApiKey}
         onClose={() => setIsAddChooserOpen(false)}
         onSelectManual={() => {
           setIsAddChooserOpen(false);

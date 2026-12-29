@@ -8,6 +8,7 @@ import { FADE_TRANSITION, FAST_FADE, triggerCelebration, useMotionPresets, prese
 import { useUiPrefs } from '../utils/uiPrefs';
 import { FloatingInput } from './common/FloatingField';
 import { useDialog } from './common/useDialog';
+import type { SettingsCategoryId } from './SettingsSection';
 
 interface UnstickModalProps {
   entry: BujoEntry | null;
@@ -16,7 +17,7 @@ interface UnstickModalProps {
   onUpdateEntry: (updated: BujoEntry) => void;
   onSendToFocusTimer: (taskTitle: string, minutes: number) => void;
   hasApiKey?: boolean;
-  onOpenSettings?: () => void;
+  onOpenSettings?: (category?: SettingsCategoryId) => void;
 }
 
 const STARTER_TASK_KEYS: Record<string, string> = {
@@ -310,7 +311,7 @@ const UnstickModalInner: React.FC<UnstickModalProps> = ({
                       type="button"
                       onClick={() => {
                         onClose();
-                        onOpenSettings();
+                        onOpenSettings('ai');
                       }}
                       className="mx-2 font-bold underline text-accent-text dark:text-accent hover:opacity-80 transition-opacity cursor-pointer"
                     >

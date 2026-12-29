@@ -99,6 +99,9 @@ export default function App() {
   viewPhaseRef.current = viewPhase;
 
   const [previousSection, setPreviousSection] = useState<ActiveSection>('planner');
+  const settingsDirtyRef = useRef(false);
+  const pendingNavTargetRef = useRef<ActiveSection | null>(null);
+  const [settingsDiscardRequestId, setSettingsDiscardRequestId] = useState(0);
   const [settingsCategoryRequest, setSettingsCategoryRequest] = useState<{
     category: SettingsCategoryId | null;
     id: number;
@@ -225,6 +228,11 @@ export default function App() {
 
   const navigateToSection = (next: ActiveSection) => {
     if (next === activeSectionRef.current) return;
+    if (activeSectionRef.current === 'settings' && settingsDirtyRef.current) {
+      pendingNavTargetRef.current = next;
+      setSettingsDiscardRequestId((prev) => prev + 1);
+      return;
+    }
     if (next !== 'spaces') {
       setIsSpaceDetailOpen(false);
     }
@@ -670,9 +678,19 @@ export default function App() {
                     categoryRequestId={settingsCategoryRequest.id}
                     auth={auth}
                     sync={sync}
+                    onDirtyChange={(dirty) => {
+                      settingsDirtyRef.current = dirty;
+                    }}
+                    discardRequestId={settingsDiscardRequestId}
+                    onCancelDiscard={() => {
+                      pendingNavTargetRef.current = null;
+                    }}
                     onBack={() => {
                       const fallback = (prefs.navOrder && prefs.navOrder[0]) ? prefs.navOrder[0] : 'planner';
-                      navigateToSection(previousSection !== 'settings' ? previousSection : fallback);
+                      const target = pendingNavTargetRef.current ?? (previousSection !== 'settings' ? previousSection : fallback);
+                      pendingNavTargetRef.current = null;
+                      settingsDirtyRef.current = false;
+                      navigateToSection(target);
                     }}
                   />
                   </Suspense>

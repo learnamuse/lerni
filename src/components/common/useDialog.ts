@@ -28,7 +28,12 @@ function getFocusable(container: HTMLElement): HTMLElement[] {
  * Attach the returned ref to the dialog container and give it
  * role="dialog" aria-modal="true" aria-labelledby="...".
  */
-export function useDialog<T extends HTMLElement = HTMLDivElement>(isOpen: boolean, onClose: () => void) {
+export function useDialog<T extends HTMLElement = HTMLDivElement>(
+  isOpen: boolean,
+  onClose: () => void,
+  options?: { closeOnEscape?: boolean }
+) {
+  const closeOnEscape = options?.closeOnEscape ?? true;
   const ref = useRef<T | null>(null);
   const onCloseRef = useRef(onClose);
 
@@ -55,6 +60,7 @@ export function useDialog<T extends HTMLElement = HTMLDivElement>(isOpen: boolea
       const node = ref.current;
       if (!node) return;
       if (event.key === 'Escape') {
+        if (!closeOnEscape) return;
         // Only the top-most open dialog should react.
         const dialogs = document.querySelectorAll('[aria-modal="true"]');
         if (dialogs.length && dialogs[dialogs.length - 1] !== node) return;

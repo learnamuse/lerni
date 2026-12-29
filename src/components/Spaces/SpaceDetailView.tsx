@@ -31,6 +31,7 @@ import {
   TimeTask,
   TimeLog,
   isHabitActiveOnDate,
+  hasActiveAiKey,
 } from '../../types';
 import { storage } from '../../utils/storage';
 import {
@@ -63,6 +64,7 @@ import {
   presetProps, collapseProps } from '../../utils/motion';
 import { useUiPrefs } from '../../utils/uiPrefs';
 import { useToast } from '../common/Toast';
+import type { SettingsCategoryId } from '../SettingsSection';
 
 interface SpaceDetailViewProps {
   space: SpaceItem;
@@ -73,7 +75,7 @@ interface SpaceDetailViewProps {
   timeLogs?: TimeLog[];
   currentEnergy?: EnergyLevel;
   prefs?: UserPreferences;
-  onOpenSettings?: () => void;
+  onOpenSettings?: (category?: SettingsCategoryId) => void;
   onBack: () => void;
   onEditSpace: (space: SpaceItem) => void;
   onDeleteSpace: (id: string, deleteLinkedEntries?: boolean) => void;
@@ -154,9 +156,6 @@ export const SpaceDetailView: React.FC<SpaceDetailViewProps> = ({
   type SpaceFilterTab = 'all' | BujoType | 'habits' | 'time';
   const [activeTab, setActiveTab] = useState<SpaceFilterTab>('all');
   const [confirmDeleteSpace, setConfirmDeleteSpace] = useState(false);
-  const [confirmDeleteEntryId, setConfirmDeleteEntryId] = useState<string | null>(null);
-  const [confirmDeleteHabitId, setConfirmDeleteHabitId] = useState<string | null>(null);
-  const [confirmDeleteTimeTaskId, setConfirmDeleteTimeTaskId] = useState<string | null>(null);
   const [expandedEntryIds, setExpandedEntryIds] = useState<Set<string>>(new Set());
   const [expandedHabitIds, setExpandedHabitIds] = useState<Set<string>>(new Set());
   const [expandedTimeTaskIds, setExpandedTimeTaskIds] = useState<Set<string>>(new Set());
@@ -168,7 +167,6 @@ export const SpaceDetailView: React.FC<SpaceDetailViewProps> = ({
       const next = new Set(prev);
       if (next.has(id)) {
         next.delete(id);
-        setConfirmDeleteEntryId((curr) => (curr === id ? null : curr));
       } else {
         next.add(id);
       }
@@ -182,7 +180,6 @@ export const SpaceDetailView: React.FC<SpaceDetailViewProps> = ({
       const next = new Set(prev);
       if (next.has(id)) {
         next.delete(id);
-        setConfirmDeleteHabitId((curr) => (curr === id ? null : curr));
       } else {
         next.add(id);
       }
@@ -196,7 +193,6 @@ export const SpaceDetailView: React.FC<SpaceDetailViewProps> = ({
       const next = new Set(prev);
       if (next.has(id)) {
         next.delete(id);
-        setConfirmDeleteTimeTaskId((curr) => (curr === id ? null : curr));
       } else {
         next.add(id);
       }
@@ -455,7 +451,6 @@ export const SpaceDetailView: React.FC<SpaceDetailViewProps> = ({
     if (index === -1) return;
     const removed = latest[index];
     soundEngine.playPop();
-    setConfirmDeleteEntryId(null);
     commitBujoEntries(latest.filter((item) => item.id !== entryId));
     showToast({
       message: t('journal.deletedToast', 'Entry deleted'),
@@ -520,7 +515,6 @@ export const SpaceDetailView: React.FC<SpaceDetailViewProps> = ({
     if (index === -1) return;
     const removed = latest[index];
     soundEngine.playPop();
-    setConfirmDeleteHabitId(null);
     commitHabits(latest.filter((h) => h.id !== habitId));
     showToast({
       message: t('habits.deletedToast', 'Habit removed'),
@@ -553,7 +547,6 @@ export const SpaceDetailView: React.FC<SpaceDetailViewProps> = ({
     if (index === -1) return;
     const removed = latest[index];
     soundEngine.playPop();
-    setConfirmDeleteTimeTaskId(null);
     commitTimeTasks(latest.filter((tk) => tk.id !== taskId));
     showToast({
       message: t('tracker.taskDeletedToast', 'Task deleted'),
@@ -851,11 +844,11 @@ export const SpaceDetailView: React.FC<SpaceDetailViewProps> = ({
                     {totalLinkedCount === 1
                       ? t(
                           'spaces.deleteConfirmWithLinksSingle',
-                          'Delete "{title}"? It has 1 linked entry.'
+                          'Delete "{title}"? It has 1 linked item (entry, habit, or task).'
                         ).replace('{title}', space.title)
                       : t(
                           'spaces.deleteConfirmWithLinksPlural',
-                          'Delete "{title}"? It has {count} linked entries.'
+                          'Delete "{title}"? It has {count} linked items (entries, habits, and tasks).'
                         )
                           .replace('{title}', space.title)
                           .replace('{count}', formatNum(totalLinkedCount))}
@@ -870,7 +863,7 @@ export const SpaceDetailView: React.FC<SpaceDetailViewProps> = ({
                       }}
                       className="min-h-[38px] px-3 py-1.5 rounded-xl bg-surface-muted dark:bg-surface-muted hover:bg-surface-hover dark:hover:bg-line border border-line dark:border-line-strong text-xs font-bold text-ink dark:text-ink transition-colors cursor-pointer"
                     >
-                      {t('spaces.deleteSpaceOnly', 'Delete space only (keep entries)')}
+                      {t('spaces.deleteSpaceOnly', 'Delete space only (keep items)')}
                     </button>
                     <button
                       type="button"
@@ -881,7 +874,7 @@ export const SpaceDetailView: React.FC<SpaceDetailViewProps> = ({
                       }}
                       className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#B3261E] hover:bg-[#9B1F18] text-white text-xs font-bold transition-colors cursor-pointer"
                     >
-                      {t('spaces.deleteSpaceAndEntries', 'Delete space & entries')}
+                      {t('spaces.deleteSpaceAndEntries', 'Delete space & linked items')}
                     </button>
                     <button
                       type="button"
@@ -1009,7 +1002,6 @@ export const SpaceDetailView: React.FC<SpaceDetailViewProps> = ({
                   const isOverdue = isEntryOverdue(entry, nowMinutes);
                   const energyMeta =
                     ENERGY_LEVELS.find((l) => l.id === entry.energyCost) || ENERGY_LEVELS[0];
-                  const isConfirmingDelete = confirmDeleteEntryId === entry.id;
                   const isExpanded = expandedEntryIds.has(entry.id);
                   const hasEntryActions = Boolean((onSendToFocusTimer && !isCompleted) || onUpdateBujoEntries);
 
@@ -1227,47 +1219,16 @@ export const SpaceDetailView: React.FC<SpaceDetailViewProps> = ({
 
                                     <button
                                       type="button"
-                                      onClick={() => {
-                                        soundEngine.playPop();
-                                        setConfirmDeleteEntryId(isConfirmingDelete ? null : entry.id);
-                                      }}
+                                      onClick={() => handleDeleteEntry(entry.id)}
                                       aria-label={t('common.delete', 'Delete')}
                                       title={t('common.delete', 'Delete')}
-                                      className={`min-w-[36px] min-h-[36px] p-1.5 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
-                                        isConfirmingDelete
-                                          ? 'bg-danger-soft text-danger'
-                                          : 'text-danger hover:bg-danger-soft'
-                                      }`}
+                                      className="min-w-[36px] min-h-[36px] p-1.5 rounded-full flex items-center justify-center transition-colors cursor-pointer text-danger hover:bg-danger-soft"
                                     >
                                       <Trash2 className="w-4 h-4" />
                                     </button>
                                   </div>
                                 )}
                               </div>
-
-                              {isConfirmingDelete && (
-                                <div className="pt-2.5 border-t border-dashed border-line dark:border-line flex items-center justify-between gap-2 flex-wrap">
-                                  <span className="text-xs font-medium text-danger">
-                                    {t('journal.deleteConfirm', 'Delete this entry?')}
-                                  </span>
-                                  <div className="flex items-center gap-1.5">
-                                    <button
-                                      type="button"
-                                      onClick={() => setConfirmDeleteEntryId(null)}
-                                      className="min-h-[34px] px-3 py-1 rounded-xl bg-surface-muted dark:bg-surface-muted text-xs font-bold text-ink-muted dark:text-ink-muted cursor-pointer"
-                                    >
-                                      {t('common.cancel', 'Cancel')}
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => handleDeleteEntry(entry.id)}
-                                      className="min-h-[34px] px-3 py-1 rounded-xl bg-[#B3261E] text-white text-xs font-bold cursor-pointer"
-                                    >
-                                      {t('common.delete', 'Delete')}
-                                    </button>
-                                  </div>
-                                </div>
-                              )}
                             </div>
                           </motion.div>
                         )}
@@ -1298,7 +1259,6 @@ export const SpaceDetailView: React.FC<SpaceDetailViewProps> = ({
                   const energyMeta =
                     ENERGY_LEVELS.find((l) => l.id === habit.energyCost) || ENERGY_LEVELS[0];
                   const repeatDays = formatHabitDaysLabel(habit.activeDays, language);
-                  const isConfirmingDelete = confirmDeleteHabitId === habit.id;
                   const isExpanded = expandedHabitIds.has(habit.id);
                   const hasHabitActions = Boolean(onSendToFocusTimer || onUpdateHabits);
 
@@ -1499,47 +1459,16 @@ export const SpaceDetailView: React.FC<SpaceDetailViewProps> = ({
 
                                     <button
                                       type="button"
-                                      onClick={() => {
-                                        soundEngine.playPop();
-                                        setConfirmDeleteHabitId(isConfirmingDelete ? null : habit.id);
-                                      }}
+                                      onClick={() => handleDeleteHabit(habit.id)}
                                       aria-label={t('common.delete', 'Delete')}
                                       title={t('common.delete', 'Delete')}
-                                      className={`min-w-[36px] min-h-[36px] p-1.5 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
-                                        isConfirmingDelete
-                                          ? 'bg-danger-soft text-danger'
-                                          : 'text-danger hover:bg-danger-soft'
-                                      }`}
+                                      className="min-w-[36px] min-h-[36px] p-1.5 rounded-full flex items-center justify-center transition-colors cursor-pointer text-danger hover:bg-danger-soft"
                                     >
                                       <Trash2 className="w-4 h-4" />
                                     </button>
                                   </div>
                                 )}
                               </div>
-
-                              {isConfirmingDelete && (
-                                <div className="pt-2.5 border-t border-dashed border-line dark:border-line flex items-center justify-between gap-2 flex-wrap">
-                                  <span className="text-xs font-medium text-danger">
-                                    {t('habits.deleteConfirm')}
-                                  </span>
-                                  <div className="flex items-center gap-1.5">
-                                    <button
-                                      type="button"
-                                      onClick={() => setConfirmDeleteHabitId(null)}
-                                      className="min-h-[34px] px-3 py-1 rounded-xl bg-surface-muted dark:bg-surface-muted text-xs font-bold text-ink-muted dark:text-ink-muted cursor-pointer"
-                                    >
-                                      {t('common.cancel', 'Cancel')}
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => handleDeleteHabit(habit.id)}
-                                      className="min-h-[34px] px-3 py-1 rounded-xl bg-[#B3261E] text-white text-xs font-bold cursor-pointer"
-                                    >
-                                      {t('common.delete', 'Delete')}
-                                    </button>
-                                  </div>
-                                </div>
-                              )}
                             </div>
                           </motion.div>
                         )}
@@ -1597,7 +1526,6 @@ export const SpaceDetailView: React.FC<SpaceDetailViewProps> = ({
                     .filter((l) => l.taskId === task.id)
                     .reduce((acc, l) => acc + l.durationSeconds, 0);
                   const isExpanded = expandedTimeTaskIds.has(task.id);
-                  const isConfirmingDelete = confirmDeleteTimeTaskId === task.id;
                   const hasActions = Boolean(onStartTimeTracker || onUpdateTimeTasks);
 
                   return (
@@ -1712,47 +1640,16 @@ export const SpaceDetailView: React.FC<SpaceDetailViewProps> = ({
 
                                     <button
                                       type="button"
-                                      onClick={() => {
-                                        soundEngine.playPop();
-                                        setConfirmDeleteTimeTaskId(isConfirmingDelete ? null : task.id);
-                                      }}
+                                      onClick={() => handleDeleteTimeTask(task.id)}
                                       aria-label={t('common.delete', 'Delete')}
                                       title={t('common.delete', 'Delete')}
-                                      className={`min-w-[36px] min-h-[36px] p-1.5 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
-                                        isConfirmingDelete
-                                          ? 'bg-danger-soft text-danger'
-                                          : 'text-danger hover:bg-danger-soft'
-                                      }`}
+                                      className="min-w-[36px] min-h-[36px] p-1.5 rounded-full flex items-center justify-center transition-colors cursor-pointer text-danger hover:bg-danger-soft"
                                     >
                                       <Trash2 className="w-4 h-4" />
                                     </button>
                                   </div>
                                 )}
                               </div>
-
-                              {isConfirmingDelete && (
-                                <div className="pt-2.5 border-t border-dashed border-line dark:border-line flex items-center justify-between gap-2 flex-wrap">
-                                  <span className="text-xs font-medium text-danger">
-                                    {t('spaces.deleteTimeTaskConfirm', 'Delete this time tracker task?')}
-                                  </span>
-                                  <div className="flex items-center gap-1.5">
-                                    <button
-                                      type="button"
-                                      onClick={() => setConfirmDeleteTimeTaskId(null)}
-                                      className="min-h-[34px] px-3 py-1 rounded-xl bg-surface-muted dark:bg-surface-muted border border-line dark:border-line-strong text-xs font-bold text-ink dark:text-ink cursor-pointer"
-                                    >
-                                      {t('common.cancel', 'Cancel')}
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => handleDeleteTimeTask(task.id)}
-                                      className="min-h-[34px] px-3 py-1 rounded-xl bg-[#B3261E] text-white text-xs font-bold cursor-pointer"
-                                    >
-                                      {t('common.delete', 'Delete')}
-                                    </button>
-                                  </div>
-                                </div>
-                              )}
                             </div>
                           </motion.div>
                         )}
@@ -1904,6 +1801,7 @@ export const SpaceDetailView: React.FC<SpaceDetailViewProps> = ({
           <AddEntryModeChooser
             isOpen={isBujoChooserOpen}
             mode="journal"
+            aiConfigured={hasActiveAiKey(effectivePrefs)}
             onClose={() => setIsBujoChooserOpen(false)}
             onSelectManual={() => {
               setIsBujoChooserOpen(false);
@@ -1984,6 +1882,7 @@ export const SpaceDetailView: React.FC<SpaceDetailViewProps> = ({
           <AddEntryModeChooser
             isOpen={isHabitChooserOpen}
             mode="habit"
+            aiConfigured={hasActiveAiKey(effectivePrefs)}
             onClose={() => setIsHabitChooserOpen(false)}
             onSelectManual={() => {
               setIsHabitChooserOpen(false);

@@ -30,6 +30,7 @@ import {
 } from './spaceIcons';
 import { SpaceDetailView } from './SpaceDetailView';
 import { FloatingInput } from '../common/FloatingField';
+import type { SettingsCategoryId } from '../SettingsSection';
 
 interface SpaceItemsViewProps {
   items: SpaceItem[];
@@ -39,7 +40,7 @@ interface SpaceItemsViewProps {
   timeLogs?: TimeLog[];
   currentEnergy?: EnergyLevel;
   prefs?: UserPreferences;
-  onOpenSettings?: () => void;
+  onOpenSettings?: (category?: SettingsCategoryId) => void;
   onAddItem: (item: SpaceItem) => void;
   onUpdateItem: (item: SpaceItem) => void;
   onDeleteItem: (id: string, deleteLinkedEntries?: boolean) => void;

@@ -32,13 +32,14 @@ import { VoiceEntryModal } from '../common/VoiceEntryModal';
 import { getSpaceIconComponent, DEFAULT_SPACE_COLOR } from '../Spaces/spaceIcons';
 import { FADE_EASE, FAST_FADE, COLLAPSE_TRANSITION, triggerCelebration, listItemProps, collapseProps } from '../../utils/motion';
 import { useToast } from '../common/Toast';
+import type { SettingsCategoryId } from '../SettingsSection';
 
 interface HabitTrackerProps {
   habits: Habit[];
   onUpdateHabits: (habits: Habit[]) => void;
   currentEnergy: EnergyLevel;
   prefs?: UserPreferences;
-  onOpenSettings?: () => void;
+  onOpenSettings?: (category?: SettingsCategoryId) => void;
   cardFields?: HabitCardFields;
   onUpdateCardFields?: (fields: HabitCardFields) => void;
   spaceItems?: SpaceItem[];
@@ -261,7 +262,7 @@ export const HabitTracker: React.FC<HabitTrackerProps> = ({
         action: onOpenSettings
           ? {
               label: t('common.settings', 'Settings'),
-              onClick: onOpenSettings,
+              onClick: () => onOpenSettings('ai'),
             }
           : undefined,
       });
@@ -1018,6 +1019,7 @@ export const HabitTracker: React.FC<HabitTrackerProps> = ({
       <AddEntryModeChooser
         isOpen={isAddChooserOpen}
         mode="habit"
+        aiConfigured={hasActiveAiKey(prefs || storage.getPreferences())}
         onClose={() => setIsAddChooserOpen(false)}
         onSelectManual={() => {
           setIsAddChooserOpen(false);

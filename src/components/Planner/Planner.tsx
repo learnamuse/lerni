@@ -60,6 +60,7 @@ import { useI18n, formatMinutes } from '../../utils/i18n';
 import { downloadScheduleAsText } from '../../utils/scheduleExport';
 import { FADE_TRANSITION, FAST_FADE, COLLAPSE_TRANSITION, presetProps, collapseProps } from '../../utils/motion';
 import { useUiPrefs } from '../../utils/uiPrefs';
+import type { SettingsCategoryId } from '../SettingsSection';
 
 interface PlannerProps {
   entries: BujoEntry[];
@@ -67,7 +68,7 @@ interface PlannerProps {
   focusSessions: FocusSession[];
   prefs: UserPreferences;
   onSendToFocusTimer: (taskTitle: string, minutes?: number) => void;
-  onOpenSettings: () => void;
+  onOpenSettings: (category?: SettingsCategoryId) => void;
   onGeneratingChange?: (generating: boolean) => void;
   cardFields?: PlannerCardFields;
   onUpdateCardFields?: (fields: PlannerCardFields) => void;
@@ -848,7 +849,7 @@ export const Planner: React.FC<PlannerProps> = ({
                   <button
                     id="btn-planner-go-to-settings"
                     type="button"
-                    onClick={onOpenSettings}
+                    onClick={() => onOpenSettings('ai')}
                     className="mx-2 font-bold underline text-accent-text dark:text-accent hover:opacity-80 transition-opacity cursor-pointer"
                   >
                     {t('planner.openSettingsLink', 'Go to Settings')}
@@ -1191,7 +1192,7 @@ export const Planner: React.FC<PlannerProps> = ({
                                   {starterStepErrors[block.id].code === 'NO_API_KEY' ? (
                                     <button
                                       type="button"
-                                      onClick={onOpenSettings}
+                                      onClick={() => onOpenSettings('ai')}
                                       className="min-h-[40px] px-3 py-1 rounded-lg bg-surface-raised dark:bg-surface border border-warning-border text-xs font-bold text-ink dark:text-ink hover:bg-surface-muted transition-colors cursor-pointer"
                                     >
                                       {t('planner.goToSettings', 'Open Settings')}
