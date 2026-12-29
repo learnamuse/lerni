@@ -1090,6 +1090,7 @@
   "journal.deletedToast": "مورد حذف شد",
   "journal.toggleDoneLabel": "انجام‌شده: {title}",
   "braindump.deletedToast": "فکر حذف شد",
+  "tracker.taskDeletedToast": "تسک حذف شد",
   "braindump.sentToJournalToast": "به ژورنال فرستاده شد",
   "braindump.closeAddThought": "بستن پنجره‌ی افزودن فکر",
   "braindump.toggleProcessedLabel": "پردازش‌شده: {title}",

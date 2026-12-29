@@ -184,6 +184,7 @@ export function normalizeOpenAiEndpoint(baseUrl?: string, apiVersion?: string): 
 function stripThinkBlocks(text: string): string {
   return text
     .replace(/<(think|thought|reasoning)>[\s\S]*?<\/\1>/gi, '')
+    .replace(/<(think|thought|reasoning)>[\s\S]*$/gi, '')
     .trim();
 }
 
@@ -1662,7 +1663,7 @@ Rules:
     });
   }
 
-  const withoutThink = stripThinkBlocks(responseText) || responseText;
+  const withoutThink = stripThinkBlocks(responseText);
   const cleaned = withoutThink.replace(/^["'`]+|["'`]+$/g, '').trim();
   if (!cleaned) {
     throw new AiResponseError('EMPTY_RESPONSE', 'Empty response received from AI model.');

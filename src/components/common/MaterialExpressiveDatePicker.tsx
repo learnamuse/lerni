@@ -9,7 +9,6 @@ import {
   Check
 } from 'lucide-react';
 import { 
-  getTodayKey, 
   shiftDate, 
   formatDateDisplay, 
   getMonthName, 
@@ -21,6 +20,7 @@ import {
   JALALI_WEEKDAYS_SHORT,
   JALALI_WEEKDAYS_LONG
 } from '../../utils/dateUtils';
+import { useTodayKey } from '../../utils/useTodayKey';
 import { soundEngine } from '../../utils/audioSynth';
 import { useI18n } from '../../utils/i18n';
 import { FADE_TRANSITION, presetProps } from '../../utils/motion';
@@ -53,7 +53,7 @@ export const MaterialExpressiveDatePicker: React.FC<MaterialExpressiveDatePicker
   const { t, language, isRtl, localeMeta, localizeDigits } = useI18n();
   const isJalali = localeMeta.calendar === 'jalali';
   const [isOpen, setIsOpen] = useState(false);
-  const todayStr = getTodayKey();
+  const todayStr = useTodayKey();
   const selectedDateStr = value || todayStr;
 
   // Selected date temporary state while modal is open
@@ -189,7 +189,7 @@ export const MaterialExpressiveDatePicker: React.FC<MaterialExpressiveDatePicker
 
   const monthTitle = isJalali
     ? `${getJalaliMonthName(viewMonth)} ${localizeDigits(viewYear)}`
-    : getMonthName(viewYear, viewMonth, language);
+    : getMonthName(viewYear, viewMonth, language, { calendar: 'gregorian' });
 
   const weekdays = isJalali ? JALALI_WEEKDAYS_SHORT : getGregorianWeekdayLabels(language, 'narrow');
   const weekdaysTitles = isJalali ? JALALI_WEEKDAYS_LONG : getGregorianWeekdayLabels(language, 'long');

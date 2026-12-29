@@ -20,9 +20,18 @@ export const formatDateKey = (d: Date): string => {
 };
 
 export const parseDateKey = (dateStr: string): Date => {
-  if (!dateStr || !dateStr.includes('-')) return new Date();
+  if (!dateStr || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return new Date();
   const [y, m, d] = dateStr.split('-').map((num) => parseInt(num, 10));
-  return new Date(y, m - 1, d);
+  const parsed = new Date(y, m - 1, d);
+  if (
+    Number.isNaN(parsed.getTime()) ||
+    parsed.getFullYear() !== y ||
+    parsed.getMonth() !== m - 1 ||
+    parsed.getDate() !== d
+  ) {
+    return new Date();
+  }
+  return parsed;
 };
 
 export const getTodayKey = (): string => {
@@ -216,18 +225,27 @@ export const formatDateDisplay = (
   const meta = getLocaleMeta(lang);
 
   if (meta.calendar === 'jalali') {
-    const [y, m, d] = dateStr.split('-').map((num) => parseInt(num, 10));
-    if (!isNaN(y) && !isNaN(m) && !isNaN(d)) {
-      const { jy, jm, jd } = gregorianToJalali(y, m, d);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+      const [y, m, d] = dateStr.split('-').map((num) => parseInt(num, 10));
       const curDate = new Date(y, m - 1, d);
-      const weekdayIndex = (curDate.getDay() + 1) % 7;
-      const weekdayName = JALALI_WEEKDAYS_LONG[weekdayIndex];
-      const monthName = JALALI_MONTH_NAMES[jm - 1];
+      if (
+        !Number.isNaN(curDate.getTime()) &&
+        curDate.getFullYear() === y &&
+        curDate.getMonth() === m - 1 &&
+        curDate.getDate() === d
+      ) {
+        const { jy, jm, jd } = gregorianToJalali(y, m, d);
+        const weekdayIndex = (curDate.getDay() + 1) % 7;
+        const weekdayName = JALALI_WEEKDAYS_LONG[weekdayIndex] ?? '';
+        const monthName = JALALI_MONTH_NAMES[jm - 1] ?? '';
 
-      if (options.showDayOfWeek) {
-        return `${weekdayName}، ${localizeDigits(jd, lang)} ${monthName}${options.includeYear ? ` ${localizeDigits(jy, lang)}` : ''}`;
+        if (monthName) {
+          if (options.showDayOfWeek && weekdayName) {
+            return `${weekdayName}، ${localizeDigits(jd, lang)} ${monthName}${options.includeYear ? ` ${localizeDigits(jy, lang)}` : ''}`;
+          }
+          return `${localizeDigits(jd, lang)} ${monthName}${options.includeYear ? ` ${localizeDigits(jy, lang)}` : ''}`;
+        }
       }
-      return `${localizeDigits(jd, lang)} ${monthName}${options.includeYear ? ` ${localizeDigits(jy, lang)}` : ''}`;
     }
   }
 
@@ -240,16 +258,21 @@ export const formatDateDisplay = (
   return localizeDigits(`${weekday}${monthDay}${year}`, lang);
 };
 
-export const getMonthName = (year: number, monthIndex: number, lang: Language = DEFAULT_LOCALE): string => {
+export const getMonthName = (
+  year: number,
+  monthIndex: number,
+  lang: Language = DEFAULT_LOCALE,
+  options?: { calendar?: 'gregorian' | 'jalali' }
+): string => {
   const meta = getLocaleMeta(lang);
+  if (options?.calendar === 'jalali') {
+    const jm = monthIndex >= 1 && monthIndex <= 12 ? monthIndex : monthIndex + 1;
+    return `${JALALI_MONTH_NAMES[jm - 1] ?? ''} ${localizeDigits(year, lang)}`.trim();
+  }
   if (meta.calendar === 'jalali') {
-    if (year >= 1300 && year <= 1600) {
-      const jm = monthIndex >= 1 && monthIndex <= 12 ? monthIndex : monthIndex + 1;
-      return `${JALALI_MONTH_NAMES[jm - 1]} ${localizeDigits(year, lang)}`;
-    }
     const gDate = new Date(year, monthIndex, 1);
     const j = gregorianToJalali(gDate.getFullYear(), gDate.getMonth() + 1, gDate.getDate());
-    return `${JALALI_MONTH_NAMES[j.jm - 1]} ${localizeDigits(j.jy, lang)}`;
+    return `${JALALI_MONTH_NAMES[j.jm - 1] ?? ''} ${localizeDigits(j.jy, lang)}`.trim();
   }
   const d = new Date(year, monthIndex, 1);
   return localizeDigits(d.toLocaleDateString(meta.bcp47, { month: 'long', year: 'numeric' }), lang);

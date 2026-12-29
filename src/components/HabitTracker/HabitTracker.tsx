@@ -19,7 +19,7 @@ import {
   Layers
 } from 'lucide-react';
 import { Habit, TimeBucket, EnergyLevel, ENERGY_LEVELS, isHabitActiveOnDate, UserPreferences, HabitCardFields, DEFAULT_HABIT_CARD_FIELDS, SpaceItem, hasActiveAiKey } from '../../types';
-import { getTodayKey } from '../../utils/dateUtils';
+import { useTodayKey } from '../../utils/useTodayKey';
 import { soundEngine } from '../../utils/audioSynth';
 import { useI18n, getEnergyLabel, formatHabitDaysLabel } from '../../utils/i18n';
 import { storage } from '../../utils/storage';
@@ -60,6 +60,10 @@ export const HabitTracker: React.FC<HabitTrackerProps> = ({
   useEffect(() => {
     habitsRef.current = habits;
   }, [habits]);
+  const commitHabits = (next: Habit[]) => {
+    habitsRef.current = next;
+    onUpdateHabits(next);
+  };
   const [localCardFields, setLocalCardFields] = useState<HabitCardFields>(
     cardFields || prefs?.habitCardFields || DEFAULT_HABIT_CARD_FIELDS
   );
@@ -84,7 +88,7 @@ export const HabitTracker: React.FC<HabitTrackerProps> = ({
   };
   const allHabitFieldsVisible = Object.values(effectiveCardFields).every(Boolean);
   const allHabitFieldsHidden = Object.values(effectiveCardFields).every((v) => !v);
-  const todayStr = getTodayKey();
+  const todayStr = useTodayKey();
   const [selectedDate, setSelectedDate] = useState<string>(todayStr);
   const [showAllHabits, setShowAllHabits] = useState<boolean>(false);
 
@@ -189,14 +193,17 @@ export const HabitTracker: React.FC<HabitTrackerProps> = ({
 
   // Toggle Completion for selectedDate
   const handleToggleHabit = (habitId: string) => {
-    const updated = habits.map((h) => {
+    const updated = habitsRef.current.map((h) => {
       if (h.id !== habitId) return h;
-      const isCompletedOnDate = h.completedDates.includes(selectedDate);
+      const uniqueCompleted = Array.from(new Set(h.completedDates));
+      const isCompletedOnDate = uniqueCompleted.includes(selectedDate);
       const newCompleted = isCompletedOnDate
-        ? h.completedDates.filter((d) => d !== selectedDate)
-        : [...h.completedDates, selectedDate];
+        ? uniqueCompleted.filter((d) => d !== selectedDate)
+        : [...uniqueCompleted, selectedDate];
 
-      const newTotal = isCompletedOnDate ? Math.max(0, h.totalCompletions - 1) : h.totalCompletions + 1;
+      const newTotal = isCompletedOnDate
+        ? Math.max(0, h.totalCompletions - 1)
+        : Math.max(newCompleted.length, h.totalCompletions + 1);
 
       if (!isCompletedOnDate) {
         soundEngine.playGentleChime();
@@ -217,25 +224,26 @@ export const HabitTracker: React.FC<HabitTrackerProps> = ({
       };
     });
 
-    onUpdateHabits(updated);
+    commitHabits(updated);
   };
 
   const handleDeleteHabit = (habitId: string) => {
-    const index = habits.findIndex((h) => h.id === habitId);
+    const current = habitsRef.current;
+    const index = current.findIndex((h) => h.id === habitId);
     if (index === -1) return;
-    const removed = habits[index];
-    onUpdateHabits(habits.filter((h) => h.id !== habitId));
+    const removed = current[index];
+    commitHabits(current.filter((h) => h.id !== habitId));
     soundEngine.playPop();
     showToast({
       message: t('habits.deletedToast', 'Habit removed'),
       action: {
         label: t('common.undo', 'Undo'),
         onClick: () => {
-          const current = habitsRef.current;
-          if (current.some((h) => h.id === removed.id)) return;
-          const next = [...current];
+          const latest = habitsRef.current;
+          if (latest.some((h) => h.id === removed.id)) return;
+          const next = [...latest];
           next.splice(Math.min(index, next.length), 0, removed);
-          onUpdateHabits(next);
+          commitHabits(next);
         },
       },
     });

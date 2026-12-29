@@ -131,7 +131,7 @@ export const JournalCalendar: React.FC<JournalCalendarProps> = ({
 
   const headerMonthTitle = isJalali
     ? `${getJalaliMonthName(viewMonth)} ${localizeDigits(viewYear)}`
-    : getMonthName(viewYear, viewMonth, language);
+    : getMonthName(viewYear, viewMonth, language, { calendar: 'gregorian' });
 
   return (
     <div className="p-4 sm:p-5 rounded-sheet bg-surface-raised dark:bg-surface border border-line dark:border-line shadow-xs space-y-4">

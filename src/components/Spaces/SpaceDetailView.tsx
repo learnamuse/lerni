@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'motion/react';
 import { useDialog } from '../common/useDialog';
@@ -45,7 +45,8 @@ import {
   formatMinutes,
   formatHabitDaysLabel,
 } from '../../utils/i18n';
-import { getTodayKey, getRelativeDayLabel } from '../../utils/dateUtils';
+import { getRelativeDayLabel } from '../../utils/dateUtils';
+import { useTodayKey } from '../../utils/useTodayKey';
 import { getLocalizedTaskTitle } from '../UnstickModal';
 import { AddBujoModal } from '../BulletJournal/AddBujoModal';
 import { EditBujoModal } from '../BulletJournal/EditBujoModal';
@@ -61,6 +62,7 @@ import {
   triggerCelebration,
   presetProps, collapseProps } from '../../utils/motion';
 import { useUiPrefs } from '../../utils/uiPrefs';
+import { useToast } from '../common/Toast';
 
 interface SpaceDetailViewProps {
   space: SpaceItem;
@@ -108,8 +110,36 @@ export const SpaceDetailView: React.FC<SpaceDetailViewProps> = ({
   onStartTimeTracker,
 }) => {
   const { t, language, isRtl, localizeDigits } = useI18n();
+  const { showToast } = useToast();
   const { hideExtraInfo } = useUiPrefs();
-  const todayStr = getTodayKey();
+  const todayStr = useTodayKey();
+  const bujoEntriesRef = useRef(bujoEntries);
+  const habitsRef = useRef(habits);
+  const timeTasksRef = useRef(timeTasks);
+  useEffect(() => {
+    bujoEntriesRef.current = bujoEntries;
+  }, [bujoEntries]);
+  useEffect(() => {
+    habitsRef.current = habits;
+  }, [habits]);
+  useEffect(() => {
+    timeTasksRef.current = timeTasks;
+  }, [timeTasks]);
+  const commitBujoEntries = (next: BujoEntry[]) => {
+    if (!onUpdateBujoEntries) return;
+    bujoEntriesRef.current = next;
+    onUpdateBujoEntries(next);
+  };
+  const commitHabits = (next: Habit[]) => {
+    if (!onUpdateHabits) return;
+    habitsRef.current = next;
+    onUpdateHabits(next);
+  };
+  const commitTimeTasks = (next: TimeTask[]) => {
+    if (!onUpdateTimeTasks) return;
+    timeTasksRef.current = next;
+    onUpdateTimeTasks(next);
+  };
 
   const effectivePrefs: UserPreferences = useMemo(
     () =>
@@ -395,8 +425,8 @@ export const SpaceDetailView: React.FC<SpaceDetailViewProps> = ({
       soundEngine.playPop();
     }
 
-    onUpdateBujoEntries(
-      bujoEntries.map((item) =>
+    commitBujoEntries(
+      bujoEntriesRef.current.map((item) =>
         item.id === entry.id
           ? {
               ...item,
@@ -411,8 +441,8 @@ export const SpaceDetailView: React.FC<SpaceDetailViewProps> = ({
   const handleUnlinkEntry = (entryId: string) => {
     if (!onUpdateBujoEntries) return;
     soundEngine.playPop();
-    onUpdateBujoEntries(
-      bujoEntries.map((item) =>
+    commitBujoEntries(
+      bujoEntriesRef.current.map((item) =>
         item.id === entryId ? { ...item, linkedItemId: undefined } : item
       )
     );
@@ -420,19 +450,37 @@ export const SpaceDetailView: React.FC<SpaceDetailViewProps> = ({
 
   const handleDeleteEntry = (entryId: string) => {
     if (!onUpdateBujoEntries) return;
+    const latest = bujoEntriesRef.current;
+    const index = latest.findIndex((item) => item.id === entryId);
+    if (index === -1) return;
+    const removed = latest[index];
     soundEngine.playPop();
     setConfirmDeleteEntryId(null);
-    onUpdateBujoEntries(bujoEntries.filter((item) => item.id !== entryId));
+    commitBujoEntries(latest.filter((item) => item.id !== entryId));
+    showToast({
+      message: t('journal.deletedToast', 'Entry deleted'),
+      action: {
+        label: t('common.undo', 'Undo'),
+        onClick: () => {
+          const current = bujoEntriesRef.current;
+          if (current.some((item) => item.id === removed.id)) return;
+          const next = [...current];
+          next.splice(Math.min(index, next.length), 0, removed);
+          commitBujoEntries(next);
+        },
+      },
+    });
   };
 
   const handleToggleHabitToday = (habitId: string) => {
     if (!onUpdateHabits) return;
-    const updated = habits.map((h) => {
+    const updated = habitsRef.current.map((h) => {
       if (h.id !== habitId) return h;
-      const isCompletedToday = h.completedDates.includes(todayStr);
+      const uniqueCompleted = Array.from(new Set(h.completedDates));
+      const isCompletedToday = uniqueCompleted.includes(todayStr);
       const nextCompleted = isCompletedToday
-        ? h.completedDates.filter((d) => d !== todayStr)
-        : [...h.completedDates, todayStr];
+        ? uniqueCompleted.filter((d) => d !== todayStr)
+        : [...uniqueCompleted, todayStr];
 
       if (!isCompletedToday) {
         soundEngine.playGentleChime();
@@ -451,41 +499,75 @@ export const SpaceDetailView: React.FC<SpaceDetailViewProps> = ({
         completedDates: nextCompleted,
         totalCompletions: isCompletedToday
           ? Math.max(0, h.totalCompletions - 1)
-          : h.totalCompletions + 1,
+          : Math.max(nextCompleted.length, h.totalCompletions + 1),
       };
     });
-    onUpdateHabits(updated);
+    commitHabits(updated);
   };
 
   const handleUnlinkHabit = (habitId: string) => {
     if (!onUpdateHabits) return;
     soundEngine.playPop();
-    onUpdateHabits(
-      habits.map((h) => (h.id === habitId ? { ...h, linkedItemId: undefined } : h))
+    commitHabits(
+      habitsRef.current.map((h) => (h.id === habitId ? { ...h, linkedItemId: undefined } : h))
     );
   };
 
   const handleDeleteHabit = (habitId: string) => {
     if (!onUpdateHabits) return;
+    const latest = habitsRef.current;
+    const index = latest.findIndex((h) => h.id === habitId);
+    if (index === -1) return;
+    const removed = latest[index];
     soundEngine.playPop();
     setConfirmDeleteHabitId(null);
-    onUpdateHabits(habits.filter((h) => h.id !== habitId));
+    commitHabits(latest.filter((h) => h.id !== habitId));
+    showToast({
+      message: t('habits.deletedToast', 'Habit removed'),
+      action: {
+        label: t('common.undo', 'Undo'),
+        onClick: () => {
+          const current = habitsRef.current;
+          if (current.some((h) => h.id === removed.id)) return;
+          const next = [...current];
+          next.splice(Math.min(index, next.length), 0, removed);
+          commitHabits(next);
+        },
+      },
+    });
   };
 
   // Time Tracker Handlers inside SpaceDetailView
   const handleUnlinkTimeTask = (taskId: string) => {
     if (!onUpdateTimeTasks) return;
     soundEngine.playPop();
-    onUpdateTimeTasks(
-      timeTasks.map((tk) => (tk.id === taskId ? { ...tk, spaceId: undefined } : tk))
+    commitTimeTasks(
+      timeTasksRef.current.map((tk) => (tk.id === taskId ? { ...tk, spaceId: undefined } : tk))
     );
   };
 
   const handleDeleteTimeTask = (taskId: string) => {
     if (!onUpdateTimeTasks) return;
+    const latest = timeTasksRef.current;
+    const index = latest.findIndex((tk) => tk.id === taskId);
+    if (index === -1) return;
+    const removed = latest[index];
     soundEngine.playPop();
     setConfirmDeleteTimeTaskId(null);
-    onUpdateTimeTasks(timeTasks.filter((tk) => tk.id !== taskId));
+    commitTimeTasks(latest.filter((tk) => tk.id !== taskId));
+    showToast({
+      message: t('tracker.taskDeletedToast', 'Task deleted'),
+      action: {
+        label: t('common.undo', 'Undo'),
+        onClick: () => {
+          const current = timeTasksRef.current;
+          if (current.some((tk) => tk.id === removed.id)) return;
+          const next = [...current];
+          next.splice(Math.min(index, next.length), 0, removed);
+          commitTimeTasks(next);
+        },
+      },
+    });
   };
 
   const handleAddInlineTimeTask = () => {
@@ -499,7 +581,7 @@ export const SpaceDetailView: React.FC<SpaceDetailViewProps> = ({
       title,
       createdAt: Date.now(),
     };
-    onUpdateTimeTasks([...timeTasks, newTask]);
+    commitTimeTasks([...timeTasksRef.current, newTask]);
     setInlineTimeTaskInput('');
   };
 
@@ -519,7 +601,7 @@ export const SpaceDetailView: React.FC<SpaceDetailViewProps> = ({
       title: newTaskTitleInput.trim(),
       createdAt: Date.now(),
     };
-    onUpdateTimeTasks([...timeTasks, newTask]);
+    commitTimeTasks([...timeTasksRef.current, newTask]);
     setIsAddTimeModalOpen(false);
     setNewTaskTitleInput('');
     if (andStart && onStartTimeTracker) {
@@ -539,8 +621,8 @@ export const SpaceDetailView: React.FC<SpaceDetailViewProps> = ({
     if (e) e.preventDefault();
     if (!editingTimeTask || !onUpdateTimeTasks || !editTimeTaskTitle.trim()) return;
     soundEngine.playGentleChime();
-    onUpdateTimeTasks(
-      timeTasks.map((tk) =>
+    commitTimeTasks(
+      timeTasksRef.current.map((tk) =>
         tk.id === editingTimeTask.id
           ? {
               ...tk,
@@ -1848,7 +1930,7 @@ export const SpaceDetailView: React.FC<SpaceDetailViewProps> = ({
             defaultLinkedItemId={space.id}
             spaceItems={allSpaces}
             onSaveJournalEntry={(newEntry) => {
-              onUpdateBujoEntries([newEntry, ...bujoEntries]);
+              commitBujoEntries([newEntry, ...bujoEntriesRef.current]);
             }}
             onOpenManualJournal={(draft) => {
               setIsVoiceBujoOpen(false);
@@ -1868,7 +1950,7 @@ export const SpaceDetailView: React.FC<SpaceDetailViewProps> = ({
               setManualBujoDraft(null);
             }}
             onAddEntry={(newEntry) => {
-              onUpdateBujoEntries([newEntry, ...bujoEntries]);
+              commitBujoEntries([newEntry, ...bujoEntriesRef.current]);
             }}
             defaultDate={todayStr}
             currentEnergy={currentEnergy}
@@ -1888,8 +1970,8 @@ export const SpaceDetailView: React.FC<SpaceDetailViewProps> = ({
             isOpen={Boolean(editingEntry)}
             onClose={() => setEditingEntry(null)}
             onSave={(updatedEntry) => {
-              onUpdateBujoEntries(
-                bujoEntries.map((e) => (e.id === updatedEntry.id ? updatedEntry : e))
+              commitBujoEntries(
+                bujoEntriesRef.current.map((e) => (e.id === updatedEntry.id ? updatedEntry : e))
               );
             }}
             spaceItems={allSpaces}
@@ -1922,7 +2004,7 @@ export const SpaceDetailView: React.FC<SpaceDetailViewProps> = ({
             defaultLinkedItemId={space.id}
             spaceItems={allSpaces}
             onSaveHabit={(newHabit) => {
-              onUpdateHabits([...habits, newHabit]);
+              commitHabits([...habitsRef.current, newHabit]);
             }}
             onOpenManualHabit={(draft) => {
               setIsVoiceHabitOpen(false);
@@ -1942,7 +2024,7 @@ export const SpaceDetailView: React.FC<SpaceDetailViewProps> = ({
               setManualHabitDraft(null);
             }}
             onAddHabit={(newHabit) => {
-              onUpdateHabits([...habits, newHabit]);
+              commitHabits([...habitsRef.current, newHabit]);
             }}
             initialDraft={manualHabitDraft || { linkedItemId: space.id }}
             spaceItems={allSpaces}
@@ -1953,8 +2035,8 @@ export const SpaceDetailView: React.FC<SpaceDetailViewProps> = ({
             isOpen={Boolean(editingHabit)}
             onClose={() => setEditingHabit(null)}
             onSave={(updatedHabit) => {
-              onUpdateHabits(
-                habits.map((h) => (h.id === updatedHabit.id ? updatedHabit : h))
+              commitHabits(
+                habitsRef.current.map((h) => (h.id === updatedHabit.id ? updatedHabit : h))
               );
             }}
             spaceItems={allSpaces}
@@ -2103,8 +2185,8 @@ export const SpaceDetailView: React.FC<SpaceDetailViewProps> = ({
                               type="button"
                               onClick={() => {
                                 soundEngine.playPop();
-                                onUpdateTimeTasks(
-                                  timeTasks.map((item) =>
+                                commitTimeTasks(
+                                  timeTasksRef.current.map((item) =>
                                     item.id === tk.id
                                       ? { ...item, spaceId: isLinkedHere ? undefined : space.id }
                                       : item

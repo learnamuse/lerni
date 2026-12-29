@@ -148,12 +148,15 @@ export async function syncNow(userId: string, signal?: AbortSignal): Promise<Syn
 
   // 1. Push local edits and tombstones computed against the last synced snapshot.
   // Conflict policy: push-then-pull, last write received by the server wins.
+  // Checkpoint each table's pushed snapshot so a failure on a later table does not
+  // cause earlier deletes to be re-sent with a fresh deleted_at on the next sync.
+  const checkpointedLastSynced: Partial<Record<SyncTable, SyncSnapshot>> = { ...meta.lastSynced };
   let pushed = 0;
   for (const table of SYNC_TABLES) {
     ensureOwner();
-    const diff = diffSnapshots(meta.lastSynced[table], localSnapshots[table]);
+    const diff = diffSnapshots(checkpointedLastSynced[table], localSnapshots[table]);
     if (table === 'user_settings') diff.deleted = [];
-    pushed += await pushTableChanges(
+    const tablePushed = await pushTableChanges(
       supabase,
       table,
       userId,
@@ -161,6 +164,20 @@ export async function syncNow(userId: string, signal?: AbortSignal): Promise<Syn
       diff.deleted,
       ensureOwner
     );
+    pushed += tablePushed;
+    if (tablePushed > 0) {
+      const pushedSnapshot: SyncSnapshot = { ...(checkpointedLastSynced[table] ?? {}) };
+      for (const [id, data] of diff.changed) pushedSnapshot[id] = data;
+      if (table !== 'user_settings') {
+        for (const id of diff.deleted) delete pushedSnapshot[id];
+      }
+      checkpointedLastSynced[table] = pushedSnapshot;
+      ensureOwner();
+      await saveSyncMeta(userId, {
+        ...meta,
+        lastSynced: checkpointedLastSynced,
+      });
+    }
   }
 
   // 2. Pull everything changed on the server since the cursor (with a small overlap window).
@@ -178,7 +195,9 @@ export async function syncNow(userId: string, signal?: AbortSignal): Promise<Syn
     const rows = await fetchRemoteRows(supabase, table, userId, sinceIso, ensureOwner);
     pulled += rows.length;
     for (const row of rows) {
-      if (!nextCursor || row.updated_at > nextCursor) {
+      const rowMs = Date.parse(row.updated_at);
+      const cursorMs = nextCursor ? Date.parse(nextCursor) : -Infinity;
+      if (!nextCursor || (Number.isFinite(rowMs) && (!Number.isFinite(cursorMs) || rowMs > cursorMs))) {
         nextCursor = row.updated_at;
       }
     }

@@ -1090,6 +1090,7 @@
   "journal.deletedToast": "Entry deleted",
   "journal.toggleDoneLabel": "Done: {title}",
   "braindump.deletedToast": "Thought deleted",
+  "tracker.taskDeletedToast": "Task deleted",
   "braindump.sentToJournalToast": "Sent to your journal",
   "braindump.closeAddThought": "Close add thought window",
   "braindump.toggleProcessedLabel": "Processed: {title}",

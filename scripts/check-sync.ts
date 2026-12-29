@@ -180,6 +180,16 @@ const cleanedHabit = storage.getHabits()[0];
 check(!('streakCount' in cleanedHabit), 'legacy streak field is stripped from stored habits');
 check(cleanedHabit.totalCompletions === 7, 'total wins survive streak removal');
 
+localStorage.setItem(
+  STORAGE_KEYS.BUJO,
+  JSON.stringify([
+    { id: 'bujo-bad-steps', type: 'task', status: 'open', content: 'Keep me', date: '2026-01-01', createdAt: 1, microSteps: 'corrupted' },
+  ])
+);
+const loadedBujo = storage.getBujoEntries();
+check(loadedBujo.length === 1 && loadedBujo[0].id === 'bujo-bad-steps', 'malformed microSteps does not drop journal entries');
+check(Array.isArray(loadedBujo[0].microSteps) && loadedBujo[0].microSteps.length === 0, 'malformed microSteps normalizes to empty array');
+
 storage.saveActiveFocusTimer({
   mode: 'pomodoro_25',
   customMinutes: 20,
@@ -238,5 +248,28 @@ check(!sameB.cacheReplaced && getCacheOwner() === 'user-b', 'same user keeps cac
 
 const backA = await prepareCacheForUser('user-a');
 check(backA.cacheReplaced && getCacheOwner() === 'user-a', 'switching back resets again');
+
+storage.savePlannerConfig({
+  dayStartTime: '08:00',
+  dayEndTime: '20:00',
+  includeBacklog: false,
+  includeStarterSteps: true,
+  schedulingConstraint: 'all_priority',
+  oneTimeInstructions: 'Temp note',
+});
+check(Boolean(localStorage.getItem(STORAGE_KEYS.PLANNER_CONFIG)), 'planner config saved');
+storage.cleanAllPredefinedData();
+check(localStorage.getItem(STORAGE_KEYS.PLANNER_CONFIG) === null, 'cleanAllPredefinedData clears planner config');
+
+storage.savePlannerConfig({
+  dayStartTime: '08:00',
+  dayEndTime: '20:00',
+  includeBacklog: false,
+  includeStarterSteps: true,
+  schedulingConstraint: 'all_priority',
+  oneTimeInstructions: 'Temp note 2',
+});
+storage.resetToDemoData();
+check(localStorage.getItem(STORAGE_KEYS.PLANNER_CONFIG) === null, 'resetToDemoData clears planner config');
 
 console.log('sync self-checks passed');

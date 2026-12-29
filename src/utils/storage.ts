@@ -969,10 +969,14 @@ export const storage = {
       return parsed.filter((e) => e && typeof e === 'object').map(({ category: _c, tags: _t, ...e }) => ({
         ...e,
         energyCost: normalizeEnergy(e.energyCost || e.spoonCost),
-        microSteps: (e.microSteps || []).map((s: any) => ({
-          ...s,
-          energyCost: normalizeEnergy(s.energyCost || s.spoonCost),
-        })),
+        microSteps: Array.isArray(e.microSteps)
+          ? e.microSteps
+              .filter((s: any) => s && typeof s === 'object')
+              .map((s: any) => ({
+                ...s,
+                energyCost: normalizeEnergy(s.energyCost || s.spoonCost),
+              }))
+          : [],
       }));
     } catch {
       return DEFAULT_BUJO;
@@ -1481,6 +1485,7 @@ export const storage = {
       localStorage.setItem(STORAGE_KEYS.PROJECTS_MERGED, '1');
       localStorage.removeItem(STORAGE_KEYS.PROJECTS);
       localStorage.removeItem(STORAGE_KEYS.PROJECT_TASKS);
+      localStorage.removeItem(STORAGE_KEYS.PLANNER_CONFIG);
       localStorage.removeItem('kinetic_habits_v1');
       localStorage.removeItem('kinetic_bujo_v1');
       localStorage.removeItem('kinetic_focus_v1');
@@ -1530,6 +1535,7 @@ export const storage = {
       localStorage.setItem(STORAGE_KEYS.PROJECTS_MERGED, '1');
       localStorage.removeItem(STORAGE_KEYS.PROJECTS);
       localStorage.removeItem(STORAGE_KEYS.PROJECT_TASKS);
+      localStorage.removeItem(STORAGE_KEYS.PLANNER_CONFIG);
       localStorage.removeItem('kinetic_habits_v1');
       localStorage.removeItem('kinetic_bujo_v1');
       localStorage.removeItem('kinetic_focus_v1');

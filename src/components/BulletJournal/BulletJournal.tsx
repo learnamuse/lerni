@@ -27,11 +27,11 @@ import { getSpaceIconComponent, DEFAULT_SPACE_COLOR } from '../Spaces/spaceIcons
 import { storage } from '../../utils/storage';
 import { soundEngine } from '../../utils/audioSynth';
 import { 
-  getTodayKey, 
   shiftDate, 
   formatDateDisplay, 
   getRelativeDayLabel 
 } from '../../utils/dateUtils';
+import { useTodayKey } from '../../utils/useTodayKey';
 import { useI18n, getEnergyLabel, formatMinutes } from '../../utils/i18n';
 import { JournalCalendar } from './JournalCalendar';
 import { AddBujoModal } from './AddBujoModal';
@@ -83,6 +83,10 @@ export const BulletJournal: React.FC<BulletJournalProps> = ({
   useEffect(() => {
     entriesRef.current = entries;
   }, [entries]);
+  const commitEntries = (next: BujoEntry[]) => {
+    entriesRef.current = next;
+    onUpdateEntries(next);
+  };
   const { hideExtraInfo } = useUiPrefs();
   const [localCardFields, setLocalCardFields] = useState<JournalCardFields>(cardFields || DEFAULT_JOURNAL_CARD_FIELDS);
   useEffect(() => {
@@ -105,7 +109,7 @@ export const BulletJournal: React.FC<BulletJournalProps> = ({
   };
   const allJournalFieldsVisible = Object.values(effectiveCardFields).every(Boolean);
   const allJournalFieldsHidden = Object.values(effectiveCardFields).every((v) => !v);
-  const todayStr = getTodayKey();
+  const todayStr = useTodayKey();
   const [selectedDate, setSelectedDate] = useState<string>(todayStr);
   const [journalView, setJournalView] = useState<'day' | 'calendar' | 'timeline'>('day');
   
@@ -197,7 +201,7 @@ export const BulletJournal: React.FC<BulletJournalProps> = ({
 
   // Add Rapid Log Entry from Modal
   const handleAddEntry = (newEntry: BujoEntry) => {
-    onUpdateEntries([newEntry, ...entries]);
+    commitEntries([newEntry, ...entriesRef.current]);
     // If the new entry belongs to another date, switch to that date in Day view
     if (newEntry.date && newEntry.date !== selectedDate && journalView === 'day') {
       setSelectedDate(newEntry.date);
@@ -221,7 +225,7 @@ export const BulletJournal: React.FC<BulletJournalProps> = ({
       });
     }
 
-    const updated = entries.map((e) =>
+    const updated = entriesRef.current.map((e) =>
       e.id === entry.id
         ? {
             ...e,
@@ -230,22 +234,23 @@ export const BulletJournal: React.FC<BulletJournalProps> = ({
           }
         : e
     );
-    onUpdateEntries(updated);
+    commitEntries(updated);
   };
 
   const handleTogglePriority = (id: string) => {
-    const updated = entries.map((e) =>
+    const updated = entriesRef.current.map((e) =>
       e.id === id ? { ...e, isPriority: !e.isPriority } : e
     );
-    onUpdateEntries(updated);
+    commitEntries(updated);
     soundEngine.playPop();
   };
 
   const handleDeleteEntry = (id: string) => {
-    const index = entries.findIndex((e) => e.id === id);
+    const latest = entriesRef.current;
+    const index = latest.findIndex((e) => e.id === id);
     if (index === -1) return;
-    const removed = entries[index];
-    onUpdateEntries(entries.filter((e) => e.id !== id));
+    const removed = latest[index];
+    commitEntries(latest.filter((e) => e.id !== id));
     soundEngine.playPop();
     showToast({
       message: t('journal.deletedToast', 'Entry deleted'),
@@ -256,7 +261,7 @@ export const BulletJournal: React.FC<BulletJournalProps> = ({
           if (current.some((e) => e.id === removed.id)) return;
           const next = [...current];
           next.splice(Math.min(index, next.length), 0, removed);
-          onUpdateEntries(next);
+          commitEntries(next);
         },
       },
     });

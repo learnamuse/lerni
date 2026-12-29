@@ -346,6 +346,12 @@ export default function App() {
       );
     }
 
+    const deletedTaskIds = new Set(
+      deleteLinkedEntries
+        ? timeTasks.filter((task) => task.spaceId === id).map((task) => task.id)
+        : []
+    );
+
     if (timeTasks.some((task) => task.spaceId === id)) {
       handleUpdateTimeTasks(
         deleteLinkedEntries
@@ -356,14 +362,25 @@ export default function App() {
       );
     }
 
-    if (timeLogs.some((log) => log.spaceId === id)) {
-      handleUpdateTimeLogs(
-        deleteLinkedEntries
-          ? timeLogs.filter((log) => log.spaceId !== id)
-          : timeLogs.map((log) =>
-              log.spaceId === id ? { ...log, spaceId: undefined } : log
-            )
-      );
+    let timeLogsChanged = false;
+    const nextTimeLogs: TimeLog[] = [];
+    for (const log of timeLogs) {
+      if (log.spaceId === id) {
+        timeLogsChanged = true;
+        if (!deleteLinkedEntries) {
+          nextTimeLogs.push({ ...log, spaceId: undefined });
+        }
+        continue;
+      }
+      if (deleteLinkedEntries && log.taskId && deletedTaskIds.has(log.taskId)) {
+        timeLogsChanged = true;
+        nextTimeLogs.push({ ...log, taskId: undefined });
+        continue;
+      }
+      nextTimeLogs.push(log);
+    }
+    if (timeLogsChanged) {
+      handleUpdateTimeLogs(nextTimeLogs);
     }
   };
 

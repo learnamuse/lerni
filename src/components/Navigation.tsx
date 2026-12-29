@@ -75,6 +75,8 @@ export const Navigation: React.FC<NavigationProps> = ({
   const railMoreBtnRef = useRef<HTMLButtonElement | null>(null);
   const mobileMoreBtnRef = useRef<HTMLButtonElement | null>(null);
   const moreTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const bodyScrollLockedRef = useRef(false);
+  const prevBodyOverflowRef = useRef('');
 
   const currentOrder =
     navOrder && navOrder.length >= DEFAULT_NAV_ORDER.length
@@ -214,11 +216,24 @@ export const Navigation: React.FC<NavigationProps> = ({
   useEffect(() => {
     if (!isMoreOpen) return;
 
+    const lockBodyScroll = () => {
+      if (bodyScrollLockedRef.current) return;
+      prevBodyOverflowRef.current = document.body.style.overflow;
+      document.body.style.overflow = 'hidden';
+      bodyScrollLockedRef.current = true;
+    };
+
+    const unlockBodyScroll = () => {
+      if (!bodyScrollLockedRef.current) return;
+      document.body.style.overflow = prevBodyOverflowRef.current;
+      bodyScrollLockedRef.current = false;
+    };
+
     const syncMobileBodyLock = () => {
       if (window.innerWidth < 768) {
-        document.body.style.overflow = 'hidden';
+        lockBodyScroll();
       } else {
-        document.body.style.overflow = '';
+        unlockBodyScroll();
       }
     };
     syncMobileBodyLock();
@@ -259,16 +274,23 @@ export const Navigation: React.FC<NavigationProps> = ({
     };
     const handleResize = () => {
       syncMobileBodyLock();
-      if (window.innerWidth >= 768 && desktopMenuPos) {
-        updateDesktopMenuAnchor();
-      } else if (window.innerWidth < 768 && desktopMenuPos) {
+      if (window.innerWidth >= 768) {
+        const railRect = railMoreBtnRef.current?.getBoundingClientRect();
+        if (railRect && railRect.width > 0) {
+          moreTriggerRef.current = railMoreBtnRef.current;
+          updateDesktopMenuAnchor();
+        } else {
+          setIsMoreOpen(false);
+        }
+      } else if (desktopMenuPos) {
+        moreTriggerRef.current = mobileMoreBtnRef.current;
         setDesktopMenuPos(null);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     window.addEventListener('resize', handleResize);
     return () => {
-      document.body.style.overflow = '';
+      unlockBodyScroll();
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('resize', handleResize);
     };
