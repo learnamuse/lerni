@@ -401,9 +401,13 @@ export function applyThemeToDocument(hex: string, isDark: boolean = false) {
   root.style.setProperty('--color-primary-rgb', tokens.rgb);
   root.style.setProperty('--color-primary-glow', tokens.glow);
 
-  // Keep PWA browser theme-color synchronized with chosen accent
-  const metaTheme = document.querySelector('meta[name="theme-color"]');
-  if (metaTheme) {
-    metaTheme.setAttribute('content', tokens.primary);
-  }
+  // Match browser/system UI scheme (scrollbars, form controls, system nav handle contrast)
+  root.style.colorScheme = isDark ? 'dark' : 'light';
+
+  // Keep browser & Android system navigation bar color seamless with the bottom nav bar surface
+  const navSurfaceColor = isDark ? tokens.surface : tokens.surfaceMuted;
+  const metaThemes = document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]');
+  metaThemes.forEach((meta) => {
+    meta.setAttribute('content', navSurfaceColor);
+  });
 }

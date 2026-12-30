@@ -6,8 +6,8 @@
   "id": "/",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#F8FAF5",
-  "theme_color": "#80D141",
+  "background_color": "#121B11",
+  "theme_color": "#182316",
   "orientation": "portrait-primary",
   "categories": ["productivity", "utilities", "lifestyle"],
   "icons": [

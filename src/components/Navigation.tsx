@@ -488,7 +488,7 @@ export const Navigation: React.FC<NavigationProps> = ({
         <nav
           id="m3-mobile-navigation-bar"
           aria-label={t('a11y.mainNav', 'Main navigation')}
-          className="pointer-events-auto w-full bg-surface-muted/98 dark:bg-surface/98 backdrop-blur-xs border-t border-line dark:border-surface-hover shadow-[0_-4px_24px_rgba(0,0,0,0.07)] px-2 pt-1.5 pb-[max(env(safe-area-inset-bottom),0.5rem)] flex items-center justify-around gap-1"
+          className="pointer-events-auto w-full bg-surface-muted dark:bg-surface border-t border-line dark:border-surface-hover shadow-[0_-4px_24px_rgba(0,0,0,0.07)] px-2 pt-1.5 pb-[max(env(safe-area-inset-bottom),0.5rem)] flex items-center justify-around gap-1"
         >
           {primarySections.map((sec) => {
             const isActive = !isMoreOpen && activeSection === sec.id;
