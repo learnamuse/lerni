@@ -10,8 +10,10 @@ import { Habit, BujoEntry, FocusSession, UserPreferences, BrainDumpItem, ActiveS
 import { storage, getTodayDateString } from './utils/storage';
 import { useAuth } from './hooks/useAuth';
 import { useSync } from './hooks/useSync';
+import { useAppUpdate } from './hooks/useAppUpdate';
 import { hasSeenWelcome, markWelcomeSeen } from './utils/welcome';
 import { WelcomeScreen } from './components/WelcomeScreen';
+import { AppUpdateBanner } from './components/common/AppUpdateBanner';
 import { soundEngine } from './utils/audioSynth';
 import { applyThemeToDocument, DEFAULT_ACCENT_COLOR } from './utils/themeColors';
 import { I18nProvider, DEFAULT_LOCALE, getLocaleMeta, isRTL, translate } from './utils/i18n';
@@ -68,6 +70,7 @@ export default function App() {
   const [timeLogs, setTimeLogs] = useState<TimeLog[]>(() => storage.getTimeLogs());
   const auth = useAuth();
   const sync = useSync(auth.user);
+  const appUpdate = useAppUpdate();
   const [welcomeSeen, setWelcomeSeen] = useState(hasSeenWelcome);
   const showWelcome = auth.configured && !welcomeSeen && !auth.user;
 
@@ -540,6 +543,7 @@ export default function App() {
             onOpenParalysisBuster={() => setIsParalysisOpen(true)}
             onOpenGrounding={() => setIsGroundingOpen(true)}
             sync={sync}
+            updateAvailable={appUpdate.updateAvailable}
           />
 
           {/* Main Content Area */}
@@ -678,6 +682,7 @@ export default function App() {
                     categoryRequestId={settingsCategoryRequest.id}
                     auth={auth}
                     sync={sync}
+                    appUpdate={appUpdate}
                     onDirtyChange={(dirty) => {
                       settingsDirtyRef.current = dirty;
                     }}
@@ -811,6 +816,13 @@ export default function App() {
         {showWelcome && (
           <WelcomeScreen auth={auth} onContinueOffline={handleContinueOffline} />
         )}
+
+        <AppUpdateBanner
+          visible={appUpdate.updateAvailable && !appUpdate.bannerDismissed && activeSection !== 'settings'}
+          isApplying={appUpdate.isApplying}
+          onUpdate={appUpdate.applyUpdate}
+          onDismiss={appUpdate.dismissBanner}
+        />
 
         </div>
         </UiPrefsProvider>

@@ -1,3 +1,5 @@
+export const APP_VERSION = '0.2.0';
+
 export type EnergyLevel = 'low' | 'medium' | 'high'; // low = 🤏, medium = 👍, high = 💪
 
 export const ENERGY_LEVELS: { id: EnergyLevel; label: string; icon: string; name: string }[] = [

@@ -46,6 +46,7 @@ interface NavigationProps {
   onOpenParalysisBuster?: () => void;
   onOpenGrounding?: () => void;
   sync: SyncController;
+  updateAvailable?: boolean;
 }
 
 const SECTION_ICONS: Record<NavSection, React.ReactNode> = {
@@ -68,6 +69,7 @@ export const Navigation: React.FC<NavigationProps> = ({
   onOpenParalysisBuster,
   onOpenGrounding,
   sync,
+  updateAvailable = false,
 }) => {
   const { t, isRtl } = useI18n();
   const [isMoreOpen, setIsMoreOpen] = useState(false);
@@ -312,6 +314,7 @@ export const Navigation: React.FC<NavigationProps> = ({
     label: string;
     icon: React.ReactNode;
     isPulsing?: boolean;
+    hasBadge?: boolean;
   }> = [
     ...overflowSections.map((sec) => ({
       id: sec.id as ActiveSection,
@@ -323,6 +326,7 @@ export const Navigation: React.FC<NavigationProps> = ({
       id: 'settings',
       label: t('nav.settings', 'Settings'),
       icon: <Settings className="w-5 h-5" />,
+      hasBadge: updateAvailable,
     },
   ];
 
@@ -453,6 +457,12 @@ export const Navigation: React.FC<NavigationProps> = ({
                   <span className="sr-only">{syncStatusLabel}</span>
                 </>
               )}
+              {updateAvailable && !isAnyOverflowPulsing && (
+                <>
+                  <span aria-hidden="true" className="absolute -top-0.5 -end-0.5 z-20 w-2.5 h-2.5 rounded-full bg-accent ring-2 ring-surface-muted dark:ring-surface" />
+                  <span className="sr-only">{t('update.availableTitle', 'Update available')}</span>
+                </>
+              )}
             </div>
 
             <span
@@ -560,6 +570,12 @@ export const Navigation: React.FC<NavigationProps> = ({
                 <>
                   <span aria-hidden="true" className="absolute -top-0.5 -end-0.5 z-20 w-2.5 h-2.5 rounded-full bg-accent ring-2 ring-surface-muted dark:ring-surface" />
                   <span className="sr-only">{t('a11y.focusRunning', 'Focus timer running')}</span>
+                </>
+              )}
+              {updateAvailable && !isAnyOverflowPulsing && (
+                <>
+                  <span aria-hidden="true" className="absolute -top-0.5 -end-0.5 z-20 w-2.5 h-2.5 rounded-full bg-accent ring-2 ring-surface-muted dark:ring-surface" />
+                  <span className="sr-only">{t('update.availableTitle', 'Update available')}</span>
                 </>
               )}
               {showSyncDot && (
@@ -685,6 +701,12 @@ export const Navigation: React.FC<NavigationProps> = ({
                                   <span className="sr-only">{t('a11y.focusRunning', 'Focus timer running')}</span>
                                 </>
                               )}
+                              {item.hasBadge && !item.isPulsing && (
+                                <>
+                                  <span aria-hidden="true" className="absolute -top-0.5 -end-0.5 w-2.5 h-2.5 rounded-full bg-accent ring-2 ring-surface-raised dark:ring-surface" />
+                                  <span className="sr-only">{t('update.availableTitle', 'Update available')}</span>
+                                </>
+                              )}
                             </div>
                             <div className="flex-1 min-w-0">
                               <div className="text-sm font-bold truncate">{item.label}</div>
@@ -806,6 +828,12 @@ export const Navigation: React.FC<NavigationProps> = ({
                                     <>
                                       <span aria-hidden="true" className="absolute -top-0.5 -end-0.5 w-2.5 h-2.5 rounded-full bg-accent ring-2 ring-surface-raised dark:ring-surface" />
                                       <span className="sr-only">{t('a11y.focusRunning', 'Focus timer running')}</span>
+                                    </>
+                                  )}
+                                  {item.hasBadge && !item.isPulsing && (
+                                    <>
+                                      <span aria-hidden="true" className="absolute -top-0.5 -end-0.5 w-2.5 h-2.5 rounded-full bg-accent ring-2 ring-surface-raised dark:ring-surface" />
+                                      <span className="sr-only">{t('update.availableTitle', 'Update available')}</span>
                                     </>
                                   )}
                                 </div>

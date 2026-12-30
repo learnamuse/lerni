@@ -938,6 +938,14 @@ export function derivePaceFromSensoryState(sensoryState?: SensoryState, currentE
   return 'balanced';
 }
 
+function isHabitPendingForDate(habit: Habit, dateStr: string): boolean {
+  return (
+    !habit.isArchived &&
+    isHabitActiveOnDate(habit, dateStr) &&
+    !(Array.isArray(habit.completedDates) && habit.completedDates.includes(dateStr))
+  );
+}
+
 // Generate schedule directly via OpenRouter or Custom OpenAI-compatible API from the browser with graceful local heuristic fallback
 export async function optimizeDailySchedule(params: GenerateScheduleParams): Promise<OptimizationResult> {
   const {
@@ -969,8 +977,8 @@ export async function optimizeDailySchedule(params: GenerateScheduleParams): Pro
 
   const combinedCandidateEntries = [...targetDayEntries, ...backlogEntries];
 
-  // If no journal entries exist, we can still generate an intentional template or use habits
-  const activeHabits = habits.filter((h) => !h.isArchived && isHabitActiveOnDate(h, targetDate));
+  // Skip archived, off-day, and already-completed habits for the target date
+  const activeHabits = habits.filter((h) => isHabitPendingForDate(h, targetDate));
 
   // Compute focus stats
   const recentSessions = focusSessions.slice(0, 10);
@@ -1263,8 +1271,8 @@ export function generateLocalHeuristicSchedule(
   let focusMins = 0;
   let breakMins = 0;
 
-  // Active unarchived habits for the target date
-  const activeHabits = habits.filter((h) => !h.isArchived && isHabitActiveOnDate(h, targetDate));
+  // Active unarchived, not-yet-completed habits for the target date
+  const activeHabits = habits.filter((h) => isHabitPendingForDate(h, targetDate));
   const morningHabits = activeHabits.filter((h) => h.timeBucket === 'morning');
   const eveningHabits = activeHabits.filter((h) => h.timeBucket === 'evening');
 
@@ -1293,7 +1301,7 @@ export function generateLocalHeuristicSchedule(
           'Take a slow breath and celebrate the small win'
         ]),
         isBreak: mh.energyCost === 'low',
-        completed: mh.completedDates.includes(targetDate),
+        completed: false,
       });
       if (mh.energyCost === 'low') breakMins += duration;
       else focusMins += duration;
@@ -1464,7 +1472,7 @@ export function generateLocalHeuristicSchedule(
           'Acknowledge taking care of yourself'
         ]),
         isBreak: eh.energyCost === 'low',
-        completed: eh.completedDates.includes(targetDate),
+        completed: false,
       });
       if (eh.energyCost === 'low') breakMins += duration;
       else focusMins += duration;
@@ -1728,7 +1736,7 @@ export function buildChatbotPlanningPrompt(params: GenerateScheduleParams, lang:
       ).slice(0, 5)
     : [];
   const combinedEntries = [...targetDayEntries, ...backlogEntries];
-  const activeHabits = habits.filter((h) => !h.isArchived && isHabitActiveOnDate(h, targetDate));
+  const activeHabits = habits.filter((h) => isHabitPendingForDate(h, targetDate));
 
   const currentEnergy = prefs.currentEnergy || 'medium';
   const sensoryState = prefs.sensoryState || 'balanced';

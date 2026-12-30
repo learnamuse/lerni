@@ -1144,5 +1144,20 @@
   "settings.discardConfirmMessage": "تغییرات ذخیره‌نشده دارید. آن‌ها را نادیده گرفته و از تنظیمات خارج شوید؟",
   "settings.keepEditing": "ادامه ویرایش",
   "settings.discardChanges": "لغو تغییرات",
-  "voiceAdd.editShort": "ویرایش"
+  "voiceAdd.editShort": "ویرایش",
+  "update.availableTitle": "به‌روزرسانی آماده است",
+  "update.availableDesc": "نسخه جدید لرنی دریافت و ذخیره شده است. همین حالا بارگذاری مجدد کنید یا بعداً از تنظیمات به‌روزرسانی کنید.",
+  "update.updateNow": "به‌روزرسانی",
+  "update.later": "بعداً",
+  "update.updating": "در حال به‌روزرسانی…",
+  "update.settingsReadyTitle": "نسخه جدید آماده نصب است",
+  "update.settingsReadyDesc": "برای اعمال به‌روزرسانی صفحه را دوباره بارگذاری کنید. داده‌های محلی شما محفوظ می‌مانند.",
+  "update.updateAndReload": "به‌روزرسانی و بارگذاری مجدد",
+  "update.checkBtn": "بررسی به‌روزرسانی",
+  "update.checking": "در حال بررسی…",
+  "update.upToDate": "شما از آخرین نسخه استفاده می‌کنید.",
+  "update.offline": "آفلاین هستید. برای بررسی به‌روزرسانی دوباره متصل شوید.",
+  "update.devMode": "به‌روزرسانی خودکار در نسخه منتشرشده فعال است.",
+  "update.unsupported": "بررسی به‌روزرسانی در این مرورگر پشتیبانی نمی‌شود.",
+  "update.checkError": "فعلاً امکان بررسی به‌روزرسانی نیست."
 }

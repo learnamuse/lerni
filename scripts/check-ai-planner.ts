@@ -49,7 +49,8 @@ function jsonResponse(body: unknown, status = 200, headers: Record<string, strin
 async function runPlanner(
   responses: Array<Response | (() => Response)>,
   extraPrefs: Record<string, unknown> = {},
-  entries: any[] = []
+  entries: any[] = [],
+  habits: any[] = []
 ) {
   const calls: any[] = [];
   const originalFetch = globalThis.fetch;
@@ -62,7 +63,7 @@ async function runPlanner(
     const result = await optimizeDailySchedule({
       targetDate: '2026-12-28',
       entries,
-      habits: [],
+      habits,
       focusSessions: [],
       prefs: { ...prefs, ...extraPrefs },
     } as any);
@@ -170,6 +171,54 @@ async function main() {
     } as any, 'en');
     assert.match(prompt, /Open task/);
     assert.doesNotMatch(prompt, /Finished task|Migrated task/);
+  }
+
+  // Habits already completed on the target day (or archived) must not be scheduled again.
+  {
+    const testHabits = [
+      {
+        id: 'habit-open',
+        title: 'Pending habit',
+        timeBucket: 'morning',
+        energyCost: 'low',
+        createdAt: '2026-12-01',
+        completedDates: ['2026-12-27'],
+        totalCompletions: 1,
+      },
+      {
+        id: 'habit-done',
+        title: 'Completed habit',
+        timeBucket: 'morning',
+        energyCost: 'low',
+        createdAt: '2026-12-01',
+        completedDates: ['2026-12-28'],
+        totalCompletions: 1,
+      },
+      {
+        id: 'habit-archived',
+        title: 'Archived habit',
+        timeBucket: 'evening',
+        energyCost: 'low',
+        isArchived: true,
+        createdAt: '2026-12-01',
+        completedDates: [],
+        totalCompletions: 0,
+      },
+    ];
+    const { calls } = await runPlanner([jsonResponse(validSchedule)], {}, [], testHabits);
+    const promptPayload = calls[0].messages[1].content;
+    assert.match(promptPayload, /Pending habit/);
+    assert.doesNotMatch(promptPayload, /Completed habit|Archived habit/);
+
+    const prompt = buildChatbotPlanningPrompt({
+      targetDate: '2026-12-28',
+      entries: [],
+      habits: testHabits,
+      focusSessions: [],
+      prefs,
+    } as any, 'en');
+    assert.match(prompt, /Pending habit/);
+    assert.doesNotMatch(prompt, /Completed habit|Archived habit/);
   }
 
   // OpenRouter endpoint normalization avoids www redirect and strips api-version.

@@ -72,8 +72,9 @@ import {
   FocusTimerPreset,
   DEFAULT_FOCUS_PRESETS,
   SensoryTier,
+  APP_VERSION,
 } from '../types';
-import { storage, getTodayDateString } from '../utils/storage';
+import { storage } from '../utils/storage';
 import type { AuthController, SyncController } from '../types/sync';
 import { getSyncDisplayStatus } from '../sync/status';
 import { soundEngine } from '../utils/audioSynth';
@@ -90,6 +91,8 @@ import {
 } from '../utils/i18n';
 import { testAiConnection, testAiPrompt } from '../utils/aiScheduler';
 import { usePwaInstall } from '../utils/usePwaInstall';
+import type { AppUpdateController } from '../hooks/useAppUpdate';
+import type { SwCheckResult } from '../registerSW';
 import { FAST_FADE, FADE_TRANSITION, usePrefersReducedMotion, presetProps } from '../utils/motion';
 import { FloatingInput, FloatingTextarea, FloatingSelect } from './common/FloatingField';
 import { AccountAuthForm } from './common/AccountAuthForm';
@@ -113,6 +116,7 @@ interface SettingsSectionProps {
   onDirtyChange?: (dirty: boolean) => void;
   discardRequestId?: number;
   onCancelDiscard?: () => void;
+  appUpdate?: AppUpdateController;
 }
 
 export type SettingsCategoryId = 'general' | 'ai' | 'workflow' | 'audio' | 'account' | 'data';
@@ -229,6 +233,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
   onDirtyChange,
   discardRequestId,
   onCancelDiscard,
+  appUpdate,
 }) => {
   const { language, setLanguage, isRtl } = useI18n();
   const osPrefersReducedMotion = usePrefersReducedMotion();
@@ -450,6 +455,18 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
 
   // PWA install prompt & standalone detection hook
   const { canInstall, isInstalled, isInstalling, isIos, promptInstall } = usePwaInstall();
+  const [updateCheckStatus, setUpdateCheckStatus] = useState<SwCheckResult | null>(null);
+
+  const handleCheckForUpdates = async () => {
+    if (!appUpdate || appUpdate.isChecking) return;
+    soundEngine.playPop();
+    setUpdateCheckStatus(null);
+    const result = await appUpdate.checkForUpdate();
+    setUpdateCheckStatus(result);
+    if (result === 'update-available') {
+      soundEngine.playGentleChime();
+    }
+  };
 
   // Smart Planner Custom Instructions state
   const [plannerInstructionsInput, setPlannerInstructionsInput] = useState(prefs.plannerCustomInstructions || '');
@@ -1104,7 +1121,10 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `lerni-backup-${getTodayDateString()}.json`;
+    const now = new Date();
+    const datePart = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    const timePart = `${String(now.getHours()).padStart(2, '0')}-${String(now.getMinutes()).padStart(2, '0')}-${String(now.getSeconds()).padStart(2, '0')}`;
+    a.download = `lerni-backup-v${APP_VERSION}-${datePart}_${timePart}.json`;
     a.click();
     // Revoke on the next tick: revoking synchronously can cancel the download in some browsers
     setTimeout(() => URL.revokeObjectURL(url), 0);
@@ -1266,11 +1286,13 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
           id: 'general',
           label: t('settings.catGeneral', 'General & Appearance'),
           desc: t('settings.catGeneralDesc', 'Language, theme, and app installation'),
-          summary: `${selectedLocaleMeta.nativeName} · ${
-            draftPrefs.theme === 'dark'
-              ? t('settings.themeDark', 'Forest Dark')
-              : t('settings.themeLight', 'Gentle Light')
-          }`,
+          summary: appUpdate?.updateAvailable
+            ? t('update.availableTitle', 'Update available')
+            : `${selectedLocaleMeta.nativeName} · ${
+                draftPrefs.theme === 'dark'
+                  ? t('settings.themeDark', 'Forest Dark')
+                  : t('settings.themeLight', 'Gentle Light')
+              }`,
           icon: <Globe className="w-4 h-4" />,
         },
         {
@@ -1519,6 +1541,17 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                           {item.icon}
                         </span>
                         <span className="truncate flex-1">{item.label}</span>
+                        {item.id === 'general' && appUpdate?.updateAvailable && (
+                          <>
+                            <span
+                              aria-hidden="true"
+                              className="w-2 h-2 rounded-full bg-accent shrink-0"
+                            />
+                            <span className="sr-only">
+                              {t('update.availableTitle', 'Update available')}
+                            </span>
+                          </>
+                        )}
                       </button>
                     );
                   })}
@@ -1556,7 +1589,20 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                           </div>
                         </div>
                       </div>
-                      <ChevronRight className="w-4 h-4 text-ink-muted dark:text-ink-soft shrink-0 rtl:rotate-180" />
+                      <div className="flex items-center gap-2 shrink-0">
+                        {item.id === 'general' && appUpdate?.updateAvailable && (
+                          <>
+                            <span
+                              aria-hidden="true"
+                              className="w-2 h-2 rounded-full bg-accent shrink-0"
+                            />
+                            <span className="sr-only">
+                              {t('update.availableTitle', 'Update available')}
+                            </span>
+                          </>
+                        )}
+                        <ChevronRight className="w-4 h-4 text-ink-muted dark:text-ink-soft shrink-0 rtl:rotate-180" />
+                      </div>
                     </button>
                   ))}
                 </div>
@@ -1941,28 +1987,107 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                   )}
                 </div>
 
-                {/* App Version Indicator */}
+                {/* App Version Indicator & Updates */}
                 <div
                   id="section-settings-version"
-                  className="pt-6 border-t border-line/75 dark:border-line flex items-center justify-between gap-4"
+                  className="pt-6 border-t border-line/75 dark:border-line space-y-3"
                 >
-                  <div>
-                    <h4 className="text-sm font-bold text-ink dark:text-ink">
-                      {t('settings.versionSection', 'App Version')}
-                    </h4>
-                    {!hideExtraInfo && (
-                      <p className="text-xs text-ink-muted dark:text-ink-muted mt-0.5">
-                        {t('settings.versionDesc', 'Current application release')}
-                      </p>
-                    )}
+                  <div className="flex items-center justify-between gap-4">
+                    <div>
+                      <h4 className="text-sm font-bold text-ink dark:text-ink">
+                        {t('settings.versionSection', 'App Version')}
+                      </h4>
+                      {!hideExtraInfo && (
+                        <p className="text-xs text-ink-muted dark:text-ink-muted mt-0.5">
+                          {t('settings.versionDesc', 'Current application release')}
+                        </p>
+                      )}
+                    </div>
+                    <span
+                      id="settings-app-version"
+                      dir="ltr"
+                      className="font-mono text-sm font-bold tabular-nums text-ink dark:text-ink shrink-0"
+                    >
+                      {APP_VERSION}
+                    </span>
                   </div>
-                  <span
-                    id="settings-app-version"
-                    dir="ltr"
-                    className="font-mono text-sm font-bold tabular-nums text-ink dark:text-ink shrink-0"
-                  >
-                    1.0.0
-                  </span>
+
+                  {appUpdate?.updateAvailable ? (
+                    <div
+                      id="settings-update-available-card"
+                      className="p-3.5 rounded-2xl bg-accent-tint border border-accent/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                    >
+                      <div className="flex items-start gap-2.5 min-w-0">
+                        <Download className="w-4 h-4 text-accent-text-strong dark:text-accent shrink-0 mt-0.5" aria-hidden="true" />
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-ink dark:text-ink">
+                            {t('update.settingsReadyTitle', 'New version ready to install')}
+                          </p>
+                          <p className="text-xs text-ink-muted dark:text-ink-muted mt-0.5">
+                            {t(
+                              'update.settingsReadyDesc',
+                              'Reload to apply the update. Your local data stays safe.'
+                            )}
+                          </p>
+                        </div>
+                      </div>
+                      <button
+                        id="btn-settings-update-reload"
+                        type="button"
+                        onClick={appUpdate.applyUpdate}
+                        disabled={appUpdate.isApplying}
+                        className="min-h-[40px] px-4 py-2 rounded-xl press bg-accent hover:bg-accent-hover disabled:opacity-60 text-accent-fg text-xs font-bold shadow-xs transition-colors flex items-center justify-center gap-1.5 cursor-pointer shrink-0 self-start sm:self-auto"
+                      >
+                        {appUpdate.isApplying ? (
+                          <Loader2 className="w-3.5 h-3.5 motion-safe:animate-spin" aria-hidden="true" />
+                        ) : (
+                          <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+                        )}
+                        <span>
+                          {appUpdate.isApplying
+                            ? t('update.updating', 'Updating…')
+                            : t('update.updateAndReload', 'Update & reload')}
+                        </span>
+                      </button>
+                    </div>
+                  ) : appUpdate ? (
+                    <div className="flex items-center justify-between gap-3 flex-wrap">
+                      <button
+                        id="btn-settings-check-updates"
+                        type="button"
+                        onClick={handleCheckForUpdates}
+                        disabled={appUpdate.isChecking}
+                        className="min-h-[40px] px-3.5 py-2 rounded-xl bg-surface-raised dark:bg-surface-muted hover:bg-surface-hover dark:hover:bg-line-strong border border-line dark:border-line-strong text-ink dark:text-ink text-xs font-bold transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                      >
+                        <RefreshCw
+                          className={`w-3.5 h-3.5 ${appUpdate.isChecking ? 'motion-safe:animate-spin' : ''}`}
+                          aria-hidden="true"
+                        />
+                        <span>
+                          {appUpdate.isChecking
+                            ? t('update.checking', 'Checking…')
+                            : t('update.checkBtn', 'Check for updates')}
+                        </span>
+                      </button>
+                      {updateCheckStatus && (
+                        <span
+                          id="settings-update-check-status"
+                          role="status"
+                          className="text-xs text-ink-muted dark:text-ink-muted"
+                        >
+                          {updateCheckStatus === 'up-to-date'
+                            ? t('update.upToDate', "You're on the latest version.")
+                            : updateCheckStatus === 'offline'
+                            ? t('update.offline', "You're offline. Reconnect to check for updates.")
+                            : updateCheckStatus === 'dev'
+                            ? t('update.devMode', 'Automatic updates run in the published app.')
+                            : updateCheckStatus === 'unsupported'
+                            ? t('update.unsupported', 'Update checks are not supported in this browser.')
+                            : t('update.checkError', 'Could not check for updates right now.')}
+                        </span>
+                      )}
+                    </div>
+                  ) : null}
                 </div>
               </div>
             )}

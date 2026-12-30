@@ -1144,5 +1144,20 @@
   "settings.discardConfirmMessage": "You have unsaved changes. Discard them and leave Settings?",
   "settings.keepEditing": "Keep editing",
   "settings.discardChanges": "Discard",
-  "voiceAdd.editShort": "Edit"
+  "voiceAdd.editShort": "Edit",
+  "update.availableTitle": "Update available",
+  "update.availableDesc": "A new version of Lerni is cached and ready. Reload now or update later in Settings.",
+  "update.updateNow": "Update now",
+  "update.later": "Later",
+  "update.updating": "Updating…",
+  "update.settingsReadyTitle": "New version ready to install",
+  "update.settingsReadyDesc": "Reload to apply the update. Your local data stays safe.",
+  "update.updateAndReload": "Update & reload",
+  "update.checkBtn": "Check for updates",
+  "update.checking": "Checking…",
+  "update.upToDate": "You're on the latest version.",
+  "update.offline": "You're offline. Reconnect to check for updates.",
+  "update.devMode": "Automatic updates run in the published app.",
+  "update.unsupported": "Update checks are not supported in this browser.",
+  "update.checkError": "Could not check for updates right now."
 }

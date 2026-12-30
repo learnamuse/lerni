@@ -1,4 +1,4 @@
-import { Habit, BujoEntry, FocusSession, UserPreferences, BrainDumpItem, EnergyLevel, DEFAULT_NAV_ORDER, NavSection, DayPlan, Chronotype, TimeTask, TimeLog, ActiveTimeTrackerState, ActiveFocusTimerState, FocusTab, DEFAULT_FOCUS_TAB_ORDER, DEFAULT_JOURNAL_CARD_FIELDS, DEFAULT_HABIT_CARD_FIELDS, DEFAULT_PLANNER_CARD_FIELDS, DEFAULT_OPENROUTER_MODEL, SpaceItem, SpaceIconId, SensoryTier, SensoryState, AmbientSoundType, FocusTimerPreset, DEFAULT_FOCUS_PRESETS, SchedulingConstraint, isSafeAiEndpointUrl } from '../types';
+import { APP_VERSION, Habit, BujoEntry, FocusSession, UserPreferences, BrainDumpItem, EnergyLevel, DEFAULT_NAV_ORDER, NavSection, DayPlan, Chronotype, TimeTask, TimeLog, ActiveTimeTrackerState, ActiveFocusTimerState, FocusTab, DEFAULT_FOCUS_TAB_ORDER, DEFAULT_JOURNAL_CARD_FIELDS, DEFAULT_HABIT_CARD_FIELDS, DEFAULT_PLANNER_CARD_FIELDS, DEFAULT_OPENROUTER_MODEL, SpaceItem, SpaceIconId, SensoryTier, SensoryState, AmbientSoundType, FocusTimerPreset, DEFAULT_FOCUS_PRESETS, SchedulingConstraint, isSafeAiEndpointUrl } from '../types';
 import { isValidSpaceIconId, DEFAULT_SPACE_COLOR } from '../components/Spaces/spaceIcons';
 import { sanitizeHexColor, DEFAULT_ACCENT_COLOR } from './themeColors';
 import { DEFAULT_LOCALE, isSupportedLocale } from '../locales';
@@ -1306,6 +1306,7 @@ export const storage = {
       spaceItems: storage.getSpaceItems(),
       dayPlans: storage.getDayPlans(),
       prefs: redactedPrefs,
+      appVersion: APP_VERSION,
       exportedAt: new Date().toISOString()
     }, null, 2);
   },
