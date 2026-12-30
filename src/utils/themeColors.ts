@@ -404,10 +404,18 @@ export function applyThemeToDocument(hex: string, isDark: boolean = false) {
   // Match browser/system UI scheme (scrollbars, form controls, system nav handle contrast)
   root.style.colorScheme = isDark ? 'dark' : 'light';
 
-  // Keep browser & Android system navigation bar color seamless with the bottom nav bar surface
+  // Keep a single unconditional theme-color meta tag so in-app theme/accent overrides OS prefers-color-scheme
   const navSurfaceColor = isDark ? tokens.surface : tokens.surfaceMuted;
-  const metaThemes = document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]');
-  metaThemes.forEach((meta) => {
-    meta.setAttribute('content', navSurfaceColor);
-  });
+  const metaThemes = Array.from(document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]'));
+  if (metaThemes.length === 0) {
+    const meta = document.createElement('meta');
+    meta.name = 'theme-color';
+    meta.content = navSurfaceColor;
+    document.head.appendChild(meta);
+  } else {
+    const [primaryMeta, ...extraMetas] = metaThemes;
+    primaryMeta.removeAttribute('media');
+    primaryMeta.setAttribute('content', navSurfaceColor);
+    extraMetas.forEach((meta) => meta.remove());
+  }
 }
