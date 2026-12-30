@@ -659,10 +659,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
           customBaseUrlInput.trim() ||
           draftPrefs.customOpenAiBaseUrl ||
           DEFAULT_CUSTOM_OPENAI_BASE_URL;
-        activeApiVersion =
-          customApiVersionInput.trim() ||
-          draftPrefs.customOpenAiApiVersion ||
-          undefined;
+        activeApiVersion = customApiVersionInput.trim() || undefined;
       } else {
         activeKey =
           openRouterKeyInput.trim() ||
@@ -738,10 +735,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
         customBaseUrlInput.trim() ||
         draftPrefs.customOpenAiBaseUrl ||
         DEFAULT_CUSTOM_OPENAI_BASE_URL;
-      activeApiVersion =
-        customApiVersionInput.trim() ||
-        draftPrefs.customOpenAiApiVersion ||
-        undefined;
+      activeApiVersion = customApiVersionInput.trim() || undefined;
     } else {
       activeKey =
         openRouterKeyInput.trim() ||

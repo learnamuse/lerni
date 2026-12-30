@@ -1,5 +1,11 @@
 import assert from 'node:assert/strict';
-import { AiResponseError, buildChatbotPlanningPrompt, optimizeDailySchedule } from '../src/utils/aiScheduler';
+import {
+  AiResponseError,
+  buildChatbotPlanningPrompt,
+  callOpenAiCompatible,
+  normalizeOpenAiEndpoint,
+  optimizeDailySchedule,
+} from '../src/utils/aiScheduler';
 
 const prefs: any = {
   aiProvider: 'openrouter',
@@ -164,6 +170,64 @@ async function main() {
     } as any, 'en');
     assert.match(prompt, /Open task/);
     assert.doesNotMatch(prompt, /Finished task|Migrated task/);
+  }
+
+  // OpenRouter endpoint normalization avoids www redirect and strips api-version.
+  assert.equal(
+    normalizeOpenAiEndpoint('https://www.openrouter.ai/api/v1', '2024-02-15-preview'),
+    'https://openrouter.ai/api/v1/chat/completions'
+  );
+  assert.equal(
+    normalizeOpenAiEndpoint('https://openrouter.ai/api', '2024-02-15-preview'),
+    'https://openrouter.ai/api/v1/chat/completions'
+  );
+  assert.equal(
+    normalizeOpenAiEndpoint('https://example.openai.azure.com/openai/deployments/test', '2024-02-15-preview'),
+    'https://example.openai.azure.com/openai/deployments/test/chat/completions?api-version=2024-02-15-preview'
+  );
+
+  // OpenRouter must always send Authorization: Bearer (never Azure api-key) even if apiVersion is passed.
+  {
+    const requests: Array<{ url: string; headers: Record<string, string> }> = [];
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async (url: string, init: any) => {
+      requests.push({ url, headers: init.headers });
+      return jsonResponse({ choices: [{ finish_reason: 'stop', message: { content: 'OK' } }] });
+    }) as any;
+    try {
+      await callOpenAiCompatible({
+        baseUrl: 'https://www.openrouter.ai/api/v1',
+        apiKey: 'Bearer sk-or-v1-test-123',
+        model: 'nvidia/nemotron-3.5-super-vl:free',
+        apiVersion: '2024-02-15-preview',
+        userPrompt: 'ping',
+      });
+      await callOpenAiCompatible({
+        baseUrl: 'https://example.openai.azure.com/openai/deployments/gpt',
+        apiKey: 'azure-key-456',
+        model: 'gpt',
+        apiVersion: '2024-02-15-preview',
+        userPrompt: 'ping',
+      });
+      await assert.rejects(
+        () =>
+          callOpenAiCompatible({
+            baseUrl: 'https://openrouter.ai/api/v1',
+            apiKey: '   ',
+            model: 'nvidia/nemotron-3.5-super-vl:free',
+            userPrompt: 'ping',
+          }),
+        /No OpenRouter API key/
+      );
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+    assert.equal(requests.length, 2);
+    assert.equal(requests[0].url, 'https://openrouter.ai/api/v1/chat/completions');
+    assert.equal(requests[0].headers['Authorization'], 'Bearer sk-or-v1-test-123');
+    assert.equal(requests[0].headers['api-key'], undefined);
+    assert.equal(requests[1].headers['api-key'], 'azure-key-456');
+    assert.equal(requests[1].headers['Authorization'], undefined);
   }
 
   console.log('AI planner checks passed');

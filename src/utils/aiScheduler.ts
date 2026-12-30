@@ -159,6 +159,18 @@ function stripDangerousKeys<T>(input: T): T {
   return input;
 }
 
+function isOpenRouterHostname(hostname: string): boolean {
+  const lower = hostname.toLowerCase();
+  return lower === 'openrouter.ai' || lower.endsWith('.openrouter.ai');
+}
+
+function normalizeApiKey(rawKey?: string): string {
+  return (rawKey || '')
+    .trim()
+    .replace(/^(?:authorization\s*:\s*)?bearer\s+/i, '')
+    .trim();
+}
+
 export function normalizeOpenAiEndpoint(baseUrl?: string, apiVersion?: string): string {
   const raw = (baseUrl || '').trim() || DEFAULT_CUSTOM_OPENAI_BASE_URL;
   if (!isSafeAiEndpointUrl(raw)) {
@@ -168,13 +180,20 @@ export function normalizeOpenAiEndpoint(baseUrl?: string, apiVersion?: string): 
   }
 
   const parsed = new URL(raw);
+  const openRouter = isOpenRouterHostname(parsed.hostname);
+  if (openRouter && parsed.hostname.toLowerCase() === 'www.openrouter.ai') {
+    parsed.hostname = 'openrouter.ai';
+  }
+
   let pathname = parsed.pathname.replace(/\/+$/, '');
-  if (!pathname.endsWith('/chat/completions')) {
+  if (openRouter && (pathname === '' || pathname === '/api')) {
+    pathname = '/api/v1/chat/completions';
+  } else if (!pathname.endsWith('/chat/completions')) {
     pathname = `${pathname}/chat/completions`;
   }
   parsed.pathname = pathname;
 
-  if (apiVersion && apiVersion.trim() && !parsed.searchParams.has('api-version')) {
+  if (!openRouter && apiVersion && apiVersion.trim() && !parsed.searchParams.has('api-version')) {
     parsed.searchParams.set('api-version', apiVersion.trim());
   }
 
@@ -203,8 +222,13 @@ export async function callOpenAiCompatible({
   const endpoint = normalizeOpenAiEndpoint(baseUrl, apiVersion);
   const parsedUrl = new URL(endpoint);
   const hostname = parsedUrl.hostname.toLowerCase();
-  const cleanKey = apiKey?.trim() || '';
+  const cleanKey = normalizeApiKey(apiKey);
   const cleanModel = model?.trim() || DEFAULT_CUSTOM_OPENAI_MODEL;
+  const isOpenRouter = isOpenRouterHostname(hostname);
+
+  if (isOpenRouter && !cleanKey) {
+    throw new Error('No OpenRouter API key provided. Please enter your API key.');
+  }
 
   const messages: Array<{ role: string; content: string }> = [];
   if (systemInstruction) {
@@ -229,7 +253,7 @@ export async function callOpenAiCompatible({
   const isAzureEndpoint =
     hostname.endsWith('.openai.azure.com') ||
     hostname.endsWith('.cognitiveservices.azure.com') ||
-    Boolean(apiVersion?.trim());
+    (!isOpenRouter && Boolean(apiVersion?.trim()));
 
   if (cleanKey) {
     if (isAzureEndpoint) {
@@ -239,7 +263,6 @@ export async function callOpenAiCompatible({
     }
   }
 
-  const isOpenRouter = hostname === 'openrouter.ai' || hostname.endsWith('.openrouter.ai');
   if (isOpenRouter) {
     if (typeof window !== 'undefined' && window.location?.origin) {
       headers['HTTP-Referer'] = window.location.origin;
@@ -753,7 +776,7 @@ export async function testAiPrompt({
   apiVersion?: string;
 }): Promise<AiPromptTestResult> {
   const startTime = performance.now();
-  const cleanKey = apiKey?.trim() || '';
+  const cleanKey = normalizeApiKey(apiKey);
   const cleanPrompt = prompt?.trim() || 'What is the capital of France?';
   const activeBaseUrl = baseUrl?.trim() || DEFAULT_CUSTOM_OPENAI_BASE_URL;
 
@@ -831,10 +854,14 @@ export async function testAiPrompt({
     const latencyMs = Math.round(performance.now() - startTime);
     console.error('AI prompt test error:', err?.message || err);
     const isQuotaError = /quota|rate limit|429|resource exhausted|insufficient credits/i.test(err?.message || '');
+    const isMissingAuthHeader = /missing authentication|missing auth|authentication header/i.test(err?.message || '');
     const isAuthError = /api key not valid|invalid api key|unauthenticated|unauthorized|401|403|no auth credentials/i.test(err?.message || '');
 
     let userFriendlyMsg = err?.message || 'Failed to communicate with AI provider.';
-    if (isAuthError) {
+    if (isMissingAuthHeader) {
+      userFriendlyMsg =
+        'Authentication header was missing when contacting the endpoint. Re-enter your API key, leave API Version blank for non-Azure providers, and check that no proxy or browser extension strips Authorization headers.';
+    } else if (isAuthError) {
       userFriendlyMsg =
         provider === 'custom'
           ? 'Invalid API Key for custom endpoint. Please verify your credentials.'
