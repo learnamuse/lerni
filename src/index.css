@@ -262,3 +262,26 @@ html[data-sensory-tier="minimal"] .press:active {
 :where(:lang(fa), [dir="rtl"]) :is(.text-\[9px\], .text-\[10px\], .text-\[11px\]) {
   font-size: 12px;
 }
+
+/* Keep form fields at least 16px on mobile (<640px) for consistent Android/iOS readability,
+   and on all iOS/iPadOS WebKit viewports to prevent Safari auto-zoom without disabling pinch-to-zoom.
+   Unlayered so utilities like text-xs / text-sm cannot drop fields below 16px. */
+@media (max-width: 639.98px) {
+  :is(
+    input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="hidden"]),
+    textarea,
+    select
+  ):not(.text-lg):not(.text-xl):not(.text-2xl):not(.text-3xl):not(.text-4xl) {
+    font-size: max(16px, 1rem);
+  }
+}
+
+@supports (-webkit-touch-callout: none) {
+  :is(
+    input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="hidden"]),
+    textarea,
+    select
+  ):not(.text-lg):not(.text-xl):not(.text-2xl):not(.text-3xl):not(.text-4xl) {
+    font-size: max(16px, 1rem);
+  }
+}
