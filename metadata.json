@@ -1,6 +1,6 @@
 {
   "name": "Lerni",
-  "description": "A gentle Material Expressive executive function companion for neurodivergent brains.",
+  "description": "Hi, I'm Lerni—a quiet buddy for your tasks, habits, focus time, and thoughts. No guilt, just small steps.",
   "requestFramePermissions": [
     "microphone"
   ],
