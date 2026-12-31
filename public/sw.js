@@ -27,7 +27,14 @@ const INDEX_URL = scoped('index.html');
 const SW_URL = new URL(self.location.href);
 SW_URL.search = '';
 
-const SHELL_URLS = [scoped('manifest.json'), scoped('icon.svg')];
+const SHELL_URLS = [
+  scoped('manifest.json'),
+  scoped('icon.svg'),
+  scoped('apple-touch-icon.png'),
+  scoped('pwa-192x192.png'),
+  scoped('pwa-512x512.png'),
+  scoped('pwa-maskable-512x512.png'),
+];
 
 const isGoodResponse = (response) =>
   !!response && response.ok && response.status === 200 && response.type !== 'opaque' && response.type !== 'opaqueredirect';
